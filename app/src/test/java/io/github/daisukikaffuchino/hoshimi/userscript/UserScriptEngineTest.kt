@@ -276,5 +276,23 @@ class UserScriptEngineTest {
         )
         assertTrue(rules.matchesUrl("http://localhost:3000/"))
         assertTrue(rules.matchesUrl("https://example.com/app"))
+        assertEquals(BuiltInUserScripts.DEVTOOLS_SCRIPT_ID, parsed.scriptId)
+        assertTrue(BuiltInUserScripts.isBuiltIn(parsed.scriptId))
+        assertFalse(BuiltInUserScripts.isBuiltIn("us_custom_user_script"))
+    }
+
+    @Test
+    fun userScriptOverridesEmptyAndMalformedHandling() {
+        assertTrue(UserScriptOverrides().isEmpty())
+        assertNull(UserScriptOverrides().toJson())
+        assertTrue(UserScriptOverrides.fromJson(null).isEmpty())
+        assertTrue(UserScriptOverrides.fromJson("").isEmpty())
+        assertTrue(UserScriptOverrides.fromJson("invalid-json").isEmpty())
+        val populated = UserScriptOverrides(
+            runAtOverride = ScriptRunAt.DOCUMENT_IDLE,
+            matchesOverride = listOf("https://example.com/*"),
+            excludesOverride = listOf("https://example.com/admin/*")
+        )
+        assertFalse(populated.isEmpty())
     }
 }

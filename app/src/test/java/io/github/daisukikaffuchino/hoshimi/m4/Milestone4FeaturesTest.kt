@@ -7,6 +7,7 @@ import io.github.daisukikaffuchino.hoshimi.read.ReadAloudTextSplitter
 import io.github.daisukikaffuchino.hoshimi.scanner.QrFrameAnalyzer
 import io.github.daisukikaffuchino.hoshimi.tools.ImageSearchEngine
 import io.github.daisukikaffuchino.hoshimi.tools.PageToolsController
+import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -44,6 +45,37 @@ class Milestone4FeaturesTest {
     fun googleTranslateResponseParserConcatenatesSegments() {
         val raw = """[[["你好世界","Hello world",null,null,10],["，欢迎使用星见浏览器。"," Welcome to Hoshimi.",null,null,10]],null,"en"]"""
         assertEquals("你好世界，欢迎使用星见浏览器。", PageToolsController.parseGoogleTranslateResponse(raw))
+    }
+
+    @Test
+    fun edgeTranslateResponseParserAndLanguageLookupWork() {
+        val raw = """
+            [
+              {"detectedLanguage":{"language":"en","score":1.0},"translations":[{"text":"你好，\"世界\"\n欢迎","to":"zh-Hans"}]},
+              {"detectedLanguage":{"language":"en","score":1.0},"translations":[{"text":"打开设置","to":"zh-Hans"}]}
+            ]
+        """.trimIndent()
+        val parsed = WebPageTranslator.parseEdgeTranslateResponse(raw)
+        assertEquals(listOf("你好，\"世界\"\n欢迎", "打开设置"), parsed)
+        assertTrue(WebPageTranslator.parseEdgeTranslateResponse("invalid").isEmpty())
+        assertTrue(WebPageTranslator.parseEdgeTranslateResponse("{}").isEmpty())
+
+        val zh = WebPageTranslator.findLanguage("zh-CN")
+        assertEquals("zh-Hans", zh.edgeCode)
+        assertEquals("zh-CN", zh.googleCode)
+    }
+
+    @Test
+    fun caiyunTranslateResponseParserAndLangMappingWork() {
+        val raw = """{"target":["你好，\"彩云\"\n世界","打开设置"],"rc":0,"confidence":0.9}"""
+        assertEquals(listOf("你好，\"彩云\"\n世界", "打开设置"), WebPageTranslator.parseCaiyunTranslateResponse(raw))
+        assertTrue(WebPageTranslator.parseCaiyunTranslateResponse("""{"message":"Invalid token"}""").isEmpty())
+        assertTrue(WebPageTranslator.parseCaiyunTranslateResponse("invalid").isEmpty())
+        assertEquals("auto2zh", WebPageTranslator.caiyunTransType("zh-CN"))
+        assertEquals("auto2zh", WebPageTranslator.caiyunTransType("zh-TW"))
+        assertEquals("auto2en", WebPageTranslator.caiyunTransType("en"))
+        assertEquals("auto2ja", WebPageTranslator.caiyunTransType("ja"))
+        assertEquals(null, WebPageTranslator.caiyunTransType("fr"))
     }
 
     @Test

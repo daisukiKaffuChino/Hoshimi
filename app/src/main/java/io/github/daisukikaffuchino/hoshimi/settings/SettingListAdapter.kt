@@ -19,10 +19,12 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemAboutBrandHeroBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.ItemAboutGleaningBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingActionBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingHeaderBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingSliderBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingSwitchBinding
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 
@@ -54,6 +56,7 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
     override fun getItemViewType(position: Int): Int = when (getItem(position)) {
         is SettingRow.Header -> TYPE_HEADER
         is SettingRow.BrandHeroRow -> TYPE_BRAND_HERO
+        is SettingRow.GleaningRow -> TYPE_GLEANING
         is SettingRow.SwitchRow -> TYPE_SWITCH
         is SettingRow.ActionRow, is SettingRow.SingleChoiceRow -> TYPE_ACTION
         is SettingRow.SliderRow -> TYPE_SLIDER
@@ -64,6 +67,7 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
         return when (viewType) {
             TYPE_HEADER -> HeaderHolder(ItemSettingHeaderBinding.inflate(inflater, parent, false))
             TYPE_BRAND_HERO -> BrandHeroHolder(ItemAboutBrandHeroBinding.inflate(inflater, parent, false))
+            TYPE_GLEANING -> GleaningHolder(ItemAboutGleaningBinding.inflate(inflater, parent, false))
             TYPE_SWITCH -> SwitchHolder(ItemSettingSwitchBinding.inflate(inflater, parent, false))
             TYPE_SLIDER -> SliderHolder(ItemSettingSliderBinding.inflate(inflater, parent, false))
             else -> ActionHolder(ItemSettingActionBinding.inflate(inflater, parent, false))
@@ -73,8 +77,12 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
         val row = getItem(position)
         when (row) {
-            is SettingRow.Header -> (holder as HeaderHolder).bind(row)
+            is SettingRow.Header -> {
+                val showTopDivider = position > 0 && getItem(position - 1) !is SettingRow.BrandHeroRow
+                (holder as HeaderHolder).bind(row, showTopDivider)
+            }
             is SettingRow.BrandHeroRow -> (holder as BrandHeroHolder).bind(row)
+            is SettingRow.GleaningRow -> (holder as GleaningHolder).bind(row)
             is SettingRow.SwitchRow -> (holder as SwitchHolder).bind(row)
             is SettingRow.ActionRow -> (holder as ActionHolder).bindAction(row)
             is SettingRow.SingleChoiceRow -> (holder as ActionHolder).bindSingleChoice(row)
@@ -120,7 +128,8 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
 
     private class HeaderHolder(private val binding: ItemSettingHeaderBinding) :
         RecyclerView.ViewHolder(binding.root) {
-        fun bind(row: SettingRow.Header) {
+        fun bind(row: SettingRow.Header, showTopDivider: Boolean) {
+            binding.settingHeaderDivider.visibility = if (showTopDivider) View.VISIBLE else View.GONE
             binding.settingHeaderTitle.text = row.title
         }
     }
@@ -134,6 +143,15 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
         }
     }
 
+    private class GleaningHolder(private val binding: ItemAboutGleaningBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(row: SettingRow.GleaningRow) {
+            binding.gleaningContent.text = row.content
+            binding.gleaningSource.text = "—— ${row.source}"
+            binding.root.setOnClickListener { row.onClick() }
+        }
+    }
+
     private class SwitchHolder(private val binding: ItemSettingSwitchBinding) :
         RecyclerView.ViewHolder(binding.root) {
         fun bind(row: SettingRow.SwitchRow) {
@@ -144,20 +162,54 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
             } else {
                 binding.settingSummary.visibility = View.GONE
             }
+            binding.settingSwitch.setOnCheckedChangeListener(null)
             binding.settingSwitch.isChecked = row.checked
             binding.settingSwitch.isEnabled = row.enabled
             binding.root.alpha = if (row.enabled) 1.0f else 0.42f
-            binding.root.isEnabled = row.enabled
-            binding.root.isClickable = row.enabled
-            binding.root.isFocusable = row.enabled
-            if (row.enabled) {
-                binding.root.setOnClickListener {
-                    val next = !binding.settingSwitch.isChecked
-                    binding.settingSwitch.isChecked = next
-                    row.onToggle(next)
+
+            if (row.onRowClick != null) {
+                binding.settingSwitch.isClickable = row.enabled
+                binding.settingSwitch.isFocusable = row.enabled
+                if (row.enabled) {
+                    binding.settingSwitch.setOnCheckedChangeListener { _, isChecked ->
+                        row.onToggle(isChecked)
+                    }
+                    binding.root.isEnabled = true
+                    binding.root.isClickable = true
+                    binding.root.isFocusable = true
+                    binding.root.setOnClickListener { row.onRowClick.invoke() }
+                } else {
+                    binding.root.isEnabled = true
+                    binding.root.isClickable = false
+                    binding.root.isFocusable = false
+                    binding.root.setOnClickListener(null)
                 }
             } else {
-                binding.root.setOnClickListener(null)
+                binding.settingSwitch.isClickable = false
+                binding.settingSwitch.isFocusable = false
+                binding.root.isEnabled = row.enabled
+                binding.root.isClickable = row.enabled
+                binding.root.isFocusable = row.enabled
+                if (row.enabled) {
+                    binding.root.setOnClickListener {
+                        val next = !binding.settingSwitch.isChecked
+                        binding.settingSwitch.isChecked = next
+                        row.onToggle(next)
+                    }
+                } else {
+                    binding.root.setOnClickListener(null)
+                }
+            }
+
+            if (row.onLongClick != null) {
+                binding.root.isLongClickable = true
+                binding.root.setOnLongClickListener {
+                    row.onLongClick.invoke()
+                    true
+                }
+            } else {
+                binding.root.setOnLongClickListener(null)
+                binding.root.isLongClickable = false
             }
         }
     }
@@ -230,14 +282,13 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
                 binding.root.isClickable = true
                 binding.root.isFocusable = true
                 binding.root.setOnClickListener {
-                    MaterialAlertDialogBuilder(binding.root.context)
-                        .setTitle(row.title)
-                        .setSingleChoiceItems(row.options.toTypedArray(), row.selectedIndex) { dialog, which ->
-                            dialog.dismiss()
-                            row.onSelected(which)
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
+                    MaterialDialogChoices.showSingleChoice(
+                        context = binding.root.context,
+                        title = row.title,
+                        options = row.options,
+                        selectedIndex = row.selectedIndex,
+                        onSelected = row.onSelected
+                    )
                 }
             } else {
                 binding.root.setOnClickListener(null)
@@ -314,6 +365,7 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
         private const val TYPE_ACTION = 2
         private const val TYPE_SLIDER = 3
         private const val TYPE_BRAND_HERO = 4
+        private const val TYPE_GLEANING = 5
         private const val PAYLOAD_HIGHLIGHT = "highlight"
     }
 }

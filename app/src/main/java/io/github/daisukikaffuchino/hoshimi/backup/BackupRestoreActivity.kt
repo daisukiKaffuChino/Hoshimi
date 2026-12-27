@@ -26,6 +26,7 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -264,13 +265,13 @@ class BackupRestoreActivity : FragmentActivity() {
                     id = "b_zip_export",
                     title = getString(R.string.backup_zip_export),
                     summary = getString(R.string.backup_zip_export_desc),
-                    onClick = { exportZipLauncher.launch("hoshimi_backup_$stamp.zip") }
+                    onClick = { exportZipLauncher.launchSafely(this, "hoshimi_backup_$stamp.zip") }
                 ),
                 SettingRow.ActionRow(
                     id = "b_zip_import",
                     title = getString(R.string.backup_zip_import),
                     summary = getString(R.string.backup_zip_import_desc),
-                    onClick = { importZipLauncher.launch(arrayOf("application/zip", "application/octet-stream")) }
+                    onClick = { importZipLauncher.launchSafely(this, arrayOf("application/zip", "application/octet-stream")) }
                 ),
 
                 SettingRow.Header("b_h_bm", getString(R.string.backup_group_bookmarks)),
@@ -278,13 +279,13 @@ class BackupRestoreActivity : FragmentActivity() {
                     id = "b_bm_export",
                     title = getString(R.string.backup_bookmarks_export),
                     summary = getString(R.string.backup_bookmarks_export_desc),
-                    onClick = { exportBookmarksHtmlLauncher.launch("hoshimi_bookmarks_$stamp.html") }
+                    onClick = { exportBookmarksHtmlLauncher.launchSafely(this, "hoshimi_bookmarks_$stamp.html") }
                 ),
                 SettingRow.ActionRow(
                     id = "b_bm_import",
                     title = getString(R.string.backup_bookmarks_import),
                     summary = getString(R.string.backup_bookmarks_import_desc),
-                    onClick = { importBookmarksHtmlLauncher.launch(arrayOf("text/html", "text/*")) }
+                    onClick = { importBookmarksHtmlLauncher.launchSafely(this, arrayOf("text/html", "text/*")) }
                 ),
 
                 SettingRow.Header("b_h_pass", getString(R.string.backup_group_passwords)),
@@ -298,7 +299,7 @@ class BackupRestoreActivity : FragmentActivity() {
                     id = "b_pass_import",
                     title = getString(R.string.backup_passwords_import),
                     summary = getString(R.string.backup_passwords_import_desc),
-                    onClick = { importPasswordsCsvLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/*")) }
+                    onClick = { importPasswordsCsvLauncher.launchSafely(this, arrayOf("text/csv", "text/comma-separated-values", "text/*")) }
                 )
             )
         )
@@ -325,7 +326,7 @@ class BackupRestoreActivity : FragmentActivity() {
             activity = this,
             title = getString(R.string.backup_passwords_biometric_title),
             subtitle = getString(R.string.backup_passwords_biometric_subtitle),
-            onSuccess = { exportPasswordsCsvLauncher.launch(defaultFileName) }
+            onSuccess = { exportPasswordsCsvLauncher.launchSafely(this, defaultFileName) }
         )
     }
 

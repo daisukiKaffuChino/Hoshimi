@@ -37,6 +37,7 @@ data class LoadedUserScript(
     val requiredSources: List<String>,
     val resourceTexts: Map<String, String>,
     val resourceDataUrls: Map<String, String>,
+    val effectiveRunAt: Int = entity.runAt,
     val compiledRules: CompiledUserScriptRules = CompiledUserScriptRules(matches, excludeMatches, includes, excludes)
 ) {
     fun matchesUrl(url: String): Boolean = compiledRules.matchesUrl(url)
@@ -83,24 +84,26 @@ class UserScriptManager @Inject constructor(
     }
 
     private suspend fun seedBuiltInScriptsIfNeeded() {
-        if (preferences.isBuiltInDevToolsSeeded()) return
         val parsed = UserScriptHeaderParser.parse(BuiltInUserScripts.DEVTOOLS_SCRIPT_SOURCE)
-        if (parsed != null && userScriptDao.getScriptById(parsed.scriptId) == null) {
+        val existing = userScriptDao.getScriptById(BuiltInUserScripts.DEVTOOLS_SCRIPT_ID)
+        if (existing == null && parsed != null) {
             installScript(parsed, initialEnabled = false)
         }
-        preferences.markBuiltInDevToolsSeeded()
+        if (!preferences.isBuiltInDevToolsSeeded()) {
+            preferences.markBuiltInDevToolsSeeded()
+        }
     }
 
     fun observeAllScripts(): Flow<List<UserScriptEntity>> = userScriptDao.observeAllScripts()
 
     fun getMatchingScripts(url: String, runAt: Int): List<LoadedUserScript> {
         return enabledScriptsRef.get().filter { script ->
-            script.entity.runAt == runAt && script.matchesUrl(url)
+            script.effectiveRunAt == runAt && script.matchesUrl(url)
         }
     }
 
     fun getEnabledScripts(runAt: Int): List<LoadedUserScript> {
-        return enabledScriptsRef.get().filter { script -> script.entity.runAt == runAt }
+        return enabledScriptsRef.get().filter { script -> script.effectiveRunAt == runAt }
     }
 
     suspend fun readScriptSourceById(scriptId: String): Pair<UserScriptEntity, String>? =
@@ -114,26 +117,68 @@ class UserScriptManager @Inject constructor(
         parsed: ParsedUserScript,
         previousScriptId: String?
     ): UserScriptEntity = withContext(Dispatchers.IO) {
+        if (previousScriptId != null && BuiltInUserScripts.isBuiltIn(previousScriptId)) {
+            userScriptDao.getScriptById(previousScriptId)?.let { return@withContext it }
+        }
+        if (BuiltInUserScripts.isBuiltIn(parsed.scriptId)) {
+            userScriptDao.getScriptById(parsed.scriptId)?.let { return@withContext it }
+        }
         val oldEntity = previousScriptId?.let { userScriptDao.getScriptById(it) }
         val installed = installScript(parsed)
         if (previousScriptId != null && previousScriptId != parsed.scriptId) {
             if (oldEntity != null && !oldEntity.enabled) {
                 setScriptEnabled(parsed.scriptId, false)
             }
+            oldEntity?.userOverrides?.let { prevOverrides ->
+                val newly = userScriptDao.getScriptById(parsed.scriptId)
+                if (newly != null) {
+                    userScriptDao.upsertScript(newly.copy(userOverrides = prevOverrides))
+                }
+            }
             deleteScript(previousScriptId)
         }
         userScriptDao.getScriptById(parsed.scriptId) ?: installed
     }
 
+    fun decodeMatches(entity: UserScriptEntity): List<String> =
+        decodeStringList(entity.matches) + decodeStringList(entity.includes)
+
+    fun decodeExcludes(entity: UserScriptEntity): List<String> =
+        decodeStringList(entity.excludeMatches) + decodeStringList(entity.excludes)
+
+    suspend fun updateScriptOverrides(scriptId: String, overrides: UserScriptOverrides) =
+        withContext(Dispatchers.IO) {
+            val current = userScriptDao.getScriptById(scriptId) ?: return@withContext
+            userScriptDao.upsertScript(
+                current.copy(
+                    userOverrides = overrides.toJson(),
+                    lastUpdatedAt = System.currentTimeMillis()
+                )
+            )
+            reloadAllEnabled()
+        }
+
+    suspend fun resetScriptOverrides(scriptId: String) = withContext(Dispatchers.IO) {
+        val current = userScriptDao.getScriptById(scriptId) ?: return@withContext
+        userScriptDao.upsertScript(
+            current.copy(
+                userOverrides = null,
+                lastUpdatedAt = System.currentTimeMillis()
+            )
+        )
+        reloadAllEnabled()
+    }
+
     suspend fun getAllScriptsMatchingUrl(url: String): List<UserScriptEntity> =
         withContext(Dispatchers.IO) {
             userScriptDao.observeAllScripts().first().filter { entity ->
+                val overrides = UserScriptOverrides.fromJson(entity.userOverrides)
                 UserScriptUrlMatcher.matchesScript(
                     url = url,
-                    matches = decodeStringList(entity.matches),
-                    excludeMatches = decodeStringList(entity.excludeMatches),
-                    includes = decodeStringList(entity.includes),
-                    excludes = decodeStringList(entity.excludes)
+                    matches = overrides.matchesOverride ?: decodeStringList(entity.matches),
+                    excludeMatches = overrides.excludesOverride ?: decodeStringList(entity.excludeMatches),
+                    includes = if (overrides.matchesOverride != null) emptyList() else decodeStringList(entity.includes),
+                    excludes = if (overrides.excludesOverride != null) emptyList() else decodeStringList(entity.excludes)
                 )
             }
         }
@@ -250,6 +295,7 @@ class UserScriptManager @Inject constructor(
             homepageUrl = parsed.homepageUrl,
             supportUrl = parsed.supportUrl,
             downloadUrl = parsed.downloadUrl,
+            userOverrides = existing?.userOverrides,
             lastUpdatedAt = now,
             createdAt = existing?.createdAt ?: now
         )
@@ -272,6 +318,7 @@ class UserScriptManager @Inject constructor(
     }
 
     suspend fun deleteScript(scriptId: String) = withContext(Dispatchers.IO) {
+        if (BuiltInUserScripts.isBuiltIn(scriptId)) return@withContext
         val current = userScriptDao.getScriptById(scriptId)
         val vars = userScriptDao.getVariablesForScript(scriptId)
         userScriptDao.deleteScriptById(scriptId) // ON DELETE CASCADE deletes variables rows
@@ -313,18 +360,26 @@ class UserScriptManager @Inject constructor(
             }
             variableCache[entity.scriptId] = bucket
 
+            val overrides = UserScriptOverrides.fromJson(entity.userOverrides)
+            val effectiveMatches = overrides.matchesOverride ?: decodeStringList(entity.matches)
+            val effectiveIncludes = if (overrides.matchesOverride != null) emptyList() else decodeStringList(entity.includes)
+            val effectiveExcludeMatches = overrides.excludesOverride ?: decodeStringList(entity.excludeMatches)
+            val effectiveExcludes = if (overrides.excludesOverride != null) emptyList() else decodeStringList(entity.excludes)
+            val effectiveRunAt = overrides.runAtOverride ?: entity.runAt
+
             loaded += LoadedUserScript(
                 entity = entity,
                 sourceCode = source,
-                matches = decodeStringList(entity.matches),
-                excludeMatches = decodeStringList(entity.excludeMatches),
-                includes = decodeStringList(entity.includes),
-                excludes = decodeStringList(entity.excludes),
+                matches = effectiveMatches,
+                excludeMatches = effectiveExcludeMatches,
+                includes = effectiveIncludes,
+                excludes = effectiveExcludes,
                 requires = requires,
                 resources = resources,
                 requiredSources = reqSources,
                 resourceTexts = resTexts,
-                resourceDataUrls = resDataUrls
+                resourceDataUrls = resDataUrls,
+                effectiveRunAt = effectiveRunAt
             )
         }
         enabledScriptsRef.set(loaded)

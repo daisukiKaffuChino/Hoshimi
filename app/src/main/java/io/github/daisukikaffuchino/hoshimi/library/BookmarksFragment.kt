@@ -7,7 +7,7 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.EditText
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -335,13 +335,13 @@ class BookmarksFragment : Fragment() {
 
     private fun showAddFolderDialog() {
         val ctx = requireContext()
-        val input = EditText(ctx).apply {
+        val (field, input) = MaterialDialogInputs.createField(
+            context = ctx,
             hint = getString(R.string.bookmarks_folder_name_hint)
-            setSingleLine(true)
-        }
+        )
         MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.bookmarks_add_folder)
-            .setView(wrapDialogPadding(input))
+            .setView(MaterialDialogInputs.createContainer(ctx, field))
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val title = input.text?.toString()?.trim().orEmpty()
                 if (title.isNotEmpty()) {
@@ -366,27 +366,28 @@ class BookmarksFragment : Fragment() {
 
     private fun showAddBookmarkDialog() {
         val ctx = requireContext()
-        val titleInput = EditText(ctx).apply {
+        val (titleField, titleInput) = MaterialDialogInputs.createField(
+            context = ctx,
             hint = getString(R.string.bookmarks_title_hint)
-            setSingleLine(true)
-        }
-        val urlInput = EditText(ctx).apply {
-            hint = getString(R.string.bookmarks_url_hint)
-            setSingleLine(true)
-        }
+        )
+        val (urlField, urlInput) = MaterialDialogInputs.createField(
+            context = ctx,
+            hint = getString(R.string.bookmarks_url_hint),
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI,
+            topMarginDp = 12
+        )
         val pinHomeCheckbox = MaterialCheckBox(ctx).apply {
             text = getString(R.string.bookmark_dialog_pin_home)
             isChecked = false
             minimumHeight = resources.getDimensionPixelSize(R.dimen.touch_target_min)
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (8 * resources.displayMetrics.density).toInt()
+            }
         }
-        val container = LinearLayout(ctx).apply {
-            orientation = LinearLayout.VERTICAL
-            val pad = (20 * resources.displayMetrics.density).toInt()
-            setPadding(pad, pad / 2, pad, 0)
-            addView(titleInput)
-            addView(urlInput)
-            addView(pinHomeCheckbox)
-        }
+        val container = MaterialDialogInputs.createContainer(ctx, titleField, urlField, pinHomeCheckbox)
         MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.bookmarks_add_item)
             .setView(container)

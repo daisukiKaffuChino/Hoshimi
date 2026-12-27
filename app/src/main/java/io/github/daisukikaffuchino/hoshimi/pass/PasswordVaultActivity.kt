@@ -32,6 +32,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.entity.PasswordEntryEntity
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -166,28 +167,23 @@ class PasswordVaultActivity : FragmentActivity() {
     }
 
     private fun showAddPasswordDialog(prefillHost: String = "") {
-        val hostInput = EditText(this).apply {
-            setText(prefillHost)
-            hint = "域名，例如 example.com"
-            setSingleLine(true)
-        }
-        val userInput = EditText(this).apply {
-            hint = "用户名 / 邮箱"
-            setSingleLine(true)
-        }
-        val passInput = EditText(this).apply {
-            hint = "密码"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-            addView(hostInput)
-            addView(userInput)
-            addView(passInput)
-        }
+        val (hostField, hostInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "域名，例如 example.com",
+            initialValue = prefillHost
+        )
+        val (userField, userInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "用户名 / 邮箱",
+            topMarginDp = 12
+        )
+        val (passField, passInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "密码",
+            isPassword = true,
+            topMarginDp = 12
+        )
+        val box = MaterialDialogInputs.createContainer(this, hostField, userField, passField)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.pass_add_new)
             .setView(box)

@@ -24,6 +24,14 @@ interface HoshimiBridgeListener {
     fun onBridgeBlobFinish(grant: BridgeGrant, sessionId: String, mimeType: String) {}
     fun onBridgeBlobError(grant: BridgeGrant, sessionId: String, message: String) {}
     fun onBridgeAdMarkingAddRule(grant: BridgeGrant, domain: String, selector: String) {}
+    fun onBridgeAdMarkingState(
+        grant: BridgeGrant,
+        selector: String,
+        matchCount: Int,
+        canExpand: Boolean,
+        canShrink: Boolean,
+        previewing: Boolean
+    ) {}
 }
 
 /**
@@ -133,6 +141,16 @@ class HoshimiJsBridge(
                     listener.onBridgeAdMarkingAddRule(grant, domain, selector)
                 }
             }
+            "adblock.markState" -> {
+                listener.onBridgeAdMarkingState(
+                    grant = grant,
+                    selector = params.optString("selector", "").trim(),
+                    matchCount = params.optInt("matchCount", 0),
+                    canExpand = params.optBoolean("canExpand", false),
+                    canShrink = params.optBoolean("canShrink", false),
+                    previewing = params.optBoolean("previewing", false)
+                )
+            }
         }
     }
 
@@ -142,7 +160,7 @@ class HoshimiJsBridge(
         "bookmarks.list" -> BridgePermissions.BOOKMARKS_READ
         "bookmarks.add", "bookmarks.manage" -> BridgePermissions.BOOKMARKS_WRITE
         "blob.chunk", "blob.finish", "blob.error" -> BridgePermissions.BLOB_DOWNLOAD
-        "adblock.addCosmetic" -> BridgePermissions.AD_MARKING
+        "adblock.addCosmetic", "adblock.markState" -> BridgePermissions.AD_MARKING
         else -> null
     }
 

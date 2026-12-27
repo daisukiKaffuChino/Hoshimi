@@ -44,6 +44,9 @@ import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
 import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultActivity
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
 import kotlinx.coroutines.Dispatchers
@@ -64,6 +67,7 @@ class SettingsActivity : FragmentActivity() {
         APPEARANCE,
         GENERAL,
         SEARCH_SETTINGS,
+        TRANSLATION_SETTINGS,
         SITE_SETTINGS_LIST,
         CUSTOMIZE,
         PRIVACY,
@@ -97,10 +101,11 @@ class SettingsActivity : FragmentActivity() {
     private var allSearchableRows: List<SettingRow> = emptyList()
     private var categoryByRowId: Map<String, SettingsCategory> = emptyMap()
     private var currentSearchQuery: String = ""
+    private var currentGleaning: GleaningEntry? = null
 
     private val searchEngines = listOf(
-        "Google" to "https://www.google.com/search?q=%s",
         "Bing" to "https://www.bing.com/search?q=%s",
+        "Google" to "https://www.google.com/search?q=%s",
         "百度" to "https://www.baidu.com/s?wd=%s",
         "DuckDuckGo" to "https://duckduckgo.com/?q=%s",
         "搜狗" to "https://www.sogou.com/web?query=%s"
@@ -172,6 +177,7 @@ class SettingsActivity : FragmentActivity() {
                     when (currentCategory) {
                         SettingsCategory.OSS_LICENSES -> openCategory(SettingsCategory.ABOUT)
                         SettingsCategory.SEARCH_SETTINGS,
+                        SettingsCategory.TRANSLATION_SETTINGS,
                         SettingsCategory.SITE_SETTINGS_LIST -> openCategory(SettingsCategory.GENERAL)
                         SettingsCategory.HOME -> finish()
                         else -> openCategory(SettingsCategory.HOME)
@@ -242,6 +248,7 @@ class SettingsActivity : FragmentActivity() {
             SettingsCategory.APPEARANCE -> getString(R.string.settings_cat_appearance)
             SettingsCategory.GENERAL -> getString(R.string.settings_cat_general)
             SettingsCategory.SEARCH_SETTINGS -> getString(R.string.settings_search_subpage)
+            SettingsCategory.TRANSLATION_SETTINGS -> getString(R.string.settings_translation_subpage)
             SettingsCategory.SITE_SETTINGS_LIST -> getString(R.string.settings_site_settings_list)
             SettingsCategory.CUSTOMIZE -> getString(R.string.settings_cat_customize)
             SettingsCategory.PRIVACY -> getString(R.string.settings_cat_privacy)
@@ -332,6 +339,7 @@ class SettingsActivity : FragmentActivity() {
         val appearanceRows = buildAppearanceRows(snapshot)
         val generalRows = buildGeneralRows(snapshot)
         val searchRows = buildSearchRows(snapshot)
+        val translationRows = buildTranslationRows(snapshot)
         val siteListRows = buildSiteSettingsListRows()
         val customizeRows = buildCustomizeRows(snapshot)
         val privacyRows = buildPrivacyRows(snapshot)
@@ -344,6 +352,7 @@ class SettingsActivity : FragmentActivity() {
             SettingsCategory.APPEARANCE -> appearanceRows
             SettingsCategory.GENERAL -> generalRows
             SettingsCategory.SEARCH_SETTINGS -> searchRows
+            SettingsCategory.TRANSLATION_SETTINGS -> translationRows
             SettingsCategory.SITE_SETTINGS_LIST -> siteListRows
             SettingsCategory.CUSTOMIZE -> customizeRows
             SettingsCategory.PRIVACY -> privacyRows
@@ -364,6 +373,7 @@ class SettingsActivity : FragmentActivity() {
         register(SettingsCategory.APPEARANCE, appearanceRows)
         register(SettingsCategory.GENERAL, generalRows)
         register(SettingsCategory.SEARCH_SETTINGS, searchRows)
+        register(SettingsCategory.TRANSLATION_SETTINGS, translationRows)
         register(SettingsCategory.CUSTOMIZE, customizeRows)
         register(SettingsCategory.PRIVACY, privacyRows)
         register(SettingsCategory.ADVANCED, advancedRows)
@@ -569,6 +579,13 @@ class SettingsActivity : FragmentActivity() {
                 title = getString(R.string.settings_ai_manage),
                 summary = getString(R.string.settings_ai_manage_desc),
                 onClick = { startActivity(AiAssistantActivity.createIntent(this)) },
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "translation_settings",
+                title = getString(R.string.settings_translation_subpage),
+                summary = "${translateProviderLabel(snapshot.translateProvider)} · ${WebPageTranslator.findLanguage(snapshot.translateTargetLang).label}",
+                onClick = { openCategory(SettingsCategory.TRANSLATION_SETTINGS) },
                 showChevron = true
             ),
             SettingRow.Header("h_gen_data", getString(R.string.settings_general_group_data)),
@@ -806,6 +823,13 @@ class SettingsActivity : FragmentActivity() {
                 onToggle = { checked ->
                     WebView.setWebContentsDebuggingEnabled(checked)
                     updatePref { preferences.setWebDebuggingEnabled(checked) }
+                    if (checked) {
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.settings_web_debug)
+                            .setMessage(R.string.settings_web_debug_dialog_msg)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
+                    }
                 }
             ),
             SettingRow.SwitchRow(
@@ -857,13 +881,33 @@ class SettingsActivity : FragmentActivity() {
         val developerHandle = getString(R.string.about_developer_handle)
         val repoUrl = getString(R.string.about_repo_url)
 
-        return listOf(
+        val rows = mutableListOf<SettingRow>(
             SettingRow.BrandHeroRow(
                 id = "about_brand_hero",
                 title = "星見",
                 subtitle = "HOSHIMI",
                 versionText = versionSummary
-            ),
+            )
+        )
+        val gleaning = currentGleaning ?: GleaningsRepository.randomEntry(this)?.also {
+            currentGleaning = it
+        }
+        if (gleaning != null) {
+            rows += SettingRow.Header("h_about_gleanings", getString(R.string.about_group_gleanings))
+            rows += SettingRow.GleaningRow(
+                id = "about_gleaning_verse",
+                content = gleaning.content,
+                source = gleaning.source,
+                onClick = {
+                    currentGleaning = GleaningsRepository.randomEntry(this, excludeContent = gleaning.content)
+                    latestSnapshot?.let {
+                        rebuildModels(it)
+                        renderVisibleRows()
+                    }
+                }
+            )
+        }
+        rows += listOf(
             SettingRow.Header("h_about_app", getString(R.string.about_group_app)),
             SettingRow.ActionRow(
                 id = "about_developer",
@@ -877,6 +921,14 @@ class SettingsActivity : FragmentActivity() {
                 showChevron = true,
                 tintIcon = false,
                 isAvatarIcon = true
+            ),
+            SettingRow.ActionRow(
+                id = "about_build_type",
+                title = getString(R.string.about_build_type_title),
+                summary = if (BuildConfig.DEBUG) "Debug" else "Release",
+                onClick = {},
+                iconRes = R.drawable.ic_sym_build,
+                clickable = false
             ),
             SettingRow.Header("h_about_oss", getString(R.string.about_group_oss)),
             SettingRow.ActionRow(
@@ -904,30 +956,17 @@ class SettingsActivity : FragmentActivity() {
             SettingRow.ActionRow(
                 id = "about_oss_licenses",
                 title = getString(R.string.about_oss_licenses_title),
-                summary = getString(R.string.about_oss_licenses_summary),
                 onClick = { openCategory(SettingsCategory.OSS_LICENSES) },
                 iconRes = R.drawable.ic_sym_gavel,
                 showChevron = true
             )
         )
+        return rows
     }
 
     private fun buildOssLicensesRows(): List<SettingRow> {
-        val rows = ArrayList<SettingRow>()
-        rows += SettingRow.Header("h_oss_app", getString(R.string.about_oss_group_app))
-        val app = OssLicensesCatalog.appNotice
-        rows += SettingRow.ActionRow(
-            id = app.id,
-            title = app.name,
-            summary = "${app.author}\n${app.licenseName}",
-            onClick = { showOssLicenseDetailDialog(app) },
-            iconRes = R.drawable.ic_sym_description,
-            showChevron = true
-        )
-
-        rows += SettingRow.Header("h_oss_third_party", getString(R.string.about_oss_group_third_party))
-        OssLicensesCatalog.thirdPartyNotices.forEach { notice ->
-            rows += SettingRow.ActionRow(
+        return OssLicensesCatalog.thirdPartyNotices.map { notice ->
+            SettingRow.ActionRow(
                 id = notice.id,
                 title = notice.name,
                 summary = "${notice.author}\n${notice.licenseName}",
@@ -940,7 +979,6 @@ class SettingsActivity : FragmentActivity() {
                 showChevron = true
             )
         }
-        return rows
     }
 
     private fun currentSearchEngineLabel(template: String): String =
@@ -952,31 +990,31 @@ class SettingsActivity : FragmentActivity() {
         uaOptions: List<Pair<String, String>>
     ) {
         val currentIdx = uaOptions.indexOfFirst { it.first == snapshot.userAgentMode }.coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_ua_title)
-            .setSingleChoiceItems(uaOptions.map { it.second }.toTypedArray(), currentIdx) { dlg, which ->
-                dlg.dismiss()
-                val chosen = uaOptions[which].first
-                if (chosen == BrowserSettingsSnapshot.UA_CUSTOM) {
-                    showTextInputDialog(
-                        titleRes = R.string.settings_ua_title,
-                        hint = getString(R.string.settings_ua_custom_hint),
-                        initialValue = snapshot.customUserAgent
-                    ) { value ->
-                        updatePref {
-                            preferences.setCustomUserAgent(value)
-                            preferences.setUserAgentMode(
-                                if (value.isBlank()) BrowserSettingsSnapshot.UA_DEFAULT
-                                else BrowserSettingsSnapshot.UA_CUSTOM
-                            )
-                        }
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            titleRes = R.string.settings_ua_title,
+            options = uaOptions.map { it.second },
+            selectedIndex = currentIdx
+        ) { which ->
+            val chosen = uaOptions[which].first
+            if (chosen == BrowserSettingsSnapshot.UA_CUSTOM) {
+                showTextInputDialog(
+                    titleRes = R.string.settings_ua_title,
+                    hint = getString(R.string.settings_ua_custom_hint),
+                    initialValue = snapshot.customUserAgent
+                ) { value ->
+                    updatePref {
+                        preferences.setCustomUserAgent(value)
+                        preferences.setUserAgentMode(
+                            if (value.isBlank()) BrowserSettingsSnapshot.UA_DEFAULT
+                            else BrowserSettingsSnapshot.UA_CUSTOM
+                        )
                     }
-                } else {
-                    updatePref { preferences.setUserAgentMode(chosen) }
                 }
+            } else {
+                updatePref { preferences.setUserAgentMode(chosen) }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
     }
 
     private fun showHomePageDialog(
@@ -984,58 +1022,58 @@ class SettingsActivity : FragmentActivity() {
         homeOptions: List<Pair<String, String>>
     ) {
         val currentIdx = homeOptions.indexOfFirst { it.first == snapshot.homePageMode }.coerceAtLeast(0)
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_home_page)
-            .setSingleChoiceItems(homeOptions.map { it.second }.toTypedArray(), currentIdx) { dlg, which ->
-                dlg.dismiss()
-                val chosen = homeOptions[which].first
-                if (chosen == BrowserSettingsSnapshot.HOME_CUSTOM) {
-                    showTextInputDialog(
-                        titleRes = R.string.settings_home_page,
-                        hint = getString(R.string.settings_home_custom_hint),
-                        initialValue = snapshot.customHomePageUrl
-                    ) { value ->
-                        updatePref {
-                            preferences.setCustomHomePageUrl(value)
-                            preferences.setHomePageMode(
-                                if (value.isBlank()) BrowserSettingsSnapshot.HOME_DEFAULT
-                                else BrowserSettingsSnapshot.HOME_CUSTOM
-                            )
-                        }
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            titleRes = R.string.settings_home_page,
+            options = homeOptions.map { it.second },
+            selectedIndex = currentIdx
+        ) { which ->
+            val chosen = homeOptions[which].first
+            if (chosen == BrowserSettingsSnapshot.HOME_CUSTOM) {
+                showTextInputDialog(
+                    titleRes = R.string.settings_home_page,
+                    hint = getString(R.string.settings_home_custom_hint),
+                    initialValue = snapshot.customHomePageUrl
+                ) { value ->
+                    updatePref {
+                        preferences.setCustomHomePageUrl(value)
+                        preferences.setHomePageMode(
+                            if (value.isBlank()) BrowserSettingsSnapshot.HOME_DEFAULT
+                            else BrowserSettingsSnapshot.HOME_CUSTOM
+                        )
                     }
-                } else {
-                    updatePref { preferences.setHomePageMode(chosen) }
                 }
+            } else {
+                updatePref { preferences.setHomePageMode(chosen) }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
     }
 
     private fun showSearchEngineDialog(currentTemplate: String) {
         val labels = searchEngines.map { it.first } + getString(R.string.settings_engine_custom)
         val currentIdx = searchEngines.indexOfFirst { it.second == currentTemplate }
             .takeIf { it >= 0 } ?: searchEngines.size
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_search_engine)
-            .setSingleChoiceItems(labels.toTypedArray(), currentIdx) { dlg, which ->
-                dlg.dismiss()
-                if (which == searchEngines.size) {
-                    showTextInputDialog(
-                        titleRes = R.string.settings_search_engine,
-                        hint = getString(R.string.settings_engine_custom_hint),
-                        initialValue = if (searchEngines.none { it.second == currentTemplate }) currentTemplate else ""
-                    ) { value ->
-                        if (value.isNotBlank()) {
-                            updatePref { preferences.setDefaultSearchEngineUrl(value) }
-                        }
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            titleRes = R.string.settings_search_engine,
+            options = labels,
+            selectedIndex = currentIdx
+        ) { which ->
+            if (which == searchEngines.size) {
+                showTextInputDialog(
+                    titleRes = R.string.settings_search_engine,
+                    hint = getString(R.string.settings_engine_custom_hint),
+                    initialValue = if (searchEngines.none { it.second == currentTemplate }) currentTemplate else ""
+                ) { value ->
+                    if (value.isNotBlank()) {
+                        updatePref { preferences.setDefaultSearchEngineUrl(value) }
                     }
-                } else {
-                    val template = searchEngines[which].second
-                    updatePref { preferences.setDefaultSearchEngineUrl(template) }
                 }
+            } else {
+                val template = searchEngines[which].second
+                updatePref { preferences.setDefaultSearchEngineUrl(template) }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
     }
 
     private fun showSearchSuggestionsDialog(currentMask: Int) {
@@ -1046,20 +1084,18 @@ class SettingsActivity : FragmentActivity() {
             BrowserSettingsSnapshot.SUGGEST_ENGINE to getString(R.string.settings_suggest_engine)
         )
         val checked = BooleanArray(items.size) { i -> (currentMask and items[i].first) != 0 }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_search_suggestions)
-            .setMultiChoiceItems(items.map { it.second }.toTypedArray(), checked) { _, which, isChecked ->
-                checked[which] = isChecked
+        MaterialDialogChoices.showMultiChoice(
+            context = this,
+            titleRes = R.string.settings_search_suggestions,
+            options = items.map { it.second },
+            checked = checked
+        ) { result ->
+            var newMask = 0
+            items.forEachIndexed { idx, pair ->
+                if (result[idx]) newMask = newMask or pair.first
             }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                var newMask = 0
-                items.forEachIndexed { idx, pair ->
-                    if (checked[idx]) newMask = newMask or pair.first
-                }
-                updatePref { preferences.setSearchSuggestionsMask(newMask) }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            updatePref { preferences.setSearchSuggestionsMask(newMask) }
+        }
     }
 
     private fun describeSuggestionsMask(mask: Int): String {
@@ -1088,45 +1124,41 @@ class SettingsActivity : FragmentActivity() {
         val items = clearItems()
         val defaultMask = BrowserSettingsSnapshot.CLEAR_CACHE or BrowserSettingsSnapshot.CLEAR_HISTORY
         val checked = BooleanArray(items.size) { i -> (defaultMask and items[i].first) != 0 }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_clear_data)
-            .setMultiChoiceItems(items.map { it.second }.toTypedArray(), checked) { _, which, isChecked ->
-                checked[which] = isChecked
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                var mask = 0
-                items.forEachIndexed { idx, pair -> if (checked[idx]) mask = mask or pair.first }
-                if (mask != 0) {
-                    lifecycleScope.launch {
-                        browserDataCleaner.clear(mask) {
-                            WebView(this@SettingsActivity).apply {
-                                clearCache(true)
-                                destroy()
-                            }
+        MaterialDialogChoices.showMultiChoice(
+            context = this,
+            titleRes = R.string.settings_clear_data,
+            options = items.map { it.second },
+            checked = checked
+        ) { result ->
+            var mask = 0
+            items.forEachIndexed { idx, pair -> if (result[idx]) mask = mask or pair.first }
+            if (mask != 0) {
+                lifecycleScope.launch {
+                    browserDataCleaner.clear(mask) {
+                        WebView(this@SettingsActivity).apply {
+                            clearCache(true)
+                            destroy()
                         }
-                        Toast.makeText(this@SettingsActivity, R.string.settings_clear_done_toast, Toast.LENGTH_SHORT).show()
                     }
+                    Toast.makeText(this@SettingsActivity, R.string.settings_clear_done_toast, Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        }
     }
 
     private fun showClearOnExitDialog(currentMask: Int) {
         val items = clearItems()
         val checked = BooleanArray(items.size) { i -> (currentMask and items[i].first) != 0 }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_clear_on_exit)
-            .setMultiChoiceItems(items.map { it.second }.toTypedArray(), checked) { _, which, isChecked ->
-                checked[which] = isChecked
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                var mask = 0
-                items.forEachIndexed { idx, pair -> if (checked[idx]) mask = mask or pair.first }
-                updatePref { preferences.setClearOnExitMask(mask) }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        MaterialDialogChoices.showMultiChoice(
+            context = this,
+            titleRes = R.string.settings_clear_on_exit,
+            options = items.map { it.second },
+            checked = checked
+        ) { result ->
+            var mask = 0
+            items.forEachIndexed { idx, pair -> if (result[idx]) mask = mask or pair.first }
+            updatePref { preferences.setClearOnExitMask(mask) }
+        }
     }
 
     private fun requestDefaultBrowserRole() {
@@ -1152,22 +1184,12 @@ class SettingsActivity : FragmentActivity() {
         initialValue: String,
         onConfirm: (String) -> Unit
     ) {
-        val input = EditText(this).apply {
-            setText(initialValue)
-            this.hint = hint
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val wrapper = LinearLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(
-                input,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = hint,
+            initialValue = initialValue
+        )
+        val wrapper = MaterialDialogInputs.createContainer(this, field)
         MaterialAlertDialogBuilder(this)
             .setTitle(titleRes)
             .setView(wrapper)
@@ -1206,22 +1228,12 @@ class SettingsActivity : FragmentActivity() {
     }
 
     private fun showProxyDialog(currentSpec: String) {
-        val input = EditText(this).apply {
-            setText(currentSpec)
-            hint = "http://127.0.0.1:7890 / socks5://127.0.0.1:1080"
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val wrapper = LinearLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(
-                input,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                )
-            )
-        }
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "http://127.0.0.1:7890 / socks5://127.0.0.1:1080",
+            initialValue = currentSpec
+        )
+        val wrapper = MaterialDialogInputs.createContainer(this, field)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.settings_proxy)
             .setMessage(R.string.settings_proxy_dialog_hint)
@@ -1269,18 +1281,101 @@ class SettingsActivity : FragmentActivity() {
             BrowserSettingsSnapshot.VIDEO_GESTURE_HOLD_SPEED
         )
         val checked = BooleanArray(flags.size) { idx -> (currentMask and flags[idx]) != 0 }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_video_gestures)
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                checked[which] = isChecked
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                var next = 0
-                flags.forEachIndexed { idx, flag -> if (checked[idx]) next = next or flag }
-                updatePref { preferences.setVideoGestureMask(next) }
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        MaterialDialogChoices.showMultiChoice(
+            context = this,
+            titleRes = R.string.settings_video_gestures,
+            options = labels.toList(),
+            checked = checked
+        ) { result ->
+            var next = 0
+            flags.forEachIndexed { idx, flag -> if (result[idx]) next = next or flag }
+            updatePref { preferences.setVideoGestureMask(next) }
+        }
+    }
+
+    private fun translateProviderLabel(provider: String): String = when (provider) {
+        BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN -> getString(R.string.translate_provider_caiyun)
+        BrowserSettingsSnapshot.TRANSLATE_PROVIDER_GOOGLE -> getString(R.string.translate_provider_google)
+        else -> getString(R.string.translate_provider_microsoft)
+    }
+
+    private fun buildTranslationRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
+        val providers = listOf(
+            BrowserSettingsSnapshot.TRANSLATE_PROVIDER_MICROSOFT to getString(R.string.translate_provider_microsoft),
+            BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN to getString(R.string.translate_provider_caiyun),
+            BrowserSettingsSnapshot.TRANSLATE_PROVIDER_GOOGLE to getString(R.string.translate_provider_google)
+        )
+        val providerIdx = providers.indexOfFirst { it.first == snapshot.translateProvider }.coerceAtLeast(0)
+
+        val languages = WebPageTranslator.SUPPORTED_LANGUAGES
+        val langIdx = languages.indexOfFirst {
+            it.id.equals(snapshot.translateTargetLang, ignoreCase = true)
+        }.coerceAtLeast(0)
+
+        val displayModes = listOf(
+            BrowserSettingsSnapshot.TRANSLATE_MODE_ONLY to getString(R.string.translate_mode_only),
+            BrowserSettingsSnapshot.TRANSLATE_MODE_BILINGUAL to getString(R.string.translate_mode_bilingual)
+        )
+        val modeIdx = displayModes.indexOfFirst { it.first == snapshot.translateDisplayMode }.coerceAtLeast(0)
+
+        return listOf(
+            SettingRow.Header("h_tr_defaults", getString(R.string.settings_translation_group_defaults)),
+            SettingRow.SingleChoiceRow(
+                id = "translate_provider",
+                title = getString(R.string.settings_translate_provider),
+                currentLabel = providers[providerIdx].second,
+                options = providers.map { it.second },
+                selectedIndex = providerIdx,
+                onSelected = { idx ->
+                    val chosen = providers[idx].first
+                    updatePref { preferences.setTranslateProvider(chosen) }
+                }
+            ),
+            SettingRow.SingleChoiceRow(
+                id = "translate_target_lang",
+                title = getString(R.string.settings_translate_target_lang),
+                currentLabel = languages[langIdx].label,
+                options = languages.map { it.label },
+                selectedIndex = langIdx,
+                onSelected = { idx ->
+                    val chosen = languages[idx].id
+                    updatePref { preferences.setTranslateTargetLang(chosen) }
+                }
+            ),
+            SettingRow.SingleChoiceRow(
+                id = "translate_display_mode",
+                title = getString(R.string.settings_translate_display_mode),
+                currentLabel = displayModes[modeIdx].second,
+                options = displayModes.map { it.second },
+                selectedIndex = modeIdx,
+                onSelected = { idx ->
+                    val chosen = displayModes[idx].first
+                    updatePref { preferences.setTranslateDisplayMode(chosen) }
+                }
+            ),
+            SettingRow.Header("h_tr_providers", getString(R.string.settings_translation_group_providers)),
+            SettingRow.ActionRow(
+                id = "caiyun_translate_token",
+                title = getString(R.string.settings_caiyun_token_title),
+                summary = maskTokenSummary(snapshot.caiyunTranslateToken),
+                onClick = {
+                    showTextInputDialog(
+                        titleRes = R.string.settings_caiyun_token_title,
+                        hint = getString(R.string.settings_caiyun_token_hint),
+                        initialValue = snapshot.caiyunTranslateToken
+                    ) { value ->
+                        updatePref { preferences.setCaiyunTranslateToken(value.trim()) }
+                    }
+                }
+            )
+        )
+    }
+
+    private fun maskTokenSummary(token: String): String {
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) return getString(R.string.settings_caiyun_token_unset)
+        val masked = if (trimmed.length > 4) "••••${trimmed.takeLast(4)}" else "••••"
+        return getString(R.string.settings_caiyun_token_set, masked)
     }
 
     private fun updatePref(block: suspend () -> Unit) {

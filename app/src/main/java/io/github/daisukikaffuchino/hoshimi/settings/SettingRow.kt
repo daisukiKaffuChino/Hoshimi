@@ -22,17 +22,40 @@ sealed interface SettingRow {
         val versionText: String
     ) : SettingRow
 
+    data class GleaningRow(
+        override val id: String,
+        val content: String,
+        val source: String,
+        val onClick: () -> Unit
+    ) : SettingRow {
+        override val title: String get() = content
+
+        override fun equals(other: Any?): Boolean =
+            other is GleaningRow && id == other.id && content == other.content && source == other.source
+
+        override fun hashCode(): Int {
+            var r = id.hashCode()
+            r = 31 * r + content.hashCode()
+            r = 31 * r + source.hashCode()
+            return r
+        }
+    }
+
     data class SwitchRow(
         override val id: String,
         override val title: String,
         val summary: String = "",
         val checked: Boolean,
         val onToggle: (Boolean) -> Unit,
-        val enabled: Boolean = true
+        val enabled: Boolean = true,
+        val onRowClick: (() -> Unit)? = null,
+        val onLongClick: (() -> Unit)? = null
     ) : SettingRow {
         override fun equals(other: Any?): Boolean =
             other is SwitchRow && id == other.id && title == other.title &&
-                summary == other.summary && checked == other.checked && enabled == other.enabled
+                summary == other.summary && checked == other.checked && enabled == other.enabled &&
+                (onRowClick != null) == (other.onRowClick != null) &&
+                (onLongClick != null) == (other.onLongClick != null)
 
         override fun hashCode(): Int {
             var r = id.hashCode()
@@ -40,6 +63,8 @@ sealed interface SettingRow {
             r = 31 * r + summary.hashCode()
             r = 31 * r + checked.hashCode()
             r = 31 * r + enabled.hashCode()
+            r = 31 * r + (if (onRowClick != null) 1 else 0)
+            r = 31 * r + (if (onLongClick != null) 1 else 0)
             return r
         }
     }

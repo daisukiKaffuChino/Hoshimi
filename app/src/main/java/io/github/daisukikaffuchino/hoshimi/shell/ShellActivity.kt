@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Typeface
 import android.net.Uri
 import android.net.http.SslCertificate
 import android.os.Build
@@ -40,8 +41,13 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.android.material.materialswitch.MaterialSwitch
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
@@ -92,6 +98,7 @@ import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityShellBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.DialogBookmarkEditorBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.DialogTranslatePageBinding
 import io.github.daisukikaffuchino.hoshimi.download.BlobDownloadController
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
@@ -133,6 +140,7 @@ import io.github.daisukikaffuchino.hoshimi.tabs.TabRowItem
 import io.github.daisukikaffuchino.hoshimi.tabs.TabStateStorage
 import io.github.daisukikaffuchino.hoshimi.tools.ImageSearchEngine
 import io.github.daisukikaffuchino.hoshimi.tools.PageToolsController
+import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
 import io.github.daisukikaffuchino.hoshimi.userscript.GmGrantFlags
 import io.github.daisukikaffuchino.hoshimi.userscript.GmXhrRequest
 import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridge
@@ -140,6 +148,7 @@ import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridgeListener
 import io.github.daisukikaffuchino.hoshimi.userscript.ParsedUserScript
 import io.github.daisukikaffuchino.hoshimi.userscript.RegisteredMenuCommand
 import io.github.daisukikaffuchino.hoshimi.userscript.ScriptRunAt
+import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptDetailActivity
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptEditorActivity
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptHeaderParser
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
@@ -251,6 +260,9 @@ class ShellActivity : FragmentActivity(),
     lateinit var pageToolsController: PageToolsController
 
     @Inject
+    lateinit var webPageTranslator: WebPageTranslator
+
+    @Inject
     lateinit var passwordVaultRepository: PasswordVaultRepository
 
     private lateinit var binding: ActivityShellBinding
@@ -284,9 +296,49 @@ class ShellActivity : FragmentActivity(),
     private var isPageInfoOpen: Boolean = false
     private var isFindBarOpen: Boolean = false
     private var isMenuOpen: Boolean = false
+    private var isToolboxPageOpen: Boolean = false
     private var isTabSwitcherOpen: Boolean = false
     private var isIncognitoMultiProfileSupported: Boolean = true
     private var appliedThemeColorId: String = ""
+
+    private var isAdMarkModeOpen: Boolean = false
+    private var activeAdMarkToken: String? = null
+    private var activeAdMarkTabId: String? = null
+    private var adMarkPreviewing: Boolean = false
+    private var adMarkBarAtTop: Boolean = false
+    private var adMarkHasSelector: Boolean = false
+    private var lastRenderedActiveTabId: String? = null
+
+    private val translatedTabUrls = HashMap<String, String>()
+    private var activeTranslationJob: Job? = null
+
+    private val saveMhtSafLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("multipart/related")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val wv = tabManager.activeWebView() ?: return@registerForActivityResult
+        pageToolsController.saveOfflineMhtToUri(this, wv, uri) { ok ->
+            Toast.makeText(
+                this,
+                if (ok) R.string.mht_saved_saf_toast else R.string.mht_failed_toast,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private val savePdfSafLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/pdf")
+    ) { uri: Uri? ->
+        if (uri == null) return@registerForActivityResult
+        val wv = tabManager.activeWebView() ?: return@registerForActivityResult
+        pageToolsController.saveWebViewAsPdfToUri(this, wv, uri) { ok ->
+            Toast.makeText(
+                this,
+                if (ok) R.string.pdf_saved_toast else R.string.pdf_failed_toast,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -301,6 +353,7 @@ class ShellActivity : FragmentActivity(),
         setupMenuOverlay()
         setupControls()
         setupFindBar()
+        setupAdMarkBar()
         setupGestures()
         setupBackDispatcher()
         observeStateAndPreferences()
@@ -405,6 +458,7 @@ class ShellActivity : FragmentActivity(),
             binding.crashBanner.visibility = View.GONE
             binding.sessionRecoveryBanner.visibility = View.GONE
             binding.quickFabButton.visibility = View.GONE
+            exitInteractiveAdMarking()
             closeFindBar()
             clearAddressBarFocus()
             hidePageInfoPanel()
@@ -778,6 +832,11 @@ class ShellActivity : FragmentActivity(),
             hideMenuOverlay()
             toggleDesktopModeForCurrentSiteOrGlobal()
         }
+        binding.menuDesktopTile.setOnLongClickListener {
+            hideMenuOverlay()
+            showQuickUserAgentDialog()
+            true
+        }
 
         binding.menuMarkAdTile.setOnClickListener {
             hideMenuOverlay()
@@ -790,8 +849,78 @@ class ShellActivity : FragmentActivity(),
         }
 
         binding.menuToolsTile.setOnClickListener {
+            showToolboxMenuPage()
+        }
+
+        binding.menuToolboxBackButton.setOnClickListener {
+            showMainMenuPage()
+        }
+
+        binding.toolReadModeTile.setOnClickListener {
             hideMenuOverlay()
-            showPageToolsDialog()
+            toggleReadMode()
+        }
+        binding.toolReadAloudTile.setOnClickListener {
+            hideMenuOverlay()
+            startReadAloudForCurrentPage()
+        }
+        binding.toolTranslateTile.setOnClickListener {
+            val wv = tabManager.activeWebView()
+            hideMenuOverlay()
+            if (wv != null) showTranslatePageDialog(wv)
+        }
+        binding.toolFindTile.setOnClickListener {
+            hideMenuOverlay()
+            openFindBar()
+        }
+        binding.toolFreeSelectTile.setOnClickListener {
+            val wv = tabManager.activeWebView()
+            hideMenuOverlay()
+            if (wv != null) {
+                val url = currentPageUrl()
+                if (url.isBlank() || InternalPageRoutes.isInternalUrl(url)) {
+                    Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
+                } else {
+                    showFreeSelectDialog(wv)
+                }
+            }
+        }
+        binding.toolSaveMhtTile.setOnClickListener {
+            val wv = tabManager.activeWebView()
+            val pageUrl = currentPageUrl()
+            val pageTitle = wv?.title?.trim().orEmpty().ifBlank { currentExternalDomain().orEmpty() }
+            hideMenuOverlay()
+            if (wv == null || pageUrl.isBlank() || InternalPageRoutes.isInternalUrl(pageUrl)) {
+                Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                val safeBase = pageToolsController.sanitizeFileBase(pageTitle, "page_${System.currentTimeMillis()}")
+                saveMhtSafLauncher.launchSafely(this, "$safeBase.mht")
+            }
+        }
+        binding.toolPrintPdfTile.setOnClickListener {
+            val wv = tabManager.activeWebView()
+            val pageUrl = currentPageUrl()
+            val pageTitle = wv?.title?.trim().orEmpty().ifBlank { currentExternalDomain().orEmpty() }
+            hideMenuOverlay()
+            if (wv == null || pageUrl.isBlank() || InternalPageRoutes.isInternalUrl(pageUrl)) {
+                Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
+            } else if (!pageToolsController.printOrSavePdf(this, wv, pageTitle)) {
+                Toast.makeText(this, R.string.pdf_fallback_saf_toast, Toast.LENGTH_SHORT).show()
+                val safeBase = pageToolsController.sanitizeFileBase(pageTitle, "page_${System.currentTimeMillis()}")
+                savePdfSafLauncher.launchSafely(this, "$safeBase.pdf")
+            }
+        }
+        binding.toolPinShortcutTile.setOnClickListener {
+            hideMenuOverlay()
+            pinCurrentPageToLauncher()
+        }
+        binding.toolAutofillPassTile.setOnClickListener {
+            hideMenuOverlay()
+            triggerAutofillForCurrentSite()
+        }
+        binding.toolSavePassTile.setOnClickListener {
+            hideMenuOverlay()
+            showSavePasswordForSiteDialog()
         }
 
         binding.menuShareTile.setOnClickListener {
@@ -802,11 +931,7 @@ class ShellActivity : FragmentActivity(),
                 Toast.makeText(this, R.string.menu_share_unavailable, Toast.LENGTH_SHORT).show()
             } else {
                 val shareText = if (title.isNotEmpty()) "$title\n$url" else url
-                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, shareText)
-                }
-                startActivity(Intent.createChooser(shareIntent, getString(R.string.menu_share_short)))
+                SafeSystemLaunch.shareTextSafely(this, shareText, getString(R.string.menu_share_short))
             }
         }
 
@@ -1029,7 +1154,7 @@ class ShellActivity : FragmentActivity(),
     private fun pinCurrentPageToLauncher() {
         val url = currentPageUrl()
         if (url.isBlank() || InternalPageRoutes.isInternalUrl(url)) {
-            Toast.makeText(this, R.string.adblock_mark_unavailable_toast, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.shortcut_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
             return
         }
         val title = tabManager.activeWebView()?.title?.trim().orEmpty().ifBlank { currentExternalDomain().orEmpty() }
@@ -1066,8 +1191,11 @@ class ShellActivity : FragmentActivity(),
     private fun handleRemainingBackPressed(callback: OnBackPressedCallback) {
         when {
             customFullscreenView != null -> exitFullscreenIfActive()
+            isAdMarkModeOpen -> exitInteractiveAdMarking()
             isFindBarVisible() -> closeFindBar()
-            isMenuOverlayVisible() -> hideMenuOverlay()
+            isMenuOverlayVisible() -> {
+                if (isToolboxPageOpen) showMainMenuPage() else hideMenuOverlay()
+            }
             isTabSwitcherVisible() -> hideTabSwitcher()
             isPageInfoVisible() -> hidePageInfoPanel()
             binding.addressInput.hasFocus() -> clearAddressBarFocus()
@@ -1244,6 +1372,10 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun renderTabState(state: TabManagerUiState) {
+        if (lastRenderedActiveTabId != null && lastRenderedActiveTabId != state.activeTabId) {
+            exitInteractiveAdMarking()
+        }
+        lastRenderedActiveTabId = state.activeTabId
         val count = state.tabs.size.coerceAtLeast(1)
         binding.tabCountButton.text = if (count > 99) "99+" else count.toString()
         val isIncognito = state.isActiveIncognito
@@ -1635,6 +1767,22 @@ class ShellActivity : FragmentActivity(),
         binding.sessionRecoveryRestoreButton.setTextColor(accentLinkColor)
         binding.sessionRecoveryDismissButton.setTextColor(mutedColor)
 
+        // Native Ad-Marking floating bar
+        binding.adMarkBar.setCardBackgroundColor(
+            ContextCompat.getColor(
+                this,
+                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerHigh
+            )
+        )
+        binding.adMarkBar.strokeColor = outlineColor
+        binding.adMarkSelectorText.setTextColor(mutedColor)
+        binding.adMarkMoveButton.imageTintList = fgTint
+        binding.adMarkExpandButton.setTextColor(fgColor)
+        binding.adMarkShrinkButton.setTextColor(fgColor)
+        binding.adMarkPreviewButton.setTextColor(if (adMarkPreviewing) accentLinkColor else fgColor)
+        binding.adMarkSaveButton.setTextColor(if (adMarkHasSelector) accentLinkColor else fgColor)
+        binding.adMarkCancelButton.setTextColor(fgColor)
+
         applyMenuSheetTheme(isIncognito)
     }
 
@@ -1681,6 +1829,22 @@ class ShellActivity : FragmentActivity(),
         binding.menuSniffedMediaButton.iconTint = mutedTint
         binding.menuScriptCommandsButton.setTextColor(fgColor)
         binding.menuScriptCommandsButton.iconTint = mutedTint
+
+        binding.menuToolboxBackButton.imageTintList = fgTint
+        binding.menuToolboxTitle.setTextColor(fgColor)
+        val toolboxContainer = binding.menuToolboxGridContainer
+        for (i in 0 until toolboxContainer.childCount) {
+            val row = toolboxContainer.getChildAt(i) as? ViewGroup ?: continue
+            for (j in 0 until row.childCount) {
+                val tile = row.getChildAt(j) as? ViewGroup ?: continue
+                for (k in 0 until tile.childCount) {
+                    when (val child = tile.getChildAt(k)) {
+                        is ImageView -> child.imageTintList = fgTint
+                        is TextView -> child.setTextColor(fgColor)
+                    }
+                }
+            }
+        }
     }
 
     private fun syncActiveTabChrome() {
@@ -1735,8 +1899,19 @@ class ShellActivity : FragmentActivity(),
         val markedDomainCount = adBlockManager.customRuleCountForDomain(domain)
         val combinedAdCount = networkBlockedCount + markedDomainCount
         binding.menuAdBlockLabel.text = getString(R.string.menu_adblock_short, combinedAdCount)
-        binding.menuMarkAdTile.isEnabled = domain != null
-        binding.menuMarkAdTile.alpha = if (domain != null) 1.0f else 0.42f
+        if (isAdMarkModeOpen) {
+            binding.menuMarkAdTile.isEnabled = true
+            binding.menuMarkAdTile.alpha = 1.0f
+            binding.menuMarkAdLabel.setText(R.string.menu_mark_ad_exit)
+            binding.menuMarkAdIcon.imageTintList = ColorStateList.valueOf(primaryColor)
+            binding.menuMarkAdLabel.setTextColor(primaryColor)
+        } else {
+            binding.menuMarkAdTile.isEnabled = domain != null
+            binding.menuMarkAdTile.alpha = if (domain != null) 1.0f else 0.42f
+            binding.menuMarkAdLabel.setText(R.string.menu_mark_ad)
+            binding.menuMarkAdIcon.imageTintList = ColorStateList.valueOf(onSurfaceColor)
+            binding.menuMarkAdLabel.setTextColor(onSurfaceColor)
+        }
 
         val scriptCommandsCount = activeTabId?.let { userScriptManager.getMenuCommandsForTab(it).size } ?: 0
         if (scriptCommandsCount > 0) {
@@ -1779,13 +1954,65 @@ class ShellActivity : FragmentActivity(),
                 if (saved) R.string.menu_bookmark_added_short else R.string.menu_bookmark_short
             )
         }
+        showMainMenuPage()
         isMenuOpen = true
         MotionTokens.showSheet(binding.menuOverlay, binding.menuSheet)
+    }
+
+    private fun showMainMenuPage() {
+        isToolboxPageOpen = false
+        binding.menuToolboxPage.visibility = View.GONE
+        binding.menuMainPage.visibility = View.VISIBLE
+    }
+
+    private fun showToolboxMenuPage() {
+        isToolboxPageOpen = true
+        val url = currentPageUrl()
+        val isExternal = url.isNotBlank() && !InternalPageRoutes.isInternalUrl(url)
+        val activeTabId = tabManager.activeTab()?.id
+        val readActive = readModeController.isActive(activeTabId)
+        val translatedActive = activeTabId != null && translatedTabUrls[activeTabId] == url
+
+        val primaryColor = if (isIncognitoChromeActive) {
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_link)
+        } else {
+            ThemeAttrColors.primary(this)
+        }
+        val onSurfaceColor = ContextCompat.getColor(
+            this,
+            if (isIncognitoChromeActive) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+        )
+
+        val pageOnlyTiles = listOf(
+            binding.toolReadModeTile,
+            binding.toolReadAloudTile,
+            binding.toolTranslateTile,
+            binding.toolFreeSelectTile,
+            binding.toolSaveMhtTile,
+            binding.toolPrintPdfTile,
+            binding.toolPinShortcutTile,
+            binding.toolAutofillPassTile,
+            binding.toolSavePassTile
+        )
+        pageOnlyTiles.forEach { tile ->
+            tile.isEnabled = isExternal
+            tile.alpha = if (isExternal) 1.0f else 0.42f
+        }
+        binding.toolReadModeIcon.imageTintList =
+            ColorStateList.valueOf(if (readActive) primaryColor else onSurfaceColor)
+        binding.toolReadModeLabel.setTextColor(if (readActive) primaryColor else onSurfaceColor)
+        binding.toolTranslateIcon.imageTintList =
+            ColorStateList.valueOf(if (translatedActive) primaryColor else onSurfaceColor)
+        binding.toolTranslateLabel.setTextColor(if (translatedActive) primaryColor else onSurfaceColor)
+
+        binding.menuMainPage.visibility = View.GONE
+        binding.menuToolboxPage.visibility = View.VISIBLE
     }
 
     private fun hideMenuOverlay() {
         if (!isMenuOpen && binding.menuOverlay.visibility != View.VISIBLE) return
         isMenuOpen = false
+        isToolboxPageOpen = false
         MotionTokens.hideSheet(binding.menuOverlay, binding.menuSheet)
     }
 
@@ -1809,7 +2036,7 @@ class ShellActivity : FragmentActivity(),
     private fun toggleDesktopModeForCurrentSiteOrGlobal() {
         val domain = currentExternalDomain()
         if (domain == null) {
-            Toast.makeText(this, R.string.adblock_mark_unavailable_toast, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.desktop_mode_unavailable_toast, Toast.LENGTH_SHORT).show()
             return
         }
         lifecycleScope.launch {
@@ -1823,7 +2050,71 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
+    private fun showQuickUserAgentDialog() {
+        val uaOptions = listOf(
+            BrowserSettingsSnapshot.UA_DEFAULT to getString(R.string.settings_ua_default),
+            BrowserSettingsSnapshot.UA_ANDROID to getString(R.string.settings_ua_android),
+            BrowserSettingsSnapshot.UA_IPHONE to getString(R.string.settings_ua_iphone),
+            BrowserSettingsSnapshot.UA_DESKTOP to getString(R.string.settings_ua_desktop),
+            BrowserSettingsSnapshot.UA_CUSTOM to getString(R.string.settings_ua_custom)
+        )
+        val currentIdx = uaOptions.indexOfFirst { it.first == globalSettings.userAgentMode }.coerceAtLeast(0)
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            titleRes = R.string.settings_ua_title,
+            options = uaOptions.map { it.second },
+            selectedIndex = currentIdx
+        ) { which ->
+            val chosen = uaOptions[which].first
+            if (chosen == BrowserSettingsSnapshot.UA_CUSTOM) {
+                val (field, input) = MaterialDialogInputs.createField(
+                    context = this,
+                    hint = getString(R.string.settings_ua_custom_hint),
+                    initialValue = globalSettings.customUserAgent
+                )
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.settings_ua_title)
+                    .setView(MaterialDialogInputs.createContainer(this, field))
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        val value = input.text?.toString()?.trim().orEmpty()
+                        applyQuickUserAgentChoice(
+                            mode = if (value.isBlank()) BrowserSettingsSnapshot.UA_DEFAULT else BrowserSettingsSnapshot.UA_CUSTOM,
+                            customUa = value
+                        )
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            } else {
+                applyQuickUserAgentChoice(mode = chosen, customUa = null)
+            }
+        }
+    }
+
+    private fun applyQuickUserAgentChoice(mode: String, customUa: String?) {
+        val domain = currentExternalDomain()
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                if (customUa != null) {
+                    preferences.setCustomUserAgent(customUa)
+                }
+                preferences.setUserAgentMode(mode)
+            }
+            if (domain != null) {
+                val existing = siteConfigRepository.getOverrideSync(domain)
+                if (existing != null && (existing.desktopMode != null || !existing.userAgent.isNullOrBlank())) {
+                    siteConfigRepository.saveOverride(
+                        domain,
+                        existing.copy(desktopMode = null, userAgent = null)
+                    )
+                }
+            }
+            eventBus.emit(BrowserTransientEvent.GlobalSettingsUpdated)
+            tabManager.reapplySiteConfigToActiveTab(reload = true)
+        }
+    }
+
     private fun showTabSwitcher() {
+        exitInteractiveAdMarking()
         hidePageInfoPanel()
         clearAddressBarFocus()
         tabManager.captureActiveTabThumbnail()
@@ -1841,6 +2132,7 @@ class ShellActivity : FragmentActivity(),
     private fun isTabSwitcherVisible(): Boolean = isTabSwitcherOpen
 
     private fun openFindBar() {
+        exitInteractiveAdMarking()
         hidePageInfoPanel()
         clearAddressBarFocus()
         isFindBarOpen = true
@@ -1874,7 +2166,7 @@ class ShellActivity : FragmentActivity(),
         val tabId = tabManager.activeTab()?.id ?: return
         val wv = tabManager.activeWebView() ?: return
         if (InternalPageRoutes.isInternalUrl(currentPageUrl())) {
-            Toast.makeText(this, R.string.adblock_mark_unavailable_toast, Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, R.string.readmode_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
             return
         }
         readModeController.toggle(tabId, wv)
@@ -1886,72 +2178,298 @@ class ShellActivity : FragmentActivity(),
             if (plainText.isBlank()) {
                 Toast.makeText(this, R.string.readaloud_empty_toast, Toast.LENGTH_SHORT).show()
             } else {
-                ReadAloudService.startReading(this, title.ifBlank { getString(R.string.app_name) }, plainText)
-                Toast.makeText(this, R.string.readaloud_started_toast, Toast.LENGTH_SHORT).show()
+                val started = ReadAloudService.startReading(
+                    this,
+                    title.ifBlank { getString(R.string.app_name) },
+                    plainText
+                )
+                Toast.makeText(
+                    this,
+                    if (started) R.string.readaloud_started_toast else R.string.readaloud_no_tts_toast,
+                    Toast.LENGTH_SHORT
+                ).show()
             }
         }
     }
 
-    private fun showPageToolsDialog() {
-        val items = arrayOf(
-            getString(R.string.tool_read_mode),
-            getString(R.string.tool_read_aloud),
-            getString(R.string.tool_find_in_page),
-            getString(R.string.tool_translate),
-            getString(R.string.tool_translate_restore),
-            getString(R.string.tool_free_select),
-            getString(R.string.tool_save_mht),
-            getString(R.string.tool_print_pdf),
-            getString(R.string.tool_autofill_password),
-            getString(R.string.tool_save_password),
-            getString(R.string.tool_pin_shortcut),
-            getString(R.string.tool_ai_assistant)
-        )
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.tools_dialog_title)
-            .setItems(items) { _, which ->
-                val wv = tabManager.activeWebView() ?: return@setItems
-                val pageTitle = wv.title?.trim().orEmpty().ifBlank { currentExternalDomain().orEmpty() }
-                when (which) {
-                    0 -> toggleReadMode()
-                    1 -> startReadAloudForCurrentPage()
-                    2 -> openFindBar()
-                    3 -> translateCurrentPage(wv)
-                    4 -> {
-                        pageToolsController.restoreOriginalTexts(wv)
-                        Toast.makeText(this, R.string.translate_restored_toast, Toast.LENGTH_SHORT).show()
-                    }
-                    5 -> showFreeSelectDialog(wv)
-                    6 -> {
-                        pageToolsController.saveOfflineMht(this, wv, pageTitle) { ok, fileName ->
-                            runOnUiThread {
-                                Toast.makeText(
-                                    this,
-                                    if (ok) getString(R.string.mht_saved_toast, fileName) else getString(R.string.mht_failed_toast),
-                                    Toast.LENGTH_SHORT
-                                ).show()
-                            }
+    private fun showTranslatePageDialog(wv: HoshimiWebView) {
+        val tabId = tabManager.activeTab()?.id ?: return
+        val url = currentPageUrl()
+        if (url.isBlank() || InternalPageRoutes.isInternalUrl(url)) {
+            Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val domain = SiteSettingsResolver.extractDomain(url)
+        val dialogBinding = DialogTranslatePageBinding.inflate(layoutInflater)
+
+        var selectedLangId = globalSettings.translateTargetLang
+        var selectedProvider = globalSettings.translateProvider
+        var selectedMode = globalSettings.translateDisplayMode
+        var autoSiteEnabled = domain?.let {
+            siteConfigRepository.resolveForUrl(url, globalSettings).autoTranslate
+        } ?: false
+        val caiyunToken = globalSettings.caiyunTranslateToken
+
+        fun providerLabel(provider: String): String = when (provider) {
+            BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN ->
+                getString(R.string.translate_provider_caiyun)
+            BrowserSettingsSnapshot.TRANSLATE_PROVIDER_GOOGLE ->
+                getString(R.string.translate_provider_google)
+            else ->
+                getString(R.string.translate_provider_microsoft)
+        }
+
+        fun modeLabel(mode: Int): String =
+            if (mode == BrowserSettingsSnapshot.TRANSLATE_MODE_BILINGUAL) {
+                getString(R.string.translate_mode_bilingual)
+            } else {
+                getString(R.string.translate_mode_only)
+            }
+
+        fun syncLabels() {
+            dialogBinding.translateLangValue.text = WebPageTranslator.findLanguage(selectedLangId).label
+            dialogBinding.translateModeValue.text = modeLabel(selectedMode)
+            dialogBinding.translateProviderValue.text = providerLabel(selectedProvider)
+            dialogBinding.translateAutoSiteCheckbox.isChecked = autoSiteEnabled
+            dialogBinding.translateAutoSiteRow.isEnabled = domain != null
+            dialogBinding.translateAutoSiteRow.alpha = if (domain != null) 1.0f else 0.42f
+        }
+        syncLabels()
+
+        var probeJob: Job? = null
+        var dismissed = false
+        fun runConnectivityProbe() {
+            probeJob?.cancel()
+            val targetProvider = selectedProvider
+            if (targetProvider == BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN && caiyunToken.isBlank()) {
+                dialogBinding.translateProviderLoading.visibility = View.GONE
+                dialogBinding.translateProviderStatusButton.visibility = View.VISIBLE
+                dialogBinding.translateProviderStatusButton.setImageResource(R.drawable.ic_sym_warning)
+                dialogBinding.translateProviderStatusButton.imageTintList =
+                    ColorStateList.valueOf(ContextCompat.getColor(this@ShellActivity, R.color.md_theme_error))
+                dialogBinding.translateProviderStatusButton.contentDescription =
+                    getString(R.string.translate_caiyun_token_missing)
+                return
+            }
+            dialogBinding.translateProviderLoading.visibility = View.VISIBLE
+            dialogBinding.translateProviderStatusButton.visibility = View.GONE
+            dialogBinding.translateProviderStatusButton.contentDescription =
+                getString(R.string.translate_provider_testing)
+            probeJob = lifecycleScope.launch {
+                val ok = webPageTranslator.testProviderConnectivity(targetProvider, caiyunToken)
+                if (dismissed || targetProvider != selectedProvider) return@launch
+                dialogBinding.translateProviderLoading.visibility = View.GONE
+                dialogBinding.translateProviderStatusButton.visibility = View.VISIBLE
+                if (ok) {
+                    dialogBinding.translateProviderStatusButton.setImageResource(R.drawable.ic_sym_check_circle)
+                    dialogBinding.translateProviderStatusButton.imageTintList =
+                        ColorStateList.valueOf(ContextCompat.getColor(this@ShellActivity, R.color.md_theme_primary))
+                    dialogBinding.translateProviderStatusButton.contentDescription =
+                        getString(R.string.translate_provider_ok)
+                } else {
+                    dialogBinding.translateProviderStatusButton.setImageResource(R.drawable.ic_sym_warning)
+                    dialogBinding.translateProviderStatusButton.imageTintList =
+                        ColorStateList.valueOf(ContextCompat.getColor(this@ShellActivity, R.color.md_theme_error))
+                    dialogBinding.translateProviderStatusButton.contentDescription =
+                        getString(R.string.translate_provider_fail)
+                }
+            }
+        }
+
+        dialogBinding.translateLangRow.setOnClickListener {
+            val langs = WebPageTranslator.SUPPORTED_LANGUAGES
+            val idx = langs.indexOfFirst { it.id.equals(selectedLangId, ignoreCase = true) }.coerceAtLeast(0)
+            MaterialDialogChoices.showSingleChoice(
+                context = this,
+                titleRes = R.string.translate_target_language,
+                options = langs.map { it.label },
+                selectedIndex = idx
+            ) { which ->
+                selectedLangId = langs[which].id
+                syncLabels()
+            }
+        }
+
+        dialogBinding.translateModeRow.setOnClickListener {
+            val options = listOf(
+                getString(R.string.translate_mode_only),
+                getString(R.string.translate_mode_bilingual)
+            )
+            MaterialDialogChoices.showSingleChoice(
+                context = this,
+                titleRes = R.string.translate_display_mode,
+                options = options,
+                selectedIndex = selectedMode.coerceIn(0, 1)
+            ) { which ->
+                selectedMode = which
+                syncLabels()
+            }
+        }
+
+        dialogBinding.translateProviderRow.setOnClickListener {
+            val providers = listOf(
+                BrowserSettingsSnapshot.TRANSLATE_PROVIDER_MICROSOFT to getString(R.string.translate_provider_microsoft),
+                BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN to getString(R.string.translate_provider_caiyun),
+                BrowserSettingsSnapshot.TRANSLATE_PROVIDER_GOOGLE to getString(R.string.translate_provider_google)
+            )
+            val idx = providers.indexOfFirst { it.first == selectedProvider }.coerceAtLeast(0)
+            MaterialDialogChoices.showSingleChoice(
+                context = this,
+                titleRes = R.string.translate_provider,
+                options = providers.map { it.second },
+                selectedIndex = idx
+            ) { which ->
+                val next = providers[which].first
+                if (next != selectedProvider) {
+                    selectedProvider = next
+                    syncLabels()
+                    runConnectivityProbe()
+                }
+            }
+        }
+
+        dialogBinding.translateProviderStatusButton.setOnClickListener {
+            runConnectivityProbe()
+        }
+
+        dialogBinding.translateAutoSiteRow.setOnClickListener {
+            if (domain == null) return@setOnClickListener
+            autoSiteEnabled = !autoSiteEnabled
+            dialogBinding.translateAutoSiteCheckbox.isChecked = autoSiteEnabled
+        }
+
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.translate_dialog_title)
+            .setView(dialogBinding.root)
+            .setPositiveButton(R.string.translate_action_translate) { _, _ ->
+                if (selectedProvider == BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN && caiyunToken.isBlank()) {
+                    MaterialAlertDialogBuilder(this)
+                        .setMessage(R.string.translate_caiyun_token_missing)
+                        .setPositiveButton(R.string.translate_caiyun_go_settings) { _, _ ->
+                            startActivity(
+                                SettingsActivity.createIntent(
+                                    context = this,
+                                    highlightRowId = "caiyun_translate_token",
+                                    category = SettingsActivity.SettingsCategory.TRANSLATION_SETTINGS
+                                )
+                            )
                         }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                    return@setPositiveButton
+                }
+                if (selectedProvider == BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN &&
+                    WebPageTranslator.caiyunTransType(selectedLangId) == null
+                ) {
+                    Toast.makeText(this, R.string.translate_caiyun_lang_unsupported, Toast.LENGTH_SHORT).show()
+                    return@setPositiveButton
+                }
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        preferences.setTranslateTargetLang(selectedLangId)
+                        preferences.setTranslateProvider(selectedProvider)
+                        preferences.setTranslateDisplayMode(selectedMode)
                     }
-                    7 -> pageToolsController.printOrSavePdf(this, wv, pageTitle)
-                    8 -> triggerAutofillForCurrentSite()
-                    9 -> showSavePasswordForSiteDialog()
-                    10 -> pinCurrentPageToLauncher()
-                    11 -> openAiAssistantWithPageContext()
+                    if (domain != null) {
+                        val existing = siteConfigRepository.getOverrideSync(domain) ?: SiteConfig()
+                        siteConfigRepository.saveOverride(
+                            domain,
+                            existing.copy(enabled = true, autoTranslate = autoSiteEnabled)
+                        )
+                    }
+                    runProgressiveTranslation(
+                        wv = wv,
+                        tabId = tabId,
+                        url = url,
+                        targetLangId = selectedLangId,
+                        provider = selectedProvider,
+                        displayMode = selectedMode
+                    )
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
-            .show()
+
+        if (translatedTabUrls[tabId] == url) {
+            builder.setNeutralButton(R.string.translate_action_restore) { _, _ ->
+                activeTranslationJob?.cancel()
+                webPageTranslator.restoreOriginal(wv)
+                translatedTabUrls.remove(tabId)
+                Toast.makeText(this, R.string.translate_restored_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
+
+        val dialog = builder.create()
+        dialog.setOnDismissListener {
+            dismissed = true
+            probeJob?.cancel()
+        }
+        dialog.show()
+        runConnectivityProbe()
     }
 
-    private fun translateCurrentPage(wv: HoshimiWebView) {
-        Toast.makeText(this, R.string.translate_working_toast, Toast.LENGTH_SHORT).show()
-        pageToolsController.collectVisibleTextNodes(wv) { texts ->
-            if (texts.isEmpty()) return@collectVisibleTextNodes
-            lifecycleScope.launch {
-                val translated = pageToolsController.translateBatch(texts, "zh-CN")
-                pageToolsController.applyTranslatedTexts(wv, translated)
-                Toast.makeText(this@ShellActivity, R.string.translate_done_toast, Toast.LENGTH_SHORT).show()
+    private fun runProgressiveTranslation(
+        wv: HoshimiWebView,
+        tabId: String,
+        url: String,
+        targetLangId: String,
+        provider: String,
+        displayMode: Int,
+        silent: Boolean = false
+    ) {
+        activeTranslationJob?.cancel()
+        val token = globalSettings.caiyunTranslateToken
+        if (provider == BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN &&
+            (token.isBlank() || WebPageTranslator.caiyunTransType(targetLangId) == null)
+        ) {
+            if (!silent) {
+                Toast.makeText(
+                    this,
+                    if (token.isBlank()) R.string.translate_caiyun_token_missing else R.string.translate_caiyun_lang_unsupported,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            return
+        }
+        val bilingual = displayMode == BrowserSettingsSnapshot.TRANSLATE_MODE_BILINGUAL
+        if (!silent) {
+            Toast.makeText(this, R.string.translate_working_toast, Toast.LENGTH_SHORT).show()
+        }
+        webPageTranslator.collectNodesForTranslation(wv) { texts ->
+            if (texts.isEmpty()) {
+                if (!silent) {
+                    Toast.makeText(this, R.string.translate_nothing_toast, Toast.LENGTH_SHORT).show()
+                }
+                return@collectNodesForTranslation
+            }
+            activeTranslationJob = lifecycleScope.launch {
+                var idx = 0
+                var consecutiveFailures = 0
+                var succeededBatches = 0
+                while (idx < texts.size) {
+                    val end = minOf(idx + WebPageTranslator.BATCH_SIZE, texts.size)
+                    val slice = texts.subList(idx, end)
+                    val translated = webPageTranslator.translateChunk(slice, targetLangId, provider, token)
+                    if (translated != null && translated.size == slice.size) {
+                        webPageTranslator.applyBatch(wv, idx, translated, bilingual)
+                        consecutiveFailures = 0
+                        succeededBatches++
+                    } else {
+                        consecutiveFailures++
+                        if (consecutiveFailures >= WebPageTranslator.MAX_CONSECUTIVE_FAILURES) {
+                            Toast.makeText(this@ShellActivity, R.string.translate_paused_toast, Toast.LENGTH_SHORT).show()
+                            return@launch
+                        }
+                    }
+                    idx = end
+                }
+                if (succeededBatches > 0) {
+                    translatedTabUrls[tabId] = url
+                    if (!silent) {
+                        Toast.makeText(this@ShellActivity, R.string.translate_done_toast, Toast.LENGTH_SHORT).show()
+                    }
+                } else if (!silent) {
+                    Toast.makeText(this@ShellActivity, R.string.translate_failed_toast, Toast.LENGTH_SHORT).show()
+                }
             }
         }
     }
@@ -2030,28 +2548,23 @@ class ShellActivity : FragmentActivity(),
 
     private fun showSavePasswordForSiteDialog() {
         val host = currentExternalDomain().orEmpty()
-        val hostInput = EditText(this).apply {
-            setText(host)
-            hint = "域名，例如 example.com"
-            setSingleLine(true)
-        }
-        val userInput = EditText(this).apply {
-            hint = "用户名 / 邮箱"
-            setSingleLine(true)
-        }
-        val passInput = EditText(this).apply {
-            hint = "密码"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-            addView(hostInput)
-            addView(userInput)
-            addView(passInput)
-        }
+        val (hostField, hostInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "域名，例如 example.com",
+            initialValue = host
+        )
+        val (userField, userInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "用户名 / 邮箱",
+            topMarginDp = 12
+        )
+        val (passField, passInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "密码",
+            isPassword = true,
+            topMarginDp = 12
+        )
+        val box = MaterialDialogInputs.createContainer(this, hostField, userField, passField)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.tool_save_password)
             .setView(box)
@@ -2110,11 +2623,7 @@ class ShellActivity : FragmentActivity(),
                         Toast.makeText(this, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
                     }
                     3 -> {
-                        val share = Intent(Intent.ACTION_SEND).apply {
-                            type = "text/plain"
-                            putExtra(Intent.EXTRA_TEXT, imageUrl)
-                        }
-                        startActivity(Intent.createChooser(share, getString(R.string.img_action_share)))
+                        SafeSystemLaunch.shareTextSafely(this, imageUrl, getString(R.string.img_action_share))
                     }
                     4 -> {
                         lifecycleScope.launch {
@@ -2828,7 +3337,7 @@ class ShellActivity : FragmentActivity(),
                         setPadding(0, (10 * resources.displayMetrics.density).toInt(), 0, (10 * resources.displayMetrics.density).toInt())
                         setOnClickListener {
                             dialogRef?.dismiss()
-                            startActivity(UserScriptEditorActivity.createIntent(this@ShellActivity, editScriptId = script.scriptId))
+                            startActivity(UserScriptDetailActivity.createIntent(this@ShellActivity, script.scriptId))
                         }
                     }
                     val toggle = MaterialSwitch(this@ShellActivity).apply {
@@ -3078,21 +3587,11 @@ class ShellActivity : FragmentActivity(),
                                 updateFolderLabel()
                             }
                             labels.lastIndex -> {
-                                val folderInput = EditText(this@ShellActivity).apply {
+                                val (folderField, folderInput) = MaterialDialogInputs.createField(
+                                    context = this@ShellActivity,
                                     hint = getString(R.string.bookmarks_folder_name_hint)
-                                    setSingleLine(true)
-                                }
-                                val pad = (20 * resources.displayMetrics.density).toInt()
-                                val wrap = LinearLayout(this@ShellActivity).apply {
-                                    setPadding(pad, pad / 2, pad, 0)
-                                    addView(
-                                        folderInput,
-                                        LinearLayout.LayoutParams(
-                                            LinearLayout.LayoutParams.MATCH_PARENT,
-                                            LinearLayout.LayoutParams.WRAP_CONTENT
-                                        )
-                                    )
-                                }
+                                )
+                                val wrap = MaterialDialogInputs.createContainer(this@ShellActivity, folderField)
                                 MaterialAlertDialogBuilder(this@ShellActivity)
                                     .setTitle(R.string.bookmarks_add_folder)
                                     .setView(wrap)
@@ -3249,12 +3748,104 @@ class ShellActivity : FragmentActivity(),
         val rule = if (cleanDomain.isNotEmpty()) "$cleanDomain##$selector" else "##$selector"
         lifecycleScope.launch {
             adBlockManager.addCustomRule(rule, label = selector.take(40))
-            Toast.makeText(this@ShellActivity, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()
+            withContext(Dispatchers.Main) {
+                exitInteractiveAdMarking(runJsCleanup = false)
+                Toast.makeText(this@ShellActivity, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    override fun onBridgeAdMarkingState(
+        grant: BridgeGrant,
+        selector: String,
+        matchCount: Int,
+        canExpand: Boolean,
+        canShrink: Boolean,
+        previewing: Boolean
+    ) {
+        runOnUiThread {
+            if (!isAdMarkModeOpen || grant.token != activeAdMarkToken) return@runOnUiThread
+            adMarkPreviewing = previewing
+            adMarkHasSelector = selector.isNotEmpty()
+            binding.adMarkSelectorText.text = when {
+                selector.isEmpty() -> getString(R.string.admark_prompt_hint)
+                matchCount > 0 -> getString(R.string.admark_selector_matches, selector, matchCount)
+                else -> selector
+            }
+            setAdMarkActionEnabled(binding.adMarkExpandButton, canExpand)
+            setAdMarkActionEnabled(binding.adMarkShrinkButton, canShrink)
+            setAdMarkActionEnabled(binding.adMarkPreviewButton, adMarkHasSelector)
+            setAdMarkActionEnabled(binding.adMarkSaveButton, adMarkHasSelector)
+
+            val primaryColor = if (isIncognitoChromeActive) {
+                ContextCompat.getColor(this, R.color.hoshimi_incognito_link)
+            } else {
+                ThemeAttrColors.primary(this)
+            }
+            val fgColor = ContextCompat.getColor(
+                this,
+                if (isIncognitoChromeActive) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+            )
+            binding.adMarkPreviewButton.setTextColor(if (previewing) primaryColor else fgColor)
+            binding.adMarkPreviewButton.setTypeface(null, if (previewing) Typeface.BOLD else Typeface.NORMAL)
+            binding.adMarkSaveButton.setTextColor(if (adMarkHasSelector) primaryColor else fgColor)
         }
     }
     // endregion
 
+    private fun setupAdMarkBar() {
+        binding.adMarkMoveButton.setOnClickListener {
+            adMarkBarAtTop = !adMarkBarAtTop
+            val lp = binding.adMarkBar.layoutParams as FrameLayout.LayoutParams
+            lp.gravity = if (adMarkBarAtTop) Gravity.TOP else Gravity.BOTTOM
+            binding.adMarkBar.layoutParams = lp
+            binding.adMarkMoveButton.setImageResource(
+                if (adMarkBarAtTop) R.drawable.ic_sym_keyboard_arrow_down else R.drawable.ic_sym_keyboard_arrow_up
+            )
+        }
+        binding.adMarkExpandButton.setOnClickListener {
+            sendAdMarkCommand("expand")
+        }
+        binding.adMarkShrinkButton.setOnClickListener {
+            sendAdMarkCommand("shrink")
+        }
+        binding.adMarkPreviewButton.setOnClickListener {
+            sendAdMarkCommand("togglePreview")
+        }
+        binding.adMarkSaveButton.setOnClickListener {
+            sendAdMarkCommand("confirmAndHide")
+        }
+        binding.adMarkCancelButton.setOnClickListener {
+            exitInteractiveAdMarking()
+        }
+    }
+
+    private fun setAdMarkActionEnabled(view: View, enabled: Boolean) {
+        view.isEnabled = enabled
+        view.isClickable = enabled
+        view.alpha = if (enabled) 1.0f else 0.38f
+    }
+
+    private fun sendAdMarkCommand(command: String) {
+        val targetView = activeAdMarkTabId?.let { tabManager.findWebViewByTabId(it) }
+            ?: tabManager.activeWebView()
+            ?: return
+        targetView.evaluateJavascript(adBlockManager.buildAdMarkingCommandScript(command), null)
+    }
+
     private fun startInteractiveAdMarking() {
+        if (isAdMarkModeOpen) {
+            exitInteractiveAdMarking()
+            return
+        }
+        closeFindBar()
+        hidePageInfoPanel()
+        hideOmniboxOverlay()
+        hideMenuOverlay()
+        hideTabSwitcher()
+        binding.sessionRecoveryBanner.visibility = View.GONE
+        binding.adMarkBar.bringToFront()
+
         val webView = tabManager.activeWebView() ?: return
         val tabId = tabManager.activeTab()?.id ?: return
         val url = currentPageUrl()
@@ -3272,9 +3863,43 @@ class ShellActivity : FragmentActivity(),
         )
         val script = adBlockManager.buildAdMarkingScript(grant.token)
         if (script.isNotEmpty()) {
+            isAdMarkModeOpen = true
+            activeAdMarkToken = grant.token
+            activeAdMarkTabId = tabId
+            adMarkPreviewing = false
+            adMarkHasSelector = false
+            adMarkBarAtTop = false
+            val lp = binding.adMarkBar.layoutParams as FrameLayout.LayoutParams
+            lp.gravity = Gravity.BOTTOM
+            binding.adMarkBar.layoutParams = lp
+            binding.adMarkMoveButton.setImageResource(R.drawable.ic_sym_keyboard_arrow_up)
+            binding.adMarkSelectorText.setText(R.string.admark_prompt_hint)
+            setAdMarkActionEnabled(binding.adMarkExpandButton, false)
+            setAdMarkActionEnabled(binding.adMarkShrinkButton, false)
+            setAdMarkActionEnabled(binding.adMarkPreviewButton, false)
+            setAdMarkActionEnabled(binding.adMarkSaveButton, false)
+            binding.adMarkPreviewButton.setTypeface(null, Typeface.NORMAL)
+            binding.adMarkBar.visibility = View.VISIBLE
             webView.evaluateJavascript(script, null)
-            Toast.makeText(this, R.string.adblock_mark_started_toast, Toast.LENGTH_SHORT).show()
+        } else {
+            bridgeTokenRegistry.revokeToken(grant.token)
         }
+    }
+
+    private fun exitInteractiveAdMarking(runJsCleanup: Boolean = true) {
+        if (!isAdMarkModeOpen && binding.adMarkBar.visibility != View.VISIBLE) return
+        val targetView = activeAdMarkTabId?.let { tabManager.findWebViewByTabId(it) }
+            ?: tabManager.activeWebView()
+        if (runJsCleanup && targetView != null) {
+            targetView.evaluateJavascript(adBlockManager.buildAdMarkingCommandScript("cleanup"), null)
+        }
+        activeAdMarkToken?.let { bridgeTokenRegistry.revokeToken(it) }
+        activeAdMarkToken = null
+        activeAdMarkTabId = null
+        isAdMarkModeOpen = false
+        adMarkPreviewing = false
+        adMarkHasSelector = false
+        binding.adMarkBar.visibility = View.GONE
     }
 
     private fun injectCosmeticAdBlockIfEnabled(view: HoshimiWebView, url: String) {
@@ -3755,6 +4380,10 @@ class ShellActivity : FragmentActivity(),
             mediaSniffer.clearForTab(tabId)
             adBlockManager.resetBlockedCountForTab(tabId)
             readModeController.clearTab(tabId)
+            translatedTabUrls.remove(tabId)
+            if (tabId == activeAdMarkTabId) {
+                exitInteractiveAdMarking(runJsCleanup = false)
+            }
         }
         tabManager.onPageStarted(view, url)
         if (!tabManager.isActiveWebView(view)) return
@@ -3803,6 +4432,21 @@ class ShellActivity : FragmentActivity(),
         updateAddressText(url)
         updateAddressBarIcons(url)
         updateNavButtons()
+        val tabId = tabManager.findTabIdForWebView(view)
+        if (tabId != null && !InternalPageRoutes.isInternalUrl(url) && translatedTabUrls[tabId] != url) {
+            val effective = siteConfigRepository.resolveForUrl(url, globalSettings)
+            if (effective.autoTranslate) {
+                runProgressiveTranslation(
+                    wv = view,
+                    tabId = tabId,
+                    url = url,
+                    targetLangId = globalSettings.translateTargetLang,
+                    provider = globalSettings.translateProvider,
+                    displayMode = globalSettings.translateDisplayMode,
+                    silent = true
+                )
+            }
+        }
     }
 
     override fun onPageError(
@@ -3937,6 +4581,7 @@ class ShellActivity : FragmentActivity(),
         hidePageInfoPanel()
         hideMenuOverlay()
         hideTabSwitcher()
+        exitInteractiveAdMarking()
         closeFindBar()
         clearAddressBarFocus()
 

@@ -8,7 +8,7 @@ import java.net.URLEncoder
  */
 object NavigationInputResolver {
 
-    const val DEFAULT_SEARCH_TEMPLATE = "https://www.google.com/search?q=%s"
+    const val DEFAULT_SEARCH_TEMPLATE = "https://www.bing.com/search?q=%s"
 
     private val DIRECT_SCHEME_PREFIXES = listOf(
         "http://",

@@ -7,7 +7,7 @@ import android.content.res.Configuration
 import android.os.Bundle
 import android.text.InputType
 import android.view.View
-import android.widget.EditText
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -330,34 +330,30 @@ class AiAssistantActivity : FragmentActivity() {
     }
 
     private fun showAddBackendDialog() {
-        val nameInput = EditText(this).apply {
+        val (nameField, nameInput) = MaterialDialogInputs.createField(
+            context = this,
             hint = "名称（如 DeepSeek / OpenAI）"
-            setSingleLine(true)
-        }
-        val urlInput = EditText(this).apply {
-            setText("https://api.openai.com/v1")
-            hint = "接口地址 (Base URL)"
-            setSingleLine(true)
-        }
-        val modelInput = EditText(this).apply {
-            setText("gpt-4o-mini")
-            hint = "模型名称（如 deepseek-reasoner / gpt-4o-mini）"
-            setSingleLine(true)
-        }
-        val keyInput = EditText(this).apply {
-            hint = "API Key"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-            addView(nameInput)
-            addView(urlInput)
-            addView(modelInput)
-            addView(keyInput)
-        }
+        )
+        val (urlField, urlInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "接口地址 (Base URL)",
+            initialValue = "https://api.openai.com/v1",
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+            topMarginDp = 12
+        )
+        val (modelField, modelInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "模型名称（如 deepseek-reasoner / gpt-4o-mini）",
+            initialValue = "gpt-4o-mini",
+            topMarginDp = 12
+        )
+        val (keyField, keyInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "API Key",
+            isPassword = true,
+            topMarginDp = 12
+        )
+        val box = MaterialDialogInputs.createContainer(this, nameField, urlField, modelField, keyField)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.ai_add_backend)
             .setView(box)

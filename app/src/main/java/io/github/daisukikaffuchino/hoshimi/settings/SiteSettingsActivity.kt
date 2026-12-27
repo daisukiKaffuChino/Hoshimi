@@ -8,6 +8,7 @@ import android.view.View
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -296,16 +297,12 @@ class SiteSettingsActivity : FragmentActivity() {
     }
 
     private fun showUserAgentDialog(current: SiteConfig) {
-        val input = EditText(this).apply {
-            setText(current.userAgent.orEmpty())
-            hint = getString(R.string.site_opt_ua_hint)
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val wrapper = LinearLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.site_opt_ua_hint),
+            initialValue = current.userAgent.orEmpty()
+        )
+        val wrapper = MaterialDialogInputs.createContainer(this, field)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.site_opt_user_agent)
             .setView(wrapper)

@@ -22,6 +22,7 @@ import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityScannerBinding
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -62,7 +63,13 @@ class ScannerActivity : FragmentActivity() {
         setupInsets()
         syncSystemBars()
         binding.scannerBackButton.setOnClickListener { finish() }
-        binding.scannerGalleryButton.setOnClickListener { pickGalleryImage.launch("image/*") }
+        binding.scannerGalleryButton.setOnClickListener {
+            pickGalleryImage.launchSafely(
+                this,
+                "image/*",
+                R.string.system_gallery_unavailable_toast
+            )
+        }
         binding.scannerTorchButton.setOnClickListener {
             val enabled = cameraController?.toggleTorch() == true
             binding.scannerTorchButton.setText(

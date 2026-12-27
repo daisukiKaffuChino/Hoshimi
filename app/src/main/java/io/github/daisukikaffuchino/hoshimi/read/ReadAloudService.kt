@@ -13,15 +13,19 @@ import android.media.AudioManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.HoshimiApplication
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,24 +60,38 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
     private var isPlaying: Boolean = false
     private var speechRate: Float = 1.0f
     private var isForegroundPromoted: Boolean = false
+    private var startCommandReceived: Boolean = false
+    private var pendingStopAfterInit: Boolean = false
+    private val mainHandler = Handler(Looper.getMainLooper())
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
+        ensureForeground()
         audioManager = getSystemService(AudioManager::class.java)
         setupMediaSession()
-        tts = TextToSpeech(this, this)
+        tts = runCatching { TextToSpeech(this, this) }.getOrNull()
+        if (tts == null) {
+            pendingStopAfterInit = true
+            mainHandler.post {
+                Toast.makeText(this, R.string.readaloud_init_failed_toast, Toast.LENGTH_SHORT).show()
+            }
+        }
         scope.launch {
             speechRate = preferences.settingsFlow.first().readAloudSpeed
             if (ttsReady) tts?.setSpeechRate(speechRate)
         }
-        ensureForeground()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startCommandReceived = true
         if (intent?.action != ACTION_STOP) {
             ensureForeground()
+        }
+        if (pendingStopAfterInit) {
+            stopPlaybackAndSelf()
+            return START_NOT_STICKY
         }
         when (intent?.action) {
             ACTION_START -> {
@@ -112,7 +130,14 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) {
-            stopPlaybackAndSelf()
+            mainHandler.post {
+                Toast.makeText(this, R.string.readaloud_init_failed_toast, Toast.LENGTH_SHORT).show()
+                if (startCommandReceived) {
+                    stopPlaybackAndSelf()
+                } else {
+                    pendingStopAfterInit = true
+                }
+            }
             return
         }
         ttsReady = true
@@ -336,15 +361,21 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         private const val NOTIFICATION_ID = 2101
         private val pendingTextRef = java.util.concurrent.atomic.AtomicReference<String?>(null)
 
-        fun startReading(context: Context, title: String, text: String) {
+        fun startReading(context: Context, title: String, text: String): Boolean {
+            if (!SafeSystemLaunch.hasTtsEngine(context)) {
+                return false
+            }
             pendingTextRef.set(text)
             val intent = Intent(context, ReadAloudService::class.java).apply {
                 action = ACTION_START
                 putExtra(EXTRA_TITLE, title)
             }
-            runCatching {
+            return runCatching {
                 androidx.core.content.ContextCompat.startForegroundService(context, intent)
-            }
+                true
+            }.onFailure {
+                pendingTextRef.set(null)
+            }.getOrDefault(false)
         }
     }
 }

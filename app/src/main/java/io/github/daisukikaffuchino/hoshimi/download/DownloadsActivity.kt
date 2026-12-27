@@ -33,6 +33,7 @@ import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.DownloadTaskEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityDownloadsBinding
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemDownloadTaskBinding
 import io.github.daisukikaffuchino.hoshimi.ui.SwipeToDeleteHelper
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
@@ -175,7 +176,7 @@ class DownloadsActivity : FragmentActivity() {
                         }
                         Toast.makeText(this, R.string.downloads_dir_reset_mediastore, Toast.LENGTH_SHORT).show()
                     } else {
-                        pickSafDirectory.launch(null)
+                        pickSafDirectory.launchSafely(this, null)
                     }
                 }
                 .show()

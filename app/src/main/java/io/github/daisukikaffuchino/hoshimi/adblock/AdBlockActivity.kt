@@ -24,6 +24,7 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -255,21 +256,17 @@ class AdBlockActivity : FragmentActivity() {
     }
 
     private fun showCustomSubscriptionDialog() {
-        val nameInput = EditText(this).apply {
+        val (nameField, nameInput) = MaterialDialogInputs.createField(
+            context = this,
             hint = getString(R.string.adblock_sub_name_hint)
-            setSingleLine(true)
-        }
-        val urlInput = EditText(this).apply {
-            hint = "https://example.com/easylist.txt"
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, 0)
-            addView(nameInput)
-            addView(urlInput)
-        }
+        )
+        val (urlField, urlInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "https://example.com/easylist.txt",
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI,
+            topMarginDp = 12
+        )
+        val box = MaterialDialogInputs.createContainer(this, nameField, urlField)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.adblock_add_custom_sub)
             .setView(box)
@@ -305,15 +302,11 @@ class AdBlockActivity : FragmentActivity() {
     }
 
     private fun showAddCustomRuleDialog() {
-        val input = EditText(this).apply {
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
             hint = "||ads.example.com^ 或 example.com##.ad-box"
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
+        )
+        val box = MaterialDialogInputs.createContainer(this, field)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.adblock_add_custom_rule)
             .setView(box)

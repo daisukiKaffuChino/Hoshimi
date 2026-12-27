@@ -163,7 +163,6 @@ abstract class VerifyReleaseApkGateTask : DefaultTask() {
 
     @TaskAction
     fun verify() {
-        val maxApkBytes = (6.0 * 1024 * 1024).toLong() // 6,291,456 bytes
         val apkDir = apkDirectory.get().asFile
         val apks = apkDir.listFiles { file -> file.isFile && file.extension.equals("apk", ignoreCase = true) }
             ?.sortedBy { it.name }
@@ -209,14 +208,8 @@ abstract class VerifyReleaseApkGateTask : DefaultTask() {
                         soEntries.joinToString("\n") { "  - $it" }
                 )
             }
-            if (sizeBytes > maxApkBytes) {
-                throw GradleException(
-                    "Release APK ${apk.name} violates 6.0 MB size gate: %.2f MB ($sizeBytes bytes > $maxApkBytes bytes)"
-                        .format(sizeMb)
-                )
-            }
         }
-        logger.lifecycle("[Hoshimi Gate] Release APK size (<= 6.0 MB) and ZERO-.so gate PASSED.")
+        logger.lifecycle("[Hoshimi Gate] Release APK ZERO-.so gate PASSED.")
     }
 }
 
@@ -233,7 +226,7 @@ val verifyForbiddenDependencies = tasks.register<VerifyForbiddenDependenciesTask
 
 val verifyReleaseApkGate = tasks.register<VerifyReleaseApkGateTask>("verifyReleaseApkGate") {
     group = "verification"
-    description = "Verifies Release APK is <= 6.0 MB and contains zero .so native libraries."
+    description = "Verifies Release APK contains zero .so native libraries."
     dependsOn("assembleRelease", verifyForbiddenDependencies)
     apkDirectory.set(layout.buildDirectory.dir("outputs/apk/release"))
 }

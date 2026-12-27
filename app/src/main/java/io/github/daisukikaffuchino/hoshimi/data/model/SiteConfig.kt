@@ -22,6 +22,7 @@ data class SiteConfig(
     val microphone: Boolean? = null,
     val clipboard: Boolean? = null,
     val adBlock: Boolean? = null,
+    val autoTranslate: Boolean? = null,
     val enabled: Boolean = true
 ) {
     fun toJson(): String {
@@ -41,6 +42,7 @@ data class SiteConfig(
         microphone?.let { obj.put("microphone", it) }
         clipboard?.let { obj.put("clipboard", it) }
         adBlock?.let { obj.put("adBlock", it) }
+        autoTranslate?.let { obj.put("autoTranslate", it) }
         obj.put("enabled", enabled)
         return obj.toString()
     }
@@ -64,6 +66,7 @@ data class SiteConfig(
                 microphone = obj.optBooleanOrNull("microphone"),
                 clipboard = obj.optBooleanOrNull("clipboard"),
                 adBlock = obj.optBooleanOrNull("adBlock"),
+                autoTranslate = obj.optBooleanOrNull("autoTranslate"),
                 enabled = obj.optBoolean("enabled", true)
             )
         }

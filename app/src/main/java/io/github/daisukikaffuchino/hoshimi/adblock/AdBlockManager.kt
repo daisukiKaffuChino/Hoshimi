@@ -185,6 +185,9 @@ class AdBlockManager @Inject constructor(
         return "(function(hToken, hNativeName){\n$rawAsset\n})($qToken, $qNative);"
     }
 
+    fun buildAdMarkingCommandScript(commandCall: String): String =
+        "(function(){var m=window[Symbol.for('hoshimi.admarking.active')];if(m&&typeof m.$commandCall==='function'){m.$commandCall();}})();"
+
     suspend fun reloadRules() = withContext(Dispatchers.IO) {
         val sources = ArrayList<String>()
 

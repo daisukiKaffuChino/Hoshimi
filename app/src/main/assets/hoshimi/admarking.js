@@ -1,8 +1,11 @@
 'use strict';
 
-// Interactive "Mark Ad" element picker running inside a closed IIFE with a Shadow-DOM toolbar.
+// Interactive "Mark Ad" element picker running inside a closed IIFE.
+// Only renders a closed Shadow-DOM red highlight box; all controls live in the native Material 3 bar.
 // Receives `(hToken, hNativeName)` from native injection; never pollutes global `window`.
 const MARKER_KEY = Symbol.for('hoshimi.admarking.active');
+const PREVIEW_STYLE_ID = 'hoshimi-admark-preview';
+
 if (window[MARKER_KEY] && typeof window[MARKER_KEY].cleanup === 'function') {
   window[MARKER_KEY].cleanup();
 }
@@ -21,99 +24,26 @@ style.textContent = `
   .hl {
     position: fixed;
     border: 2px solid #ef4444;
-    background: rgba(239, 68, 68, 0.18);
+    background: rgba(239, 68, 68, 0.16);
     box-sizing: border-box;
     pointer-events: none;
     display: none;
     border-radius: 4px;
   }
-  .bar {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: 14px;
-    background: #181c24;
-    color: #f3f4f6;
-    border: 1px solid #303746;
-    border-radius: 14px;
-    padding: 10px 12px;
-    pointer-events: auto;
-    font-family: system-ui, -apple-system, sans-serif;
-    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-  }
-  .sel {
-    font-family: ui-monospace, monospace;
-    font-size: 12px;
-    color: #93c5fd;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    margin-bottom: 8px;
-  }
-  .row {
-    display: flex;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-  button {
-    flex: 1;
-    min-width: 64px;
-    border: 1px solid #374151;
-    background: #242b38;
-    color: #f3f4f6;
-    border-radius: 8px;
-    padding: 8px 6px;
-    font-size: 13px;
-    cursor: pointer;
-  }
-  button.primary {
-    background: #2563eb;
-    border-color: #2563eb;
-    color: #ffffff;
-    font-weight: 600;
-  }
-  button:disabled {
-    opacity: 0.4;
-  }
 `;
 
 const hlBox = document.createElement('div');
 hlBox.className = 'hl';
-
-const bar = document.createElement('div');
-bar.className = 'bar';
-
-const selLabel = document.createElement('div');
-selLabel.className = 'sel';
-selLabel.textContent = '点击页面上的广告元素进行标记';
-
-const row = document.createElement('div');
-row.className = 'row';
-
-const parentBtn = document.createElement('button');
-parentBtn.textContent = '扩大(父)';
-parentBtn.disabled = true;
-
-const childBtn = document.createElement('button');
-childBtn.textContent = '缩小(子)';
-childBtn.disabled = true;
-
-const saveBtn = document.createElement('button');
-saveBtn.className = 'primary';
-saveBtn.textContent = '隐藏并保存';
-saveBtn.disabled = true;
-
-const exitBtn = document.createElement('button');
-exitBtn.textContent = '退出';
-
-row.append(parentBtn, childBtn, saveBtn, exitBtn);
-bar.append(selLabel, row);
-shadow.append(style, hlBox, bar);
+shadow.append(style, hlBox);
 (document.body || document.documentElement).appendChild(hostEl);
 
 let selectedEl = null;
 let childHistory = [];
 let currentSelector = '';
+let matchCount = 0;
+let canExpand = false;
+let canShrink = false;
+let previewing = false;
 
 function escapeIdent(ident) {
   if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
@@ -154,13 +84,33 @@ function computeSelector(el) {
   return parts.join(' > ');
 }
 
-function refreshHighlight() {
-  if (!selectedEl) {
+function removePreviewStyle() {
+  const existing = document.getElementById(PREVIEW_STYLE_ID);
+  if (existing && existing.parentNode) {
+    existing.parentNode.removeChild(existing);
+  }
+}
+
+function setPreview(enabled) {
+  previewing = Boolean(enabled && currentSelector);
+  if (previewing) {
+    let s = document.getElementById(PREVIEW_STYLE_ID);
+    if (!s) {
+      s = document.createElement('style');
+      s.id = PREVIEW_STYLE_ID;
+      (document.head || document.documentElement).appendChild(s);
+    }
+    s.textContent = currentSelector + ' { display: none !important; }';
     hlBox.style.display = 'none';
-    parentBtn.disabled = true;
-    childBtn.disabled = true;
-    saveBtn.disabled = true;
-    selLabel.textContent = '点击页面上的广告元素进行标记';
+  } else {
+    removePreviewStyle();
+    updateHighlightRect();
+  }
+}
+
+function updateHighlightRect() {
+  if (!selectedEl || previewing) {
+    hlBox.style.display = 'none';
     return;
   }
   const rect = selectedEl.getBoundingClientRect();
@@ -169,24 +119,50 @@ function refreshHighlight() {
   hlBox.style.top = rect.top + 'px';
   hlBox.style.width = Math.max(rect.width, 4) + 'px';
   hlBox.style.height = Math.max(rect.height, 4) + 'px';
+}
 
-  currentSelector = computeSelector(selectedEl);
-  let count = 0;
-  if (currentSelector) {
-    try { count = document.querySelectorAll(currentSelector).length; } catch (_) {}
+function emitState() {
+  nativeBridge.send(
+    hToken,
+    JSON.stringify({
+      id: '',
+      action: 'adblock.markState',
+      params: {
+        selector: currentSelector,
+        matchCount: matchCount,
+        canExpand: canExpand,
+        canShrink: canShrink,
+        previewing: previewing
+      }
+    })
+  );
+}
+
+function refreshSelection() {
+  if (!selectedEl) {
+    currentSelector = '';
+    matchCount = 0;
+    canExpand = false;
+    canShrink = false;
+    hlBox.style.display = 'none';
+    emitState();
+    return;
   }
-  selLabel.textContent = currentSelector
-    ? currentSelector + '  (' + count + ' 处匹配)'
-    : '无法为该根节点生成选择器';
-
-  const canGoParent = Boolean(
+  currentSelector = computeSelector(selectedEl);
+  matchCount = 0;
+  if (currentSelector) {
+    try {
+      matchCount = document.querySelectorAll(currentSelector).length;
+    } catch (_) {}
+  }
+  canExpand = Boolean(
     selectedEl.parentElement &&
     selectedEl.parentElement !== document.body &&
     selectedEl.parentElement !== document.documentElement
   );
-  parentBtn.disabled = !canGoParent;
-  childBtn.disabled = childHistory.length === 0 && !selectedEl.firstElementChild;
-  saveBtn.disabled = !currentSelector;
+  canShrink = Boolean(childHistory.length > 0 || selectedEl.firstElementChild);
+  updateHighlightRect();
+  emitState();
 }
 
 function onDocumentClick(ev) {
@@ -197,34 +173,41 @@ function onDocumentClick(ev) {
 
   const target = ev.target;
   if (!target || target === document.body || target === document.documentElement) return;
+  setPreview(false);
   selectedEl = target;
   childHistory = [];
-  refreshHighlight();
+  refreshSelection();
 }
 
-parentBtn.addEventListener('click', (ev) => {
-  ev.stopPropagation();
+function expand() {
   if (!selectedEl || !selectedEl.parentElement) return;
   const p = selectedEl.parentElement;
   if (p === document.body || p === document.documentElement) return;
+  setPreview(false);
   childHistory.push(selectedEl);
   selectedEl = p;
-  refreshHighlight();
-});
+  refreshSelection();
+}
 
-childBtn.addEventListener('click', (ev) => {
-  ev.stopPropagation();
+function shrink() {
+  if (!selectedEl) return;
+  setPreview(false);
   if (childHistory.length > 0) {
     selectedEl = childHistory.pop();
-    refreshHighlight();
-  } else if (selectedEl && selectedEl.firstElementChild) {
+    refreshSelection();
+  } else if (selectedEl.firstElementChild) {
     selectedEl = selectedEl.firstElementChild;
-    refreshHighlight();
+    refreshSelection();
   }
-});
+}
 
-saveBtn.addEventListener('click', (ev) => {
-  ev.stopPropagation();
+function togglePreview() {
+  if (!currentSelector) return;
+  setPreview(!previewing);
+  emitState();
+}
+
+function confirmAndHide() {
   if (!currentSelector) return;
   try {
     const matched = document.querySelectorAll(currentSelector);
@@ -245,18 +228,16 @@ saveBtn.addEventListener('click', (ev) => {
     })
   );
   cleanup();
-});
-
-exitBtn.addEventListener('click', (ev) => {
-  ev.stopPropagation();
-  cleanup();
-});
+}
 
 function onScrollOrResize() {
-  if (selectedEl) refreshHighlight();
+  if (selectedEl && !previewing) {
+    updateHighlightRect();
+  }
 }
 
 function cleanup() {
+  removePreviewStyle();
   document.removeEventListener('click', onDocumentClick, true);
   window.removeEventListener('scroll', onScrollOrResize, true);
   window.removeEventListener('resize', onScrollOrResize);
@@ -267,4 +248,11 @@ function cleanup() {
 document.addEventListener('click', onDocumentClick, true);
 window.addEventListener('scroll', onScrollOrResize, true);
 window.addEventListener('resize', onScrollOrResize);
-window[MARKER_KEY] = { cleanup: cleanup };
+window[MARKER_KEY] = {
+  expand: expand,
+  shrink: shrink,
+  togglePreview: togglePreview,
+  confirmAndHide: confirmAndHide,
+  cleanup: cleanup
+};
+emitState();

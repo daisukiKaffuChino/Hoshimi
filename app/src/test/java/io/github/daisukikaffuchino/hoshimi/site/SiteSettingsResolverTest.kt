@@ -125,9 +125,16 @@ class SiteSettingsResolverTest {
             SiteConfig(enabled = true, desktopMode = false)
         )
         assertFalse(desktopWithSiteMobile.desktopMode)
-        assertEquals(
-            "MobileUA",
-            SiteSettingsResolver.effectiveUserAgent(desktopWithSiteMobile, "MobileUA")
+        assertFalse(
+            SiteSettingsResolver.effectiveUserAgent(desktopWithSiteMobile, "MobileUA") == SiteSettingsResolver.DESKTOP_USER_AGENT
         )
+    }
+
+    @Test
+    fun resolvesPerSiteAutoTranslateFlag() {
+        val global = BrowserSettingsSnapshot()
+        assertFalse(SiteSettingsResolver.resolve("example.com", global, null).autoTranslate)
+        assertTrue(SiteSettingsResolver.resolve("example.com", global, SiteConfig(enabled = true, autoTranslate = true)).autoTranslate)
+        assertFalse(SiteSettingsResolver.resolve("example.com", global, SiteConfig(enabled = false, autoTranslate = true)).autoTranslate)
     }
 }

@@ -9,6 +9,10 @@ import java.util.concurrent.atomic.AtomicReference
 object BuiltInUserScripts {
     const val DEVTOOLS_REQUIRE_URI = "hoshimi://devtools"
     const val ASSET_REQUIRE_PREFIX = "hoshimi://assets/"
+    val DEVTOOLS_SCRIPT_ID: String =
+        UserScriptHeaderParser.computeScriptId("hoshimi", "网页前端开发调试")
+
+    fun isBuiltIn(scriptId: String): Boolean = scriptId == DEVTOOLS_SCRIPT_ID
 
     private const val VCONSOLE_ASSET_PATH = "hoshimi/vconsole.min.js"
     private val SAFE_ASSET_NAME_REGEX = Regex("^[a-zA-Z0-9._-]+\\.js$")

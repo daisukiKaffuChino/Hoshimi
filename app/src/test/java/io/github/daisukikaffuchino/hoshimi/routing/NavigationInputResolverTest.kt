@@ -26,7 +26,7 @@ class NavigationInputResolverTest {
     @Test
     fun formatsPlainSearchQueriesAndInvalidIpsAsSearch() {
         assertEquals(
-            "https://www.google.com/search?q=hoshimi%20browser",
+            "https://www.bing.com/search?q=hoshimi%20browser",
             NavigationInputResolver.resolveUserInput("hoshimi browser")
         )
         assertEquals(
@@ -42,7 +42,7 @@ class NavigationInputResolverTest {
             NavigationInputResolver.resolveSharedText("Look at this: https://example.com/post/42.")
         )
         assertEquals(
-            "https://www.google.com/search?q=plain%20shared%20note",
+            "https://www.bing.com/search?q=plain%20shared%20note",
             NavigationInputResolver.resolveSharedText("plain shared note")
         )
     }

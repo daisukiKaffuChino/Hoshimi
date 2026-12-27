@@ -292,3 +292,46 @@ object UserScriptHeaderParser {
         return "us_$hex"
     }
 }
+
+/**
+ * Per-script user configuration overrides persisted in `scripts.user_overrides` without mutating
+ * the original source header so "Reset" always restores original defaults cleanly.
+ */
+data class UserScriptOverrides(
+    val runAtOverride: Int? = null,
+    val matchesOverride: List<String>? = null,
+    val excludesOverride: List<String>? = null
+) {
+    fun isEmpty(): Boolean =
+        runAtOverride == null && matchesOverride == null && excludesOverride == null
+
+    fun toJson(): String? {
+        if (isEmpty()) return null
+        val obj = org.json.JSONObject()
+        runAtOverride?.let { obj.put("runAt", it) }
+        matchesOverride?.let { list -> obj.put("matches", org.json.JSONArray(list)) }
+        excludesOverride?.let { list -> obj.put("excludes", org.json.JSONArray(list)) }
+        return obj.toString()
+    }
+
+    companion object {
+        fun fromJson(raw: String?): UserScriptOverrides {
+            if (raw.isNullOrBlank()) return UserScriptOverrides()
+            return runCatching {
+                val obj = org.json.JSONObject(raw)
+                val runAt = if (obj.has("runAt") && !obj.isNull("runAt")) obj.optInt("runAt") else null
+                val matches = if (obj.has("matches") && !obj.isNull("matches")) {
+                    val arr = obj.optJSONArray("matches")
+                    if (arr != null) List(arr.length()) { arr.optString(it, "").trim() }.filter { it.isNotEmpty() }
+                    else null
+                } else null
+                val excludes = if (obj.has("excludes") && !obj.isNull("excludes")) {
+                    val arr = obj.optJSONArray("excludes")
+                    if (arr != null) List(arr.length()) { arr.optString(it, "").trim() }.filter { it.isNotEmpty() }
+                    else null
+                } else null
+                UserScriptOverrides(runAtOverride = runAt, matchesOverride = matches, excludesOverride = excludes)
+            }.getOrDefault(UserScriptOverrides())
+        }
+    }
+}

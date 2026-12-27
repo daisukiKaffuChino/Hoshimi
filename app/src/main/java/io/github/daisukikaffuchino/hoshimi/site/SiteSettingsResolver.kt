@@ -23,7 +23,8 @@ data class EffectiveSiteConfig(
     val camera: Boolean,
     val microphone: Boolean,
     val clipboard: Boolean,
-    val adBlock: Boolean
+    val adBlock: Boolean,
+    val autoTranslate: Boolean = false
 )
 
 object SiteSettingsResolver {
@@ -92,7 +93,8 @@ object SiteSettingsResolver {
             camera = active?.camera ?: false,
             microphone = active?.microphone ?: false,
             clipboard = active?.clipboard ?: true,
-            adBlock = active?.adBlock ?: global.adBlockEnabled
+            adBlock = active?.adBlock ?: global.adBlockEnabled,
+            autoTranslate = active?.autoTranslate ?: false
         )
     }
 

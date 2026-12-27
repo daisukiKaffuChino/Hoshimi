@@ -312,6 +312,129 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
 
+            <!-- Native Material 3 Ad-Marking Floating Toolbar -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/adMarkBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginVertical="10dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/md_theme_surfaceContainerHigh"
+                app:cardCornerRadius="16dp"
+                app:cardElevation="6dp"
+                app:strokeColor="@color/md_theme_outlineVariant"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:id="@+id/adMarkSelectorText"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:ellipsize="middle"
+                        android:gravity="center"
+                        android:paddingHorizontal="16dp"
+                        android:paddingTop="10dp"
+                        android:paddingBottom="2dp"
+                        android:singleLine="true"
+                        android:text="@string/admark_prompt_hint"
+                        android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+                        android:textColor="@color/md_theme_onSurfaceVariant" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:minHeight="48dp"
+                        android:orientation="horizontal">
+
+                        <ImageButton
+                            android:id="@+id/adMarkMoveButton"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@string/cd_admark_move"
+                            android:padding="12dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_sym_keyboard_arrow_up"
+                            android:tint="@color/md_theme_onSurface" />
+
+                        <TextView
+                            android:id="@+id/adMarkExpandButton"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/admark_action_expand"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+                            android:textColor="@color/md_theme_onSurface" />
+
+                        <TextView
+                            android:id="@+id/adMarkShrinkButton"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/admark_action_shrink"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+                            android:textColor="@color/md_theme_onSurface" />
+
+                        <TextView
+                            android:id="@+id/adMarkPreviewButton"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/admark_action_preview"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+                            android:textColor="@color/md_theme_onSurface" />
+
+                        <TextView
+                            android:id="@+id/adMarkSaveButton"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/admark_action_save"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+                            android:textColor="@color/md_theme_onSurface" />
+
+                        <TextView
+                            android:id="@+id/adMarkCancelButton"
+                            android:layout_width="0dp"
+                            android:layout_height="48dp"
+                            android:layout_weight="1"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:clickable="true"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="@string/admark_action_cancel"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+                            android:textColor="@color/md_theme_onSurface" />
+                    </LinearLayout>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
             <!-- Abnormal-exit session recovery banner (floating overlay, never shifts WebView) -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/sessionRecoveryBanner"
@@ -705,6 +828,12 @@
                 android:layout_marginBottom="@dimen/space_md"
                 android:background="@drawable/bg_drag_handle" />
 
+            <LinearLayout
+                android:id="@+id/menuMainPage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+
             <ScrollView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -858,6 +987,7 @@
                             style="@style/Widget.Hoshimi.MenuGridTile">
 
                             <ImageView
+                                android:id="@+id/menuMarkAdIcon"
                                 android:layout_width="@dimen/icon_size_md"
                                 android:layout_height="@dimen/icon_size_md"
                                 android:contentDescription="@null"
@@ -866,6 +996,7 @@
                                 android:tint="@color/md_theme_onSurface" />
 
                             <TextView
+                                android:id="@+id/menuMarkAdLabel"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="6dp"
@@ -911,7 +1042,7 @@
                                 android:layout_height="@dimen/icon_size_md"
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
-                                android:src="@drawable/ic_sym_build"
+                                android:src="@drawable/ic_sym_service_toolbox"
                                 android:tint="@color/md_theme_onSurface" />
 
                             <TextView
@@ -1090,6 +1221,327 @@
                     </LinearLayout>
                 </LinearLayout>
             </ScrollView>
+            </LinearLayout>
+
+            <!-- In-place Toolbox 4-column grid page (Option A) -->
+            <LinearLayout
+                android:id="@+id/menuToolboxPage"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal"
+                    android:paddingBottom="4dp">
+
+                    <ImageButton
+                        android:id="@+id/menuToolboxBackButton"
+                        android:layout_width="@dimen/touch_target_min"
+                        android:layout_height="@dimen/touch_target_min"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:contentDescription="@string/cd_nav_back"
+                        android:padding="@dimen/space_md"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_sym_arrow_back"
+                        android:tint="@color/md_theme_onSurface" />
+
+                    <TextView
+                        android:id="@+id/menuToolboxTitle"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="@string/tools_dialog_title"
+                        android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+                        android:textColor="@color/md_theme_onSurface" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/menuToolboxGridContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- Row 1: Read Mode / Read Aloud / Translate / Find -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/toolReadModeTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:id="@+id/toolReadModeIcon"
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_menu_book"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:id="@+id/toolReadModeLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_read_mode"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/toolReadAloudTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_volume_up"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_read_aloud"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/toolTranslateTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:id="@+id/toolTranslateIcon"
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_translate"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:id="@+id/toolTranslateLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_translate"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/toolFindTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_find_in_page"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_find"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 2: Free Select / Offline MHT / Print PDF / Add to Home -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/toolFreeSelectTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_select_all"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_free_select"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/toolSaveMhtTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_save"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_save_mht"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/toolPrintPdfTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_print"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_print_pdf"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/toolPinShortcutTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_add_to_home_screen"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_pin_shortcut"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 3: Autofill Pass / Save Pass / 2 spacers -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/toolAutofillPassTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_key"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_autofill_pass"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/toolSavePassTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_lock"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/toolbox_save_pass"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_weight="1" />
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="0dp"
+                            android:layout_weight="1" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
         </LinearLayout>
     </FrameLayout>
 

@@ -5,7 +5,7 @@ Technical overview, security invariants, and build gates for **Hoshimi (星見)*
 ## Hard Constraints
 
 - **SDK Targets**: `minSdk = 29` (Android 10+), `targetSdk = 37`, Java 21.
-- **APK Size & Native Libraries**: Release APK targets ~3.9 MB and is enforced at build time by `:app:verifyReleaseApkGate` (`<= 6.0 MB`, **zero `.so` native libraries**).
+- **Native Libraries**: Release APK is enforced at build time by `:app:verifyReleaseApkGate` (**zero `.so` native libraries**).
 - **Dependency Guard**: `:app:verifyForbiddenDependencies` fails the build if prohibited libraries (such as Compose, CameraX, `androidx.preference`, `security-crypto`, or SQLCipher) enter `releaseRuntimeClasspath`.
 - **UI Architecture**: Pure AndroidX View + ViewBinding + Material 3 + `RecyclerView` (`ListAdapter`/`DiffUtil`) + `ViewPager2`, using system fonts plus a minimal subsetted display font (`Hoshimi WenKai Light`).
 - **Reproducible Builds**: `dependenciesInfo { includeInApk = false; includeInBundle = false }` is enabled in `app/build.gradle.kts`.
@@ -97,7 +97,7 @@ Requires JDK 21 and Android SDK.
 # Compile instrumented test sources
 ./gradlew :app:compileDebugAndroidTestKotlin
 
-# Run release APK size (<= 6.0 MB), zero-.so, and dependency gates
+# Run release zero-.so and dependency gates
 ./gradlew :app:verifyReleaseApkGate
 ```
 

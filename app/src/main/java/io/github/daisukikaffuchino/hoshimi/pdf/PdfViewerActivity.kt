@@ -11,7 +11,7 @@ import android.os.ParcelFileDescriptor
 import android.text.InputType
 import android.util.LruCache
 import android.view.ViewGroup
-import android.widget.EditText
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -194,15 +194,12 @@ class PdfViewerActivity : FragmentActivity() {
     }
 
     private fun showPageJumpDialog() {
-        val input = EditText(this).apply {
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "1 - $pageCount",
             inputType = InputType.TYPE_CLASS_NUMBER
-            hint = "1 - $pageCount"
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
+        )
+        val box = MaterialDialogInputs.createContainer(this, field)
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.pdf_jump_title)
             .setView(box)

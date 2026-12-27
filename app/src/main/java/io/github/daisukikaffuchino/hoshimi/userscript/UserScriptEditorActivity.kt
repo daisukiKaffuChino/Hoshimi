@@ -2,12 +2,15 @@ package io.github.daisukikaffuchino.hoshimi.userscript
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.os.Bundle
+import android.view.View
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.core.content.ContextCompat
 import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -34,6 +37,7 @@ class UserScriptEditorActivity : FragmentActivity() {
     private var defaultDomain: String? = null
     private var editingScriptId: String? = null
     private var initialContent: String = ""
+    private var isReadOnly: Boolean = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,9 +47,36 @@ class UserScriptEditorActivity : FragmentActivity() {
 
         defaultDomain = intent.getStringExtra(EXTRA_DEFAULT_DOMAIN)?.trim()?.takeIf { it.isNotEmpty() }
         editingScriptId = intent.getStringExtra(EXTRA_EDIT_SCRIPT_ID)?.trim()?.takeIf { it.isNotEmpty() }
+        isReadOnly = editingScriptId != null && BuiltInUserScripts.isBuiltIn(editingScriptId!!)
+
+        if (isReadOnly) {
+            binding.editorTitle.setText(R.string.script_editor_view_title)
+            binding.editorSubtitle.setText(R.string.script_editor_builtin_readonly)
+            binding.editorSubtitle.visibility = View.VISIBLE
+            binding.editorSaveButton.apply {
+                isEnabled = false
+                isClickable = false
+                isFocusable = false
+                alpha = 0.38f
+                background = null
+                imageTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this@UserScriptEditorActivity, R.color.md_theme_onSurfaceVariant)
+                )
+            }
+            binding.editorCodeInput.apply {
+                setTextIsSelectable(true)
+                keyListener = null
+                isCursorVisible = false
+                showSoftInputOnFocus = false
+            }
+        } else {
+            binding.editorSubtitle.visibility = View.GONE
+        }
 
         if (editingScriptId != null) {
-            binding.editorTitle.setText(R.string.script_editor_edit_title)
+            if (!isReadOnly) {
+                binding.editorTitle.setText(R.string.script_editor_edit_title)
+            }
             val targetId = editingScriptId!!
             lifecycleScope.launch {
                 val loaded = userScriptManager.readScriptSourceById(targetId)
@@ -126,6 +157,10 @@ class UserScriptEditorActivity : FragmentActivity() {
     }
 
     private fun handleExitAttempt() {
+        if (isReadOnly) {
+            finish()
+            return
+        }
         val current = binding.editorCodeInput.text?.toString().orEmpty()
         if (current == initialContent || current.isBlank()) {
             finish()
@@ -140,6 +175,7 @@ class UserScriptEditorActivity : FragmentActivity() {
     }
 
     private fun attemptSave() {
+        if (isReadOnly) return
         val source = binding.editorCodeInput.text?.toString().orEmpty()
         if (source.isBlank()) {
             Toast.makeText(this, R.string.script_editor_empty_toast, Toast.LENGTH_SHORT).show()

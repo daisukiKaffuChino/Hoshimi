@@ -10,8 +10,8 @@ data class BookmarkSnapshotItem(
 
 data class BridgeMemorySnapshot(
     val appVersion: String = "",
-    val searchEngineTemplate: String = "https://www.google.com/search?q=%s",
-    val engineHost: String = "www.google.com",
+    val searchEngineTemplate: String = "https://www.bing.com/search?q=%s",
+    val engineHost: String = "www.bing.com",
     val bookmarks: List<BookmarkSnapshotItem> = emptyList(),
     val themeColorId: String = "seitai"
 )

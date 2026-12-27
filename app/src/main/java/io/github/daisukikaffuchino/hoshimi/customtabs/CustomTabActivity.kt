@@ -29,6 +29,7 @@ import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityCustomTabBinding
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
 import javax.inject.Inject
 
@@ -163,11 +164,7 @@ class CustomTabActivity : FragmentActivity() {
         binding.customTabCloseButton.setOnClickListener { finish() }
         binding.customTabShareButton.setOnClickListener {
             if (currentUrl.isNotBlank()) {
-                val share = Intent(Intent.ACTION_SEND).apply {
-                    type = "text/plain"
-                    putExtra(Intent.EXTRA_TEXT, currentUrl)
-                }
-                startActivity(Intent.createChooser(share, getString(R.string.custom_tab_share)))
+                SafeSystemLaunch.shareTextSafely(this, currentUrl, getString(R.string.custom_tab_share))
             }
         }
         binding.customTabOpenBrowserButton.setOnClickListener {

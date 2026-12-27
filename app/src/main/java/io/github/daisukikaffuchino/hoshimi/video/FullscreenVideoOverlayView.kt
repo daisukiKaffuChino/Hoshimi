@@ -25,9 +25,9 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import kotlin.math.abs
 
@@ -591,42 +591,42 @@ class FullscreenVideoOverlayView(
 
     private fun showSpeedDialog() {
         val presets = VideoPlaybackBridge.SPEED_PRESETS
-        val labels = presets.map { VideoPlaybackBridge.formatSpeedLabel(it) }.toTypedArray()
+        val labels = presets.map { VideoPlaybackBridge.formatSpeedLabel(it) }
         val selected = presets.indexOfFirst { abs(it - currentPlaybackRate) < 0.05f }.coerceAtLeast(0)
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.video_speed_title)
-            .setSingleChoiceItems(labels, selected) { dlg, which ->
-                dlg.dismiss()
-                currentPlaybackRate = presets[which]
-                updateSpeedButtonLabel()
-                VideoPlaybackBridge.setPlaybackRate(webViewProvider(), currentPlaybackRate)
-                resetAutoHideTimer()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        MaterialDialogChoices.showSingleChoice(
+            context = activity,
+            titleRes = R.string.video_speed_title,
+            options = labels,
+            selectedIndex = selected
+        ) { which ->
+            currentPlaybackRate = presets[which]
+            updateSpeedButtonLabel()
+            VideoPlaybackBridge.setPlaybackRate(webViewProvider(), currentPlaybackRate)
+            resetAutoHideTimer()
+        }
     }
 
     private fun showOrientationDialog() {
-        val options = arrayOf(
+        val options = listOf(
             context.getString(R.string.video_orientation_auto),
             context.getString(R.string.video_orientation_landscape),
             context.getString(R.string.video_orientation_portrait)
         )
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.video_orientation_title)
-            .setSingleChoiceItems(options, orientationMode.coerceIn(0, 2)) { dlg, which ->
-                dlg.dismiss()
-                orientationMode = which
-                applyOrientationForMode()
-                onOrientationModeChanged(which)
-                resetAutoHideTimer()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        MaterialDialogChoices.showSingleChoice(
+            context = activity,
+            titleRes = R.string.video_orientation_title,
+            options = options,
+            selectedIndex = orientationMode.coerceIn(0, 2)
+        ) { which ->
+            orientationMode = which
+            applyOrientationForMode()
+            onOrientationModeChanged(which)
+            resetAutoHideTimer()
+        }
     }
 
     private fun showGesturesDialog() {
-        val labels = arrayOf(
+        val labels = listOf(
             context.getString(R.string.video_gesture_seek),
             context.getString(R.string.video_gesture_brightness),
             context.getString(R.string.video_gesture_volume),
@@ -639,20 +639,18 @@ class FullscreenVideoOverlayView(
             BrowserSettingsSnapshot.VIDEO_GESTURE_HOLD_SPEED
         )
         val checked = BooleanArray(flags.size) { idx -> (gestureMask and flags[idx]) != 0 }
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.video_gestures_title)
-            .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
-                checked[which] = isChecked
-            }
-            .setPositiveButton(android.R.string.ok) { _, _ ->
-                var next = 0
-                flags.forEachIndexed { idx, flag -> if (checked[idx]) next = next or flag }
-                gestureMask = next
-                onGestureMaskChanged(next)
-                resetAutoHideTimer()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        MaterialDialogChoices.showMultiChoice(
+            context = activity,
+            titleRes = R.string.video_gestures_title,
+            options = labels,
+            checked = checked
+        ) { result ->
+            var next = 0
+            flags.forEachIndexed { idx, flag -> if (result[idx]) next = next or flag }
+            gestureMask = next
+            onGestureMaskChanged(next)
+            resetAutoHideTimer()
+        }
     }
 
     private fun applyOrientationForMode() {

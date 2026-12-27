@@ -3,20 +3,21 @@ package io.github.daisukikaffuchino.hoshimi.userscript
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
 import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.Toast
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
@@ -26,15 +27,21 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
 /**
- * UserScripts manager screen built with [SettingListAdapter].
- * Supports global enable toggle, top `+` button to author new scripts, installing `.user.js`
- * from URL, toggling per-script state, inspecting/editing源码, and deleting scripts.
+ * Clean UserScripts manager screen aligned with compact single-row layout:
+ * - Master toggle (`启用脚本`)
+ * - Top `+` popup menu (`新建脚本` / `下载脚本` / `导入脚本`)
+ * - Single row per script: tap row opens [UserScriptDetailActivity], toggle switch enables/disables,
+ *   long-press offers delete confirmation.
  */
 @AndroidEntryPoint
 class UserScriptsActivity : FragmentActivity() {
@@ -51,6 +58,14 @@ class UserScriptsActivity : FragmentActivity() {
     private lateinit var binding: ActivitySettingsBinding
     private val adapter = SettingListAdapter()
 
+    private val importScriptLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            importScriptFromUri(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -60,8 +75,8 @@ class UserScriptsActivity : FragmentActivity() {
         binding.settingsTitle.text = getString(R.string.userscripts_title)
         binding.settingsBackButton.setOnClickListener { finish() }
         binding.settingsAddButton.visibility = View.VISIBLE
-        binding.settingsAddButton.setOnClickListener {
-            startActivity(UserScriptEditorActivity.createIntent(this))
+        binding.settingsAddButton.setOnClickListener { anchor ->
+            showAddScriptMenu(anchor)
         }
         binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.settingsRecyclerView.adapter = adapter
@@ -69,6 +84,35 @@ class UserScriptsActivity : FragmentActivity() {
         setupInsets()
         syncSystemBars()
         observeScripts()
+    }
+
+    private fun showAddScriptMenu(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menu.add(0, MENU_NEW_SCRIPT, 0, R.string.userscripts_add_new)
+            menu.add(0, MENU_DOWNLOAD_SCRIPT, 1, R.string.userscripts_add_download)
+            menu.add(0, MENU_IMPORT_SCRIPT, 2, R.string.userscripts_add_import)
+            setOnMenuItemClickListener { item ->
+                when (item.itemId) {
+                    MENU_NEW_SCRIPT -> {
+                        startActivity(UserScriptEditorActivity.createIntent(this@UserScriptsActivity))
+                        true
+                    }
+                    MENU_DOWNLOAD_SCRIPT -> {
+                        showInstallFromUrlDialog()
+                        true
+                    }
+                    MENU_IMPORT_SCRIPT -> {
+                        importScriptLauncher.launchSafely(
+                            this@UserScriptsActivity,
+                            arrayOf("text/*", "application/javascript", "application/x-javascript", "*/*")
+                        )
+                        true
+                    }
+                    else -> false
+                }
+            }
+            show()
+        }
     }
 
     private fun syncSystemBars() {
@@ -133,54 +177,64 @@ class UserScriptsActivity : FragmentActivity() {
                 }
             }
         )
-        rows += SettingRow.Header("us_h_actions", getString(R.string.userscripts_group_install))
-        rows += SettingRow.ActionRow(
-            id = "us_install_url",
-            title = getString(R.string.userscripts_install_from_url),
-            summary = getString(R.string.userscripts_install_from_url_desc),
-            onClick = { showInstallFromUrlDialog() }
-        )
-        rows += SettingRow.ActionRow(
-            id = "us_install_paste",
-            title = getString(R.string.userscripts_install_from_code),
-            summary = getString(R.string.userscripts_install_from_code_desc),
-            onClick = { startActivity(UserScriptEditorActivity.createIntent(this)) }
-        )
 
-        rows += SettingRow.Header(
-            "us_h_installed",
-            getString(R.string.userscripts_group_installed, scripts.size)
-        )
-        if (scripts.isEmpty()) {
-            rows += SettingRow.ActionRow(
-                id = "us_empty",
-                title = getString(R.string.userscripts_empty_title),
-                summary = getString(R.string.userscripts_empty_desc),
-                onClick = { showInstallFromUrlDialog() }
-            )
-        } else {
-            scripts.forEach { script ->
-                val runAtLabel = ScriptRunAt.label(script.runAt)
-                val summary = "v${script.version ?: "1.0"} · $runAtLabel · ${script.scriptId}"
+        val (builtInScripts, userScripts) = scripts.partition { BuiltInUserScripts.isBuiltIn(it.scriptId) }
+
+        if (builtInScripts.isNotEmpty()) {
+            rows += SettingRow.Header("us_h_builtin", getString(R.string.userscripts_group_builtin))
+            builtInScripts.forEach { script ->
+                val summaryText = if (script.scriptId == BuiltInUserScripts.DEVTOOLS_SCRIPT_ID) {
+                    getString(R.string.userscripts_builtin_devtools_desc)
+                } else {
+                    script.version?.takeIf { it.isNotBlank() } ?: "1.0"
+                }
                 rows += SettingRow.SwitchRow(
-                    id = "us_toggle_${script.scriptId}",
+                    id = "us_builtin_${script.scriptId}",
                     title = script.name,
-                    summary = summary,
+                    summary = summaryText,
                     checked = script.enabled,
+                    enabled = masterEnabled,
                     onToggle = { checked ->
                         lifecycleScope.launch {
                             userScriptManager.setScriptEnabled(script.scriptId, checked)
                         }
+                    },
+                    onRowClick = {
+                        startActivity(UserScriptDetailActivity.createIntent(this, script.scriptId))
                     }
                 )
-                rows += SettingRow.ActionRow(
-                    id = "us_manage_${script.scriptId}",
-                    title = getString(R.string.userscripts_manage_script, script.name),
-                    summary = GmGrantFlags.describeGrants(script.grant)
-                        .takeIf { it.isNotEmpty() }
-                        ?.joinToString(" / ")
-                        ?: getString(R.string.userscripts_no_special_grants),
-                    onClick = { showScriptDetailsDialog(script) }
+            }
+        }
+
+        rows += SettingRow.Header("us_h_user", getString(R.string.userscripts_group_user))
+        if (userScripts.isEmpty()) {
+            rows += SettingRow.ActionRow(
+                id = "us_user_empty",
+                title = getString(R.string.userscripts_user_empty),
+                summary = getString(R.string.userscripts_empty_desc),
+                onClick = {},
+                clickable = false
+            )
+        } else {
+            userScripts.forEach { script ->
+                val version = script.version?.takeIf { it.isNotBlank() } ?: "1.0"
+                rows += SettingRow.SwitchRow(
+                    id = "us_script_${script.scriptId}",
+                    title = script.name,
+                    summary = version,
+                    checked = script.enabled,
+                    enabled = masterEnabled,
+                    onToggle = { checked ->
+                        lifecycleScope.launch {
+                            userScriptManager.setScriptEnabled(script.scriptId, checked)
+                        }
+                    },
+                    onRowClick = {
+                        startActivity(UserScriptDetailActivity.createIntent(this, script.scriptId))
+                    },
+                    onLongClick = {
+                        showDeleteScriptDialog(script)
+                    }
                 )
             }
         }
@@ -188,18 +242,14 @@ class UserScriptsActivity : FragmentActivity() {
     }
 
     private fun showInstallFromUrlDialog() {
-        val input = EditText(this).apply {
-            hint = "https://example.com/example.user.js"
-            setSingleLine(true)
-        }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val box = LinearLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(input, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
-        }
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "https://example.com/example.user.js",
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+        )
         MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.userscripts_install_from_url)
-            .setView(box)
+            .setTitle(R.string.userscripts_add_download)
+            .setView(MaterialDialogInputs.createContainer(this, field))
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val url = input.text?.toString()?.trim().orEmpty()
                 if (url.startsWith("http://") || url.startsWith("https://")) {
@@ -208,6 +258,34 @@ class UserScriptsActivity : FragmentActivity() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
+    }
+
+    private fun importScriptFromUri(uri: Uri) {
+        lifecycleScope.launch {
+            val source = withContext(Dispatchers.IO) {
+                runCatching {
+                    contentResolver.openInputStream(uri)?.use { input ->
+                        val out = ByteArrayOutputStream()
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0
+                        while (true) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            total += n
+                            if (total > MAX_IMPORT_BYTES) return@use null
+                            out.write(buf, 0, n)
+                        }
+                        String(out.toByteArray(), Charsets.UTF_8)
+                    }
+                }.getOrNull()
+            }
+            val parsed = source?.let { UserScriptHeaderParser.parse(it) }
+            if (parsed == null) {
+                Toast.makeText(this@UserScriptsActivity, R.string.userscripts_import_failed, Toast.LENGTH_SHORT).show()
+            } else {
+                showPermissionPreviewDialog(parsed)
+            }
+        }
     }
 
     private fun fetchAndConfirmInstall(url: String) {
@@ -256,29 +334,26 @@ class UserScriptsActivity : FragmentActivity() {
             .show()
     }
 
-    private fun showScriptDetailsDialog(script: UserScriptEntity) {
-        val grants = GmGrantFlags.describeGrants(script.grant)
-            .takeIf { it.isNotEmpty() }
-            ?.joinToString("\n• ", prefix = "• ")
-            ?: getString(R.string.userscripts_no_special_grants)
-        val msg = "ID: ${script.scriptId}\n版本: ${script.version ?: "1.0"}\n注入时机: ${ScriptRunAt.label(script.runAt)}\n源码路径: ${script.contentPath}\n\n权限：\n$grants"
+    private fun showDeleteScriptDialog(script: UserScriptEntity) {
         MaterialAlertDialogBuilder(this)
-            .setTitle(script.name)
-            .setMessage(msg)
-            .setPositiveButton(android.R.string.ok, null)
-            .setNeutralButton(R.string.script_editor_edit_action) { _, _ ->
-                startActivity(UserScriptEditorActivity.createIntent(this, editScriptId = script.scriptId))
-            }
-            .setNegativeButton(R.string.download_action_delete) { _, _ ->
+            .setTitle(R.string.download_action_delete)
+            .setMessage(getString(R.string.userscripts_delete_confirm, script.name))
+            .setPositiveButton(R.string.download_action_delete) { _, _ ->
                 lifecycleScope.launch {
                     userScriptManager.deleteScript(script.scriptId)
                     Toast.makeText(this@UserScriptsActivity, R.string.userscripts_deleted_toast, Toast.LENGTH_SHORT).show()
                 }
             }
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
     companion object {
+        private const val MENU_NEW_SCRIPT = 1
+        private const val MENU_DOWNLOAD_SCRIPT = 2
+        private const val MENU_IMPORT_SCRIPT = 3
+        private const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
+
         fun createIntent(context: Context): Intent = Intent(context, UserScriptsActivity::class.java)
     }
 }

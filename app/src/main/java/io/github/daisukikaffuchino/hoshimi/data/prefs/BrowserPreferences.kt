@@ -47,10 +47,14 @@ data class BrowserSettingsSnapshot(
     val userScriptsEnabled: Boolean = true,
     val themeColorId: String = "seitai",
     val videoGestureMask: Int = VIDEO_GESTURE_ALL,
-    val videoFullscreenOrientation: Int = VIDEO_ORIENT_AUTO
+    val videoFullscreenOrientation: Int = VIDEO_ORIENT_AUTO,
+    val translateTargetLang: String = TRANSLATE_LANG_ZH_CN,
+    val translateProvider: String = TRANSLATE_PROVIDER_MICROSOFT,
+    val translateDisplayMode: Int = TRANSLATE_MODE_ONLY,
+    val caiyunTranslateToken: String = ""
 ) {
     companion object {
-        const val DEFAULT_SEARCH_ENGINE_URL = "https://www.google.com/search?q=%s"
+        const val DEFAULT_SEARCH_ENGINE_URL = "https://www.bing.com/search?q=%s"
 
         const val FAB_ACTION_NONE = "none"
         const val FAB_ACTION_SCROLL_TOP = "scroll_top"
@@ -104,6 +108,13 @@ data class BrowserSettingsSnapshot(
         const val VIDEO_ORIENT_AUTO = 0
         const val VIDEO_ORIENT_LANDSCAPE = 1
         const val VIDEO_ORIENT_PORTRAIT = 2
+
+        const val TRANSLATE_LANG_ZH_CN = "zh-CN"
+        const val TRANSLATE_PROVIDER_MICROSOFT = "edge"
+        const val TRANSLATE_PROVIDER_CAIYUN = "caiyun"
+        const val TRANSLATE_PROVIDER_GOOGLE = "google"
+        const val TRANSLATE_MODE_ONLY = 0
+        const val TRANSLATE_MODE_BILINGUAL = 1
     }
 }
 
@@ -148,7 +159,14 @@ class BrowserPreferences @Inject constructor(
             themeColorId = prefs[KEY_THEME_COLOR_ID] ?: "seitai",
             videoGestureMask = prefs[KEY_VIDEO_GESTURE_MASK] ?: BrowserSettingsSnapshot.VIDEO_GESTURE_ALL,
             videoFullscreenOrientation = prefs[KEY_VIDEO_FULLSCREEN_ORIENTATION]
-                ?: BrowserSettingsSnapshot.VIDEO_ORIENT_AUTO
+                ?: BrowserSettingsSnapshot.VIDEO_ORIENT_AUTO,
+            translateTargetLang = prefs[KEY_TRANSLATE_TARGET_LANG]
+                ?: BrowserSettingsSnapshot.TRANSLATE_LANG_ZH_CN,
+            translateProvider = prefs[KEY_TRANSLATE_PROVIDER]
+                ?: BrowserSettingsSnapshot.TRANSLATE_PROVIDER_MICROSOFT,
+            translateDisplayMode = prefs[KEY_TRANSLATE_DISPLAY_MODE]
+                ?: BrowserSettingsSnapshot.TRANSLATE_MODE_ONLY,
+            caiyunTranslateToken = prefs[KEY_CAIYUN_TRANSLATE_TOKEN] ?: ""
         )
     }
 
@@ -288,6 +306,22 @@ class BrowserPreferences @Inject constructor(
         dataStore.edit { it[KEY_VIDEO_FULLSCREEN_ORIENTATION] = mode }
     }
 
+    suspend fun setTranslateTargetLang(langId: String) {
+        dataStore.edit { it[KEY_TRANSLATE_TARGET_LANG] = langId }
+    }
+
+    suspend fun setTranslateProvider(provider: String) {
+        dataStore.edit { it[KEY_TRANSLATE_PROVIDER] = provider }
+    }
+
+    suspend fun setTranslateDisplayMode(mode: Int) {
+        dataStore.edit { it[KEY_TRANSLATE_DISPLAY_MODE] = mode }
+    }
+
+    suspend fun setCaiyunTranslateToken(token: String) {
+        dataStore.edit { it[KEY_CAIYUN_TRANSLATE_TOKEN] = token.trim() }
+    }
+
     suspend fun isBuiltInDevToolsSeeded(): Boolean =
         dataStore.data.first()[KEY_BUILTIN_DEVTOOLS_SEEDED] ?: false
 
@@ -331,6 +365,10 @@ class BrowserPreferences @Inject constructor(
         private val KEY_THEME_COLOR_ID = stringPreferencesKey("theme_color_id")
         private val KEY_VIDEO_GESTURE_MASK = intPreferencesKey("video_gesture_mask")
         private val KEY_VIDEO_FULLSCREEN_ORIENTATION = intPreferencesKey("video_fullscreen_orientation")
+        private val KEY_TRANSLATE_TARGET_LANG = stringPreferencesKey("translate_target_lang")
+        private val KEY_TRANSLATE_PROVIDER = stringPreferencesKey("translate_provider")
+        private val KEY_TRANSLATE_DISPLAY_MODE = intPreferencesKey("translate_display_mode")
+        private val KEY_CAIYUN_TRANSLATE_TOKEN = stringPreferencesKey("caiyun_translate_token")
         private val KEY_BUILTIN_DEVTOOLS_SEEDED = booleanPreferencesKey("builtin_devtools_seeded")
     }
 }
