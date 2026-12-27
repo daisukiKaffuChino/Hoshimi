@@ -282,6 +282,10 @@ class ShellActivity : FragmentActivity(),
     private var customFullscreenOverlay: FullscreenVideoOverlayView? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var isPageInfoOpen: Boolean = false
+    private var isFindBarOpen: Boolean = false
+    private var isMenuOpen: Boolean = false
+    private var isTabSwitcherOpen: Boolean = false
+    private var isIncognitoMultiProfileSupported: Boolean = true
     private var appliedThemeColorId: String = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -358,6 +362,7 @@ class ShellActivity : FragmentActivity(),
             return
         }
         tabManager.onResume()
+        tabManager.syncUserScriptsForLiveTabs()
     }
 
     override fun onPause() {
@@ -391,17 +396,17 @@ class ShellActivity : FragmentActivity(),
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         customFullscreenOverlay?.setInPipMode(isInPictureInPictureMode)
-        val chromeVisibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
-        binding.topBar.visibility = chromeVisibility
-        binding.topBarDivider.visibility = chromeVisibility
         binding.bottomBar.visibility = if (!isInPictureInPictureMode && !isImeVisible) View.VISIBLE else View.GONE
         binding.bottomBarDivider.visibility = if (!isInPictureInPictureMode && !isImeVisible) View.VISIBLE else View.GONE
         if (isInPictureInPictureMode) {
+            binding.topBar.visibility = View.GONE
+            binding.topBarDivider.visibility = View.GONE
             binding.loadProgressBar.visibility = View.GONE
             binding.crashBanner.visibility = View.GONE
-            binding.incognitoBanner.visibility = View.GONE
             binding.sessionRecoveryBanner.visibility = View.GONE
             binding.quickFabButton.visibility = View.GONE
+            closeFindBar()
+            clearAddressBarFocus()
             hidePageInfoPanel()
             hideTabSwitcher()
             hideMenuOverlay()
@@ -666,6 +671,12 @@ class ShellActivity : FragmentActivity(),
         binding.homeScanButton.setOnClickListener {
             startActivity(ScannerActivity.createIntent(this))
         }
+        binding.homeIncognitoButton.setOnClickListener {
+            promptExitIncognitoMode()
+        }
+        binding.addressIncognitoIndicator.setOnClickListener {
+            promptExitIncognitoMode()
+        }
 
         binding.securityButton.setOnClickListener {
             if (binding.addressInput.hasFocus()) return@setOnClickListener
@@ -711,6 +722,7 @@ class ShellActivity : FragmentActivity(),
                         return@setOnClickListener
                     }
                 }
+                tabManager.syncUserScriptsForLiveTabs()
                 wv.reload()
             }
         }
@@ -846,10 +858,6 @@ class ShellActivity : FragmentActivity(),
         }
         binding.forwardButton.setOnClickListener {
             tabManager.activeWebView()?.takeIf { it.canGoForward() }?.goForward()
-        }
-        binding.incognitoExitButton.setOnClickListener {
-            tabManager.closeAllIncognitoTabs()
-            syncActiveTabChrome()
         }
         binding.sessionRecoveryRestoreButton.setOnClickListener {
             val toRestore = pendingCrashRecoveryTabs
@@ -1148,7 +1156,8 @@ class ShellActivity : FragmentActivity(),
                                 val url = currentPageUrl()
                                 if (wv != null && !InternalPageRoutes.isInternalUrl(url)) {
                                     injectCosmeticAdBlockIfEnabled(wv, url)
-                                    wv.reload()
+                                    tabManager.syncUserScriptsForLiveTabs()
+                wv.reload()
                                 }
                             }
                         }
@@ -1239,6 +1248,7 @@ class ShellActivity : FragmentActivity(),
         binding.tabCountButton.text = if (count > 99) "99+" else count.toString()
         val isIncognito = state.isActiveIncognito
         isIncognitoChromeActive = isIncognito
+        isIncognitoMultiProfileSupported = state.incognitoMultiProfileSupported
         binding.tabCountButton.setBackgroundResource(
             if (isIncognito) R.drawable.bg_tab_count_incognito else R.drawable.bg_tab_count
         )
@@ -1314,17 +1324,9 @@ class ShellActivity : FragmentActivity(),
         binding.addressClearButton.imageTintList = actionTint
         binding.addressScanButton.imageTintList = actionTint
         binding.addressGoButton.imageTintList = actionTint
+        applyIncognitoChromeTheme(isIncognito)
+        updateAddressBarIcons(currentPageUrl())
         syncSystemBarAppearance()
-
-        binding.incognitoBanner.visibility =
-            if (isIncognito && !isInPictureInPictureMode) View.VISIBLE else View.GONE
-        binding.incognitoBannerText.setText(
-            if (state.incognitoMultiProfileSupported) {
-                R.string.incognito_banner_isolated
-            } else {
-                R.string.incognito_banner_degraded
-            }
-        )
 
         binding.tabSheetTitle.text = getString(R.string.tabs_sheet_title, state.tabs.size)
         binding.closeAllIncognitoButton.visibility =
@@ -1537,8 +1539,154 @@ class ShellActivity : FragmentActivity(),
         updateAddressText(assetOrExternal)
     }
 
+    private fun promptExitIncognitoMode() {
+        val messageRes = if (isIncognitoMultiProfileSupported) {
+            R.string.incognito_banner_isolated
+        } else {
+            R.string.incognito_banner_degraded
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.incognito_exit_dialog_title)
+            .setMessage(messageRes)
+            .setPositiveButton(R.string.incognito_banner_exit) { _, _ ->
+                tabManager.closeAllIncognitoTabs()
+                syncActiveTabChrome()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun applyIncognitoChromeTheme(isIncognito: Boolean) {
+        val fgColor = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+        )
+        val mutedColor = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurfaceVariant
+        )
+        val outlineColor = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_outline else R.color.md_theme_outlineVariant
+        )
+        val accentLinkColor = if (isIncognito) {
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_link)
+        } else {
+            ThemeAttrColors.primary(this)
+        }
+        val fgTint = ColorStateList.valueOf(fgColor)
+
+        binding.topBarDivider.setBackgroundColor(outlineColor)
+        binding.loadProgressBar.setIndicatorColor(accentLinkColor)
+
+        // Find-in-page bar
+        binding.findBar.setBackgroundColor(
+            ContextCompat.getColor(
+                this,
+                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainer
+            )
+        )
+        binding.findQueryInput.setBackgroundResource(
+            if (isIncognito) R.drawable.bg_address_pill_incognito else R.drawable.bg_address_pill
+        )
+        binding.findQueryInput.setTextColor(fgColor)
+        binding.findQueryInput.setHintTextColor(mutedColor)
+        binding.findMatchesLabel.setTextColor(mutedColor)
+        binding.findPrevButton.imageTintList = fgTint
+        binding.findNextButton.imageTintList = fgTint
+        binding.findCloseButton.imageTintList = fgTint
+
+        // Omnibox suggestions dropdown
+        binding.omniboxCard.setCardBackgroundColor(
+            ContextCompat.getColor(
+                this,
+                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
+            )
+        )
+        if (::omniboxAdapter.isInitialized) {
+            omniboxAdapter.setIncognitoStyle(isIncognito)
+        }
+
+        // Page info dropdown
+        binding.pageInfoCard.setCardBackgroundColor(
+            ContextCompat.getColor(
+                this,
+                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
+            )
+        )
+        binding.pageInfoTitle.setTextColor(fgColor)
+        binding.pageInfoHistoryButton.imageTintList = fgTint
+        binding.pageInfoQrButton.imageTintList = fgTint
+        binding.pageInfoCertAction.setTextColor(accentLinkColor)
+        binding.pageInfoCookiesAction.setTextColor(accentLinkColor)
+        binding.pageInfoSiteSettingsAction.setTextColor(accentLinkColor)
+        binding.pageInfoScriptsAction.setTextColor(accentLinkColor)
+        binding.pageInfoReadModeAction.setTextColor(accentLinkColor)
+
+        // Floating session recovery banner
+        binding.sessionRecoveryBanner.setCardBackgroundColor(
+            ContextCompat.getColor(
+                this,
+                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerHigh
+            )
+        )
+        binding.sessionRecoveryBanner.strokeColor = outlineColor
+        binding.sessionRecoveryText.setTextColor(fgColor)
+        binding.sessionRecoveryRestoreButton.setTextColor(accentLinkColor)
+        binding.sessionRecoveryDismissButton.setTextColor(mutedColor)
+
+        applyMenuSheetTheme(isIncognito)
+    }
+
+    private fun applyMenuSheetTheme(isIncognito: Boolean) {
+        val fgColor = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+        )
+        val mutedColor = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurfaceVariant
+        )
+        val outlineColor = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_outline else R.color.md_theme_outlineVariant
+        )
+        val fgTint = ColorStateList.valueOf(fgColor)
+        val mutedTint = ColorStateList.valueOf(mutedColor)
+
+        binding.menuSheet.setBackgroundResource(
+            if (isIncognito) R.drawable.bg_sheet_top_incognito else R.drawable.bg_sheet_top
+        )
+        binding.menuDragHandle.backgroundTintList =
+            if (isIncognito) ColorStateList.valueOf(outlineColor) else null
+        binding.menuDivider.setBackgroundColor(outlineColor)
+
+        val gridContainer = binding.menuGridContainer
+        for (i in 0 until gridContainer.childCount) {
+            val row = gridContainer.getChildAt(i) as? ViewGroup ?: continue
+            for (j in 0 until row.childCount) {
+                val tile = row.getChildAt(j) as? ViewGroup ?: continue
+                for (k in 0 until tile.childCount) {
+                    when (val child = tile.getChildAt(k)) {
+                        is ImageView -> child.imageTintList = fgTint
+                        is TextView -> child.setTextColor(fgColor)
+                    }
+                }
+            }
+        }
+
+        binding.menuVaultButton.setTextColor(fgColor)
+        binding.menuVaultButton.iconTint = mutedTint
+        binding.menuSniffedMediaButton.setTextColor(fgColor)
+        binding.menuSniffedMediaButton.iconTint = mutedTint
+        binding.menuScriptCommandsButton.setTextColor(fgColor)
+        binding.menuScriptCommandsButton.iconTint = mutedTint
+    }
+
     private fun syncActiveTabChrome() {
         hidePageInfoPanel()
+        closeFindBar()
+        clearAddressBarFocus()
         val currentUrl = tabManager.activeWebView()?.url
             ?: tabManager.activeTab()?.url
             ?: resolvedHomeUrl()
@@ -1559,10 +1707,18 @@ class ShellActivity : FragmentActivity(),
     private fun showMenuOverlay() {
         hidePageInfoPanel()
         clearAddressBarFocus()
+        applyMenuSheetTheme(isIncognitoChromeActive)
         val domain = currentExternalDomain()
         val effective = siteConfigRepository.resolveForUrl(currentPageUrl(), globalSettings)
-        val primaryColor = ThemeAttrColors.primary(this)
-        val onSurfaceColor = ContextCompat.getColor(this, R.color.md_theme_onSurface)
+        val primaryColor = if (isIncognitoChromeActive) {
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_link)
+        } else {
+            ThemeAttrColors.primary(this)
+        }
+        val onSurfaceColor = ContextCompat.getColor(
+            this,
+            if (isIncognitoChromeActive) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+        )
 
         binding.menuDesktopLabel.setText(
             if (effective.desktopMode) R.string.menu_desktop_on else R.string.menu_desktop_short
@@ -1623,15 +1779,17 @@ class ShellActivity : FragmentActivity(),
                 if (saved) R.string.menu_bookmark_added_short else R.string.menu_bookmark_short
             )
         }
+        isMenuOpen = true
         MotionTokens.showSheet(binding.menuOverlay, binding.menuSheet)
     }
 
     private fun hideMenuOverlay() {
+        if (!isMenuOpen && binding.menuOverlay.visibility != View.VISIBLE) return
+        isMenuOpen = false
         MotionTokens.hideSheet(binding.menuOverlay, binding.menuSheet)
     }
 
-    private fun isMenuOverlayVisible(): Boolean =
-        binding.menuOverlay.visibility == View.VISIBLE
+    private fun isMenuOverlayVisible(): Boolean = isMenuOpen
 
     private fun openBookmarkDialogForCurrentPage() {
         val url = currentPageUrl()
@@ -1670,19 +1828,22 @@ class ShellActivity : FragmentActivity(),
         clearAddressBarFocus()
         tabManager.captureActiveTabThumbnail()
         tabListAdapter.notifyDataSetChanged()
+        isTabSwitcherOpen = true
         MotionTokens.showSheet(binding.tabSwitcherOverlay, binding.tabSwitcherSheet)
     }
 
     private fun hideTabSwitcher() {
+        if (!isTabSwitcherOpen && binding.tabSwitcherOverlay.visibility != View.VISIBLE) return
+        isTabSwitcherOpen = false
         MotionTokens.hideSheet(binding.tabSwitcherOverlay, binding.tabSwitcherSheet)
     }
 
-    private fun isTabSwitcherVisible(): Boolean =
-        binding.tabSwitcherOverlay.visibility == View.VISIBLE
+    private fun isTabSwitcherVisible(): Boolean = isTabSwitcherOpen
 
     private fun openFindBar() {
         hidePageInfoPanel()
         clearAddressBarFocus()
+        isFindBarOpen = true
         MotionTokens.showBar(binding.findBar)
         updateTopBarMode(currentPageUrl())
         binding.findQueryInput.requestFocus()
@@ -1693,6 +1854,8 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun closeFindBar() {
+        if (!isFindBarOpen && binding.findBar.visibility != View.VISIBLE) return
+        isFindBarOpen = false
         MotionTokens.hideBar(binding.findBar)
         binding.findQueryInput.setText("")
         binding.findMatchesLabel.text = "0/0"
@@ -1705,7 +1868,7 @@ class ShellActivity : FragmentActivity(),
             .hide(WindowInsetsCompat.Type.ime())
     }
 
-    private fun isFindBarVisible(): Boolean = binding.findBar.visibility == View.VISIBLE
+    private fun isFindBarVisible(): Boolean = isFindBarOpen
 
     private fun toggleReadMode() {
         val tabId = tabManager.activeTab()?.id ?: return
@@ -2009,7 +2172,7 @@ class ShellActivity : FragmentActivity(),
         }
         val isHomeIdle = InternalPageRoutes.isHomeUrl(url) &&
             !binding.addressInput.hasFocus() &&
-            binding.findBar.visibility != View.VISIBLE
+            !isFindBarOpen
         binding.topBar.visibility = View.VISIBLE
         if (isHomeIdle) {
             binding.topBar.setBackgroundColor(
@@ -2020,6 +2183,10 @@ class ShellActivity : FragmentActivity(),
             )
             binding.addressPill.visibility = View.GONE
             binding.homeTopBar.visibility = View.VISIBLE
+            binding.homeIncognitoButton.visibility = if (isIncognitoChromeActive) View.VISIBLE else View.GONE
+            binding.homeIncognitoButton.imageTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(this, R.color.hoshimi_incognito_fg)
+            )
             binding.homeScanButton.imageTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(
                     this,
@@ -2037,6 +2204,7 @@ class ShellActivity : FragmentActivity(),
             )
             binding.addressPill.visibility = View.VISIBLE
             binding.homeTopBar.visibility = View.GONE
+            binding.homeIncognitoButton.visibility = View.GONE
             binding.topBarDivider.visibility = View.VISIBLE
         }
     }
@@ -2079,13 +2247,19 @@ class ShellActivity : FragmentActivity(),
         val isHttps = !isEditing && !isInternal && url.startsWith("https://", ignoreCase = true)
         val isHttp = !isEditing && !isInternal && url.startsWith("http://", ignoreCase = true)
 
+        binding.addressIncognitoIndicator.visibility =
+            if (isIncognitoChromeActive && !isEditing) View.VISIBLE else View.GONE
+        binding.addressIncognitoIndicator.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_accent)
+        )
+
         when {
             isHttps -> {
                 binding.securityButton.setImageResource(R.drawable.ic_sym_lock)
                 binding.securityButton.imageTintList = ColorStateList.valueOf(
                     ContextCompat.getColor(
                         this,
-                        if (isIncognitoChromeActive) R.color.hoshimi_incognito_accent else R.color.md_theme_tertiary
+                        if (isIncognitoChromeActive) R.color.hoshimi_incognito_https else R.color.md_theme_tertiary
                     )
                 )
                 binding.securityButton.contentDescription = getString(R.string.security_https_desc)
@@ -2095,7 +2269,10 @@ class ShellActivity : FragmentActivity(),
             isHttp -> {
                 binding.securityButton.setImageResource(R.drawable.ic_sym_warning)
                 binding.securityButton.imageTintList = ColorStateList.valueOf(
-                    ContextCompat.getColor(this, R.color.md_theme_error)
+                    ContextCompat.getColor(
+                        this,
+                        if (isIncognitoChromeActive) R.color.hoshimi_incognito_error else R.color.md_theme_error
+                    )
                 )
                 binding.securityButton.contentDescription = getString(R.string.security_http_desc)
                 binding.securityButton.isClickable = true
@@ -2225,15 +2402,25 @@ class ShellActivity : FragmentActivity(),
         val title = tabManager.activeWebView()?.title?.trim()
             ?.takeIf { it.isNotEmpty() } ?: url
         binding.pageInfoTitle.text = title
-        val mutedColor = ContextCompat.getColor(this, R.color.md_theme_onSurfaceVariant)
+        val mutedColor = ContextCompat.getColor(
+            this,
+            if (isIncognitoChromeActive) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurfaceVariant
+        )
         binding.pageInfoUrl.setTextColor(mutedColor)
         val segments = UrlHighlightFormatter.parse(url)
         if (segments != null) {
             val schemeColor = ContextCompat.getColor(
                 this,
-                if (segments.isHttps) R.color.md_theme_tertiary else R.color.md_theme_error
+                if (segments.isHttps) {
+                    if (isIncognitoChromeActive) R.color.hoshimi_incognito_https else R.color.md_theme_tertiary
+                } else {
+                    if (isIncognitoChromeActive) R.color.hoshimi_incognito_error else R.color.md_theme_error
+                }
             )
-            val hostColor = ContextCompat.getColor(this, R.color.md_theme_onSurface)
+            val hostColor = ContextCompat.getColor(
+                this,
+                if (isIncognitoChromeActive) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+            )
             val spannable = SpannableString(url).apply {
                 setSpan(
                     ForegroundColorSpan(schemeColor),
@@ -2649,6 +2836,9 @@ class ShellActivity : FragmentActivity(),
                         setOnCheckedChangeListener { _, checked ->
                             lifecycleScope.launch {
                                 userScriptManager.setScriptEnabled(script.scriptId, checked)
+                                withContext(Dispatchers.Main) {
+                                    tabManager.syncUserScriptsForLiveTabs()
+                                }
                             }
                         }
                     }
@@ -3569,8 +3759,9 @@ class ShellActivity : FragmentActivity(),
         tabManager.onPageStarted(view, url)
         if (!tabManager.isActiveWebView(view)) return
         hidePageInfoPanel()
-        isPageLoading = true
-        binding.loadProgressBar.visibility = View.VISIBLE
+        isPageLoading = !InternalPageRoutes.isHomeUrl(url)
+        val showProgress = isPageLoading && !isInPictureInPictureMode && customFullscreenView == null
+        binding.loadProgressBar.visibility = if (showProgress) View.VISIBLE else View.GONE
         renderSniffQuickButton()
         updateAddressText(url)
         updateNavButtons()
@@ -3705,7 +3896,11 @@ class ShellActivity : FragmentActivity(),
             binding.loadProgressBar.visibility = View.GONE
             updateAddressBarIcons(currentPageUrl())
             updateNavButtons()
-        } else if (isPageLoading && !isInPictureInPictureMode) {
+        } else if (isPageLoading &&
+            !isInPictureInPictureMode &&
+            customFullscreenView == null &&
+            !InternalPageRoutes.isHomeUrl(currentPageUrl())
+        ) {
             binding.loadProgressBar.visibility = View.VISIBLE
         }
     }
@@ -3742,6 +3937,8 @@ class ShellActivity : FragmentActivity(),
         hidePageInfoPanel()
         hideMenuOverlay()
         hideTabSwitcher()
+        closeFindBar()
+        clearAddressBarFocus()
 
         val initialTitle = tabManager.activeWebView()?.title?.trim()
             ?.takeIf { it.isNotEmpty() } ?: currentExternalDomain().orEmpty()
@@ -3822,6 +4019,7 @@ class ShellActivity : FragmentActivity(),
         customViewCallback = null
         runCatching { cb?.onCustomViewHidden() }
 
+        updateTopBarMode(currentPageUrl())
         applyConfiguredScreenOrientation(globalSettings.screenOrientationMode)
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.show(WindowInsetsCompat.Type.systemBars())

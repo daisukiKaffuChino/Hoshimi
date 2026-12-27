@@ -29,6 +29,7 @@ class BrowserPreferencesTest {
         assertTrue(defaults.cleanExitMarker)
         assertEquals(BrowserSettingsSnapshot.RESTORE_ASK, defaults.startupRestoreMode)
         assertEquals(BrowserSettingsSnapshot.SUGGEST_ALL, defaults.searchSuggestionsMask)
+        assertFalse(defaults.showUndoCloseTabToast)
         assertTrue(defaults.userScriptsEnabled)
         assertTrue(defaults.doNotTrack)
         assertFalse(defaults.ignoreSslErrors)

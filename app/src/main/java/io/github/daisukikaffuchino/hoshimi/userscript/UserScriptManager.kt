@@ -1,7 +1,10 @@
 package io.github.daisukikaffuchino.hoshimi.userscript
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.UserScriptDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -56,6 +59,8 @@ data class RegisteredMenuCommand(
  */
 @Singleton
 class UserScriptManager @Inject constructor(
+    @ApplicationContext private val appContext: Context,
+    private val preferences: BrowserPreferences,
     private val userScriptDao: UserScriptDao,
     private val storage: UserScriptStorage,
     private val okHttpClient: OkHttpClient
@@ -72,8 +77,18 @@ class UserScriptManager @Inject constructor(
 
     init {
         scope.launch {
+            seedBuiltInScriptsIfNeeded()
             reloadAllEnabled()
         }
+    }
+
+    private suspend fun seedBuiltInScriptsIfNeeded() {
+        if (preferences.isBuiltInDevToolsSeeded()) return
+        val parsed = UserScriptHeaderParser.parse(BuiltInUserScripts.DEVTOOLS_SCRIPT_SOURCE)
+        if (parsed != null && userScriptDao.getScriptById(parsed.scriptId) == null) {
+            installScript(parsed, initialEnabled = false)
+        }
+        preferences.markBuiltInDevToolsSeeded()
     }
 
     fun observeAllScripts(): Flow<List<UserScriptEntity>> = userScriptDao.observeAllScripts()
@@ -207,7 +222,10 @@ class UserScriptManager @Inject constructor(
         UserScriptHeaderParser.parse(body, fallbackUrl = cleanUrl)
     }
 
-    suspend fun installScript(parsed: ParsedUserScript): UserScriptEntity = withContext(Dispatchers.IO) {
+    suspend fun installScript(
+        parsed: ParsedUserScript,
+        initialEnabled: Boolean = true
+    ): UserScriptEntity = withContext(Dispatchers.IO) {
         val existing = userScriptDao.getScriptById(parsed.scriptId)
         val contentPath = storage.writeScriptSource(parsed.scriptId, parsed.rawSource)
         val now = System.currentTimeMillis()
@@ -225,7 +243,7 @@ class UserScriptManager @Inject constructor(
             runAt = parsed.runAt,
             requires = encodeStringList(parsed.requires),
             resources = encodeStringMap(parsed.resources),
-            enabled = existing?.enabled ?: true,
+            enabled = existing?.enabled ?: initialEnabled,
             flags = if (parsed.noFrames) FLAG_NO_FRAMES else 0,
             grant = parsed.grantMask,
             iconUrl = parsed.iconUrl,
@@ -273,7 +291,10 @@ class UserScriptManager @Inject constructor(
 
             val requires = decodeStringList(entity.requires)
             val resources = decodeStringMap(entity.resources)
-            val reqSources = requires.mapNotNull { storage.readCachedDependencyText(it) }
+            val reqSources = requires.mapNotNull {
+                BuiltInUserScripts.resolveBuiltInRequire(appContext, it)
+                    ?: storage.readCachedDependencyText(it)
+            }
             val resTexts = LinkedHashMap<String, String>()
             val resDataUrls = LinkedHashMap<String, String>()
             resources.forEach { (resName, resUrl) ->

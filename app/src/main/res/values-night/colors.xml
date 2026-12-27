@@ -42,6 +42,9 @@
     <color name="hoshimi_incognito_fg">#FFE8EAED</color>
     <color name="hoshimi_incognito_accent">#FFBDC1C6</color>
     <color name="hoshimi_incognito_outline">#FF5F6368</color>
+    <color name="hoshimi_incognito_link">#FF8AB4F8</color>
+    <color name="hoshimi_incognito_https">#FF81C995</color>
+    <color name="hoshimi_incognito_error">#FFF28B82</color>
     <color name="hoshimi_scanner_scrim">#91000000</color>
     <color name="hoshimi_scanner_overlay_fg">#FFFFFFFF</color>
     <color name="hoshimi_scanner_bg">#FF000000</color>

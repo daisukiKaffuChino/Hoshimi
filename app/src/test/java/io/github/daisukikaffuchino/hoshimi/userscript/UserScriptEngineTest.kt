@@ -258,4 +258,23 @@ class UserScriptEngineTest {
         assertNull(registry.validate(grant.token, GmGrantFlags.XML_HTTP_REQUEST, "https://evil.org"))
         assertNull(registry.validate(grant.token, GmGrantFlags.XML_HTTP_REQUEST, "https://appassets.androidplatform.net"))
     }
+
+    @Test
+    fun builtInDevToolsScriptMetadataAndMatchingAreValid() {
+        val parsed = UserScriptHeaderParser.parse(BuiltInUserScripts.DEVTOOLS_SCRIPT_SOURCE)
+        assertNotNull(parsed)
+        parsed!!
+        assertEquals("网页前端开发调试", parsed.name)
+        assertEquals(ScriptRunAt.DOCUMENT_START, parsed.runAt)
+        assertTrue(parsed.noFrames)
+        assertEquals(listOf(BuiltInUserScripts.DEVTOOLS_REQUIRE_URI), parsed.requires)
+        val rules = CompiledUserScriptRules(
+            matches = parsed.matches,
+            excludeMatches = parsed.excludeMatches,
+            includes = parsed.includes,
+            excludes = parsed.excludes
+        )
+        assertTrue(rules.matchesUrl("http://localhost:3000/"))
+        assertTrue(rules.matchesUrl("https://example.com/app"))
+    }
 }

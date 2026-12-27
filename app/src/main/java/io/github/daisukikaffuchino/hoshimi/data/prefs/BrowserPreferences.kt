@@ -8,6 +8,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,7 +35,7 @@ data class BrowserSettingsSnapshot(
     val screenOrientationMode: Int = ORIENTATION_AUTO,
     val clearOnExitMask: Int = 0,
     val startupRestoreMode: Int = RESTORE_ASK,
-    val showUndoCloseTabToast: Boolean = true,
+    val showUndoCloseTabToast: Boolean = false,
     val doNotTrack: Boolean = true,
     val disableWebRtc: Boolean = false,
     val globalPrivacyControl: Boolean = false,
@@ -134,7 +135,7 @@ class BrowserPreferences @Inject constructor(
             screenOrientationMode = prefs[KEY_SCREEN_ORIENTATION] ?: BrowserSettingsSnapshot.ORIENTATION_AUTO,
             clearOnExitMask = prefs[KEY_CLEAR_ON_EXIT_MASK] ?: 0,
             startupRestoreMode = prefs[KEY_STARTUP_RESTORE_MODE] ?: BrowserSettingsSnapshot.RESTORE_ASK,
-            showUndoCloseTabToast = prefs[KEY_UNDO_CLOSE_TAB_TOAST] ?: true,
+            showUndoCloseTabToast = prefs[KEY_UNDO_CLOSE_TAB_TOAST] ?: false,
             doNotTrack = prefs[KEY_DNT] ?: true,
             disableWebRtc = prefs[KEY_DISABLE_WEBRTC] ?: false,
             globalPrivacyControl = prefs[KEY_GPC] ?: false,
@@ -287,6 +288,13 @@ class BrowserPreferences @Inject constructor(
         dataStore.edit { it[KEY_VIDEO_FULLSCREEN_ORIENTATION] = mode }
     }
 
+    suspend fun isBuiltInDevToolsSeeded(): Boolean =
+        dataStore.data.first()[KEY_BUILTIN_DEVTOOLS_SEEDED] ?: false
+
+    suspend fun markBuiltInDevToolsSeeded() {
+        dataStore.edit { it[KEY_BUILTIN_DEVTOOLS_SEEDED] = true }
+    }
+
     companion object {
         const val DATASTORE_NAME = "hoshimi_prefs"
         private val KEY_ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
@@ -323,5 +331,6 @@ class BrowserPreferences @Inject constructor(
         private val KEY_THEME_COLOR_ID = stringPreferencesKey("theme_color_id")
         private val KEY_VIDEO_GESTURE_MASK = intPreferencesKey("video_gesture_mask")
         private val KEY_VIDEO_FULLSCREEN_ORIENTATION = intPreferencesKey("video_fullscreen_orientation")
+        private val KEY_BUILTIN_DEVTOOLS_SEEDED = booleanPreferencesKey("builtin_devtools_seeded")
     }
 }

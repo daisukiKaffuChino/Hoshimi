@@ -32,8 +32,8 @@ object MotionTokens {
 
     fun showSheet(overlay: View, sheet: View) {
         if (overlay.visibility == View.VISIBLE && overlay.alpha == 1f) return
-        overlay.animate().cancel()
-        sheet.animate().cancel()
+        overlay.animate().withEndAction(null).cancel()
+        sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
             overlay.alpha = 1f
@@ -61,8 +61,8 @@ object MotionTokens {
 
     fun hideSheet(overlay: View, sheet: View) {
         if (overlay.visibility != View.VISIBLE) return
-        overlay.animate().cancel()
-        sheet.animate().cancel()
+        overlay.animate().withEndAction(null).cancel()
+        sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
             overlay.visibility = View.GONE
@@ -92,8 +92,8 @@ object MotionTokens {
 
     fun showTopSheet(overlay: View, sheet: View) {
         if (overlay.visibility == View.VISIBLE && overlay.alpha == 1f) return
-        overlay.animate().cancel()
-        sheet.animate().cancel()
+        overlay.animate().withEndAction(null).cancel()
+        sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
             overlay.alpha = 1f
@@ -121,8 +121,8 @@ object MotionTokens {
 
     fun hideTopSheet(overlay: View, sheet: View) {
         if (overlay.visibility != View.VISIBLE) return
-        overlay.animate().cancel()
-        sheet.animate().cancel()
+        overlay.animate().withEndAction(null).cancel()
+        sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
             overlay.visibility = View.GONE
@@ -152,7 +152,7 @@ object MotionTokens {
 
     fun showBar(bar: View) {
         if (bar.visibility == View.VISIBLE && bar.alpha == 1f) return
-        bar.animate().cancel()
+        bar.animate().withEndAction(null).cancel()
         if (isReducedMotionEnabled(bar.context)) {
             bar.alpha = 1f
             bar.visibility = View.VISIBLE
@@ -169,7 +169,7 @@ object MotionTokens {
 
     fun hideBar(bar: View) {
         if (bar.visibility != View.VISIBLE) return
-        bar.animate().cancel()
+        bar.animate().withEndAction(null).cancel()
         if (isReducedMotionEnabled(bar.context)) {
             bar.visibility = View.GONE
             bar.alpha = 1f

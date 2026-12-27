@@ -1,8 +1,10 @@
 package io.github.daisukikaffuchino.hoshimi.search
 
+import android.content.res.ColorStateList
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
@@ -31,6 +33,14 @@ class OmniboxSuggestionAdapter(
     private val onFill: (OmniboxSuggestion) -> Unit
 ) : ListAdapter<OmniboxSuggestion, OmniboxSuggestionAdapter.Holder>(Diff) {
 
+    private var isIncognitoStyle: Boolean = false
+
+    fun setIncognitoStyle(incognito: Boolean) {
+        if (isIncognitoStyle == incognito) return
+        isIncognitoStyle = incognito
+        notifyDataSetChanged()
+    }
+
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
         Holder(ItemOmniboxSuggestionBinding.inflate(LayoutInflater.from(parent.context), parent, false))
 
@@ -42,6 +52,16 @@ class OmniboxSuggestionAdapter(
         RecyclerView.ViewHolder(binding.root) {
 
         fun bind(item: OmniboxSuggestion) {
+            val ctx = binding.root.context
+            val titleColor = ContextCompat.getColor(
+                ctx,
+                if (isIncognitoStyle) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+            )
+            val mutedColor = ContextCompat.getColor(
+                ctx,
+                if (isIncognitoStyle) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurfaceVariant
+            )
+            val mutedTint = ColorStateList.valueOf(mutedColor)
             val iconRes = when (item.kind) {
                 OmniboxSuggestionKind.OPEN_TAB -> R.drawable.ic_sym_open_in_new
                 OmniboxSuggestionKind.BOOKMARK -> R.drawable.ic_sym_bookmark
@@ -49,9 +69,13 @@ class OmniboxSuggestionAdapter(
                 OmniboxSuggestionKind.SEARCH -> R.drawable.ic_sym_search
             }
             binding.omniboxItemIcon.setImageResource(iconRes)
+            binding.omniboxItemIcon.imageTintList = mutedTint
+            binding.omniboxItemTitle.setTextColor(titleColor)
             binding.omniboxItemTitle.text = item.title
+            binding.omniboxItemFill.imageTintList = mutedTint
             if (item.subtitle.isNotBlank()) {
                 binding.omniboxItemSubtitle.visibility = View.VISIBLE
+                binding.omniboxItemSubtitle.setTextColor(mutedColor)
                 binding.omniboxItemSubtitle.text = item.subtitle
             } else {
                 binding.omniboxItemSubtitle.visibility = View.GONE

@@ -98,6 +98,7 @@ class TabManager(
         var registeredScriptsRevision: Long = -1L,
         var registeredUserScriptsEnabled: Boolean = true,
         val persistentDocStartGrants: MutableList<String> = mutableListOf(),
+        val registeredDocStartScriptIds: MutableSet<String> = HashSet(),
         val pagePhaseGrants: MutableList<String> = mutableListOf(),
         val documentStartUserScriptHandlers: MutableList<ScriptHandler> = mutableListOf()
     )
@@ -414,7 +415,16 @@ class TabManager(
                 null
             )
         } else if (!InternalPageRoutes.isInternalUrl(url)) {
+            injectPhaseUserScripts(
+                entry,
+                url,
+                ScriptRunAt.DOCUMENT_START,
+                excludeScriptIds = entry.registeredDocStartScriptIds
+            )
             injectPhaseUserScripts(entry, url, ScriptRunAt.DOCUMENT_END)
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                buildPrivacyAndAdvancedScript()?.let { view.evaluateJavascript(it, null) }
+            }
         }
     }
 
@@ -830,8 +840,18 @@ class TabManager(
             }.onSuccess { handler ->
                 entry.documentStartUserScriptHandlers += handler
                 entry.persistentDocStartGrants += grant.token
+                entry.registeredDocStartScriptIds += script.entity.scriptId
             }.onFailure {
                 gmTokenRegistry.revokeToken(grant.token)
+            }
+        }
+    }
+
+    fun syncUserScriptsForLiveTabs() {
+        liveEntries.values.forEach { entry ->
+            if (!entry.webView.isDestroyedSafely) {
+                syncPersistentDocumentStartUserScripts(entry)
+                syncPrivacyAndAdvancedScript(entry)
             }
         }
     }
@@ -854,20 +874,14 @@ class TabManager(
         entry.cosmeticScriptHandler = null
     }
 
-    @SuppressLint("RequiresFeature")
-    private fun syncPrivacyAndAdvancedScript(entry: LiveTabEntry) {
+    private fun buildPrivacyAndAdvancedScript(): String? {
         val g = globalSettingsProvider()
         val flags = (if (g.doNotTrack) 1 else 0) or
             (if (g.disableWebRtc) 2 else 0) or
             (if (g.globalPrivacyControl) 4 else 0) or
             (if (g.forceZoom) 8 else 0)
-        if (entry.registeredPrivacyFlags == flags) return
-        clearPrivacyScriptHandler(entry)
-        entry.registeredPrivacyFlags = flags
-        if (flags == 0) return
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-
-        val script = buildString {
+        if (flags == 0) return null
+        return buildString {
             append("(function(){'use strict';")
             append("if(location.origin==='https://appassets.androidplatform.net')return;")
             if (g.doNotTrack) {
@@ -885,6 +899,22 @@ class TabManager(
             }
             append("})();")
         }
+    }
+
+    @SuppressLint("RequiresFeature")
+    private fun syncPrivacyAndAdvancedScript(entry: LiveTabEntry) {
+        val g = globalSettingsProvider()
+        val flags = (if (g.doNotTrack) 1 else 0) or
+            (if (g.disableWebRtc) 2 else 0) or
+            (if (g.globalPrivacyControl) 4 else 0) or
+            (if (g.forceZoom) 8 else 0)
+        if (entry.registeredPrivacyFlags == flags) return
+        clearPrivacyScriptHandler(entry)
+        entry.registeredPrivacyFlags = flags
+        if (flags == 0) return
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+
+        val script = buildPrivacyAndAdvancedScript() ?: return
         entry.privacyAdvancedScriptHandler = runCatching {
             WebViewCompat.addDocumentStartJavaScript(entry.webView, script, setOf("*"))
         }.getOrNull()
@@ -896,11 +926,17 @@ class TabManager(
         entry.registeredPrivacyFlags = -1
     }
 
-    private fun injectPhaseUserScripts(entry: LiveTabEntry, currentUrl: String, runAt: Int) {
+    private fun injectPhaseUserScripts(
+        entry: LiveTabEntry,
+        currentUrl: String,
+        runAt: Int,
+        excludeScriptIds: Set<String> = emptySet()
+    ) {
         if (!globalSettingsProvider().userScriptsEnabled) return
         val origin = extractOrigin(currentUrl)
         if (origin.isEmpty()) return
         val scripts = userScriptManager.getMatchingScripts(currentUrl, runAt)
+            .filter { it.entity.scriptId !in excludeScriptIds }
         if (scripts.isEmpty()) return
 
         scripts.forEach { script ->
@@ -929,6 +965,7 @@ class TabManager(
         entry.documentStartUserScriptHandlers.clear()
         entry.persistentDocStartGrants.forEach { gmTokenRegistry.revokeToken(it) }
         entry.persistentDocStartGrants.clear()
+        entry.registeredDocStartScriptIds.clear()
         entry.registeredScriptsRevision = -1L
     }
 

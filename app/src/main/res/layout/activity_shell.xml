@@ -35,6 +35,18 @@
                 android:orientation="horizontal"
                 android:visibility="gone">
 
+                <ImageButton
+                    android:id="@+id/homeIncognitoButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_incognito_indicator"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_incognito"
+                    android:tint="@color/hoshimi_incognito_fg"
+                    android:visibility="gone" />
+
                 <View
                     android:layout_width="0dp"
                     android:layout_height="1dp"
@@ -71,6 +83,19 @@
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_search"
                     android:tint="@color/md_theme_onSurfaceVariant" />
+
+                <ImageButton
+                    android:id="@+id/addressIncognitoIndicator"
+                    android:layout_width="36dp"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_incognito_indicator"
+                    android:paddingHorizontal="6dp"
+                    android:paddingVertical="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_incognito"
+                    android:tint="@color/hoshimi_incognito_accent"
+                    android:visibility="gone" />
 
                 <EditText
                     android:id="@+id/addressInput"
@@ -233,47 +258,6 @@
                 android:tint="@color/md_theme_onSurface" />
         </LinearLayout>
 
-        <!-- Incognito isolation banner -->
-        <LinearLayout
-            android:id="@+id/incognitoBanner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/hoshimi_incognito_surface_container"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingStart="@dimen/space_md"
-            android:paddingEnd="@dimen/space_xs"
-            android:paddingVertical="@dimen/space_xs"
-            android:visibility="gone">
-
-            <ImageView
-                android:layout_width="@dimen/icon_size_sm"
-                android:layout_height="@dimen/icon_size_sm"
-                android:layout_marginEnd="@dimen/space_sm"
-                android:contentDescription="@null"
-                android:importantForAccessibility="no"
-                android:src="@drawable/ic_incognito"
-                android:tint="@color/hoshimi_incognito_accent" />
-
-            <TextView
-                android:id="@+id/incognitoBannerText"
-                android:layout_width="0dp"
-                android:layout_height="wrap_content"
-                android:layout_weight="1"
-                android:text="@string/incognito_banner_isolated"
-                android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
-                android:textColor="@color/hoshimi_incognito_fg" />
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/incognitoExitButton"
-                style="@style/Widget.Material3.Button.TextButton"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:minHeight="@dimen/touch_target_min"
-                android:text="@string/incognito_banner_exit"
-                android:textColor="@color/hoshimi_incognito_accent" />
-        </LinearLayout>
-
         <!-- Renderer crash recovery banner -->
         <LinearLayout
             android:id="@+id/crashBanner"
@@ -327,6 +311,59 @@
                 android:id="@+id/webViewContainer"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
+
+            <!-- Abnormal-exit session recovery banner (floating overlay, never shifts WebView) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/sessionRecoveryBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom"
+                android:layout_margin="@dimen/space_sm"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/md_theme_surfaceContainerHigh"
+                app:cardCornerRadius="@dimen/radius_md"
+                app:cardElevation="6dp"
+                app:strokeColor="@color/md_theme_outlineVariant"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="@dimen/space_md"
+                    android:paddingEnd="@dimen/space_xs"
+                    android:paddingVertical="@dimen/space_xs">
+
+                    <TextView
+                        android:id="@+id/sessionRecoveryText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                        android:textColor="@color/md_theme_onSurface" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sessionRecoveryRestoreButton"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/touch_target_min"
+                        android:text="@string/session_recovery_restore"
+                        android:textColor="?attr/colorPrimary" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/sessionRecoveryDismissButton"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/touch_target_min"
+                        android:text="@string/session_recovery_dismiss"
+                        android:textColor="@color/md_theme_onSurfaceVariant" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
 
             <!-- Unified Omnibox Suggestions Dropdown Overlay -->
             <FrameLayout
@@ -507,57 +544,6 @@
             </FrameLayout>
         </FrameLayout>
 
-        <!-- Abnormal-exit session recovery banner (anchored right above bottom bar) -->
-        <LinearLayout
-            android:id="@+id/sessionRecoveryBanner"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="@color/md_theme_surfaceContainerHigh"
-            android:orientation="vertical"
-            android:visibility="gone">
-
-            <View
-                android:layout_width="match_parent"
-                android:layout_height="1dp"
-                android:background="@color/md_theme_outlineVariant" />
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingStart="@dimen/space_md"
-                android:paddingEnd="@dimen/space_xs"
-                android:paddingVertical="@dimen/space_xs">
-
-                <TextView
-                    android:id="@+id/sessionRecoveryText"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
-                    android:textColor="@color/md_theme_onSurface" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/sessionRecoveryRestoreButton"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/touch_target_min"
-                    android:text="@string/session_recovery_restore"
-                    android:textColor="?attr/colorPrimary" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/sessionRecoveryDismissButton"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/touch_target_min"
-                    android:text="@string/session_recovery_dismiss"
-                    android:textColor="@color/md_theme_onSurfaceVariant" />
-            </LinearLayout>
-        </LinearLayout>
-
         <View
             android:id="@+id/bottomBarDivider"
             android:layout_width="match_parent"
@@ -712,6 +698,7 @@
             android:paddingBottom="@dimen/space_md">
 
             <View
+                android:id="@+id/menuDragHandle"
                 android:layout_width="32dp"
                 android:layout_height="4dp"
                 android:layout_gravity="center_horizontal"
@@ -724,6 +711,7 @@
                 android:overScrollMode="ifContentScrolls">
 
                 <LinearLayout
+                    android:id="@+id/menuGridContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
@@ -1043,6 +1031,7 @@
                     </LinearLayout>
 
                     <View
+                        android:id="@+id/menuDivider"
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
                         android:layout_marginHorizontal="@dimen/space_sm"

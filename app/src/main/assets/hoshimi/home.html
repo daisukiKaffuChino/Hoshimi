@@ -135,6 +135,14 @@
     .search-input::placeholder {
       color: var(--md-sys-color-on-surface-variant);
     }
+    .search-input::-webkit-search-cancel-button,
+    .search-input::-webkit-search-decoration,
+    .search-input::-webkit-search-results-button,
+    .search-input::-webkit-search-results-decoration {
+      -webkit-appearance: none;
+      appearance: none;
+      display: none;
+    }
     .search-btn {
       border: none;
       background: transparent;

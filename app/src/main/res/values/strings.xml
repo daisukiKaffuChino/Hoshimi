@@ -475,6 +475,8 @@
     <string name="incognito_banner_isolated">无痕模式 · 不留浏览记录与 Cookie</string>
     <string name="incognito_banner_degraded">无痕模式 · 不保存历史与标签</string>
     <string name="incognito_banner_exit">退出无痕</string>
+    <string name="cd_incognito_indicator">无痕模式（点按退出）</string>
+    <string name="incognito_exit_dialog_title">无痕模式</string>
 
     <string name="session_recovery_message">检测到上次异常退出，可恢复 %1$d 个标签页</string>
     <string name="session_recovery_restore">恢复</string>
