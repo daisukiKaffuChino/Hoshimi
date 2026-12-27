@@ -18,6 +18,7 @@ data class BrowserSettingsSnapshot(
     val javascriptEnabled: Boolean = true,
     val acceptCookies: Boolean = true,
     val loadImages: Boolean = true,
+    val imageLoadMode: Int = IMAGE_MODE_ALL,
     val desktopMode: Boolean = false,
     val textZoomPercent: Int = 100,
     val defaultSearchEngineUrl: String = DEFAULT_SEARCH_ENGINE_URL,
@@ -74,6 +75,10 @@ data class BrowserSettingsSnapshot(
         const val NIGHT_LIGHT = 1
         const val NIGHT_DARK = 2
 
+        const val IMAGE_MODE_ALL = 0
+        const val IMAGE_MODE_NONE = 1
+        const val IMAGE_MODE_WIFI_ONLY = 2
+
         const val HOME_DEFAULT = "default"
         const val HOME_BLANK = "blank"
         const val HOME_CUSTOM = "custom"
@@ -123,11 +128,21 @@ class BrowserPreferences @Inject constructor(
     private val dataStore: DataStore<Preferences>
 ) {
     val settingsFlow: Flow<BrowserSettingsSnapshot> = dataStore.data.map { prefs ->
+        val resolvedImageMode = prefs[KEY_IMAGE_LOAD_MODE]
+            ?: if (prefs[KEY_LOAD_IMAGES] ?: true) {
+                BrowserSettingsSnapshot.IMAGE_MODE_ALL
+            } else {
+                BrowserSettingsSnapshot.IMAGE_MODE_NONE
+            }
         BrowserSettingsSnapshot(
             adBlockEnabled = prefs[KEY_ADBLOCK_ENABLED] ?: true,
             javascriptEnabled = prefs[KEY_JAVASCRIPT_ENABLED] ?: true,
             acceptCookies = prefs[KEY_ACCEPT_COOKIES] ?: true,
-            loadImages = prefs[KEY_LOAD_IMAGES] ?: true,
+            loadImages = resolvedImageMode != BrowserSettingsSnapshot.IMAGE_MODE_NONE,
+            imageLoadMode = resolvedImageMode.coerceIn(
+                BrowserSettingsSnapshot.IMAGE_MODE_ALL,
+                BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY
+            ),
             desktopMode = prefs[KEY_DESKTOP_MODE] ?: false,
             textZoomPercent = prefs[KEY_TEXT_ZOOM_PERCENT] ?: 100,
             defaultSearchEngineUrl = prefs[KEY_SEARCH_ENGINE_URL]
@@ -183,7 +198,25 @@ class BrowserPreferences @Inject constructor(
     }
 
     suspend fun setLoadImages(enabled: Boolean) {
-        dataStore.edit { it[KEY_LOAD_IMAGES] = enabled }
+        dataStore.edit {
+            it[KEY_LOAD_IMAGES] = enabled
+            it[KEY_IMAGE_LOAD_MODE] = if (enabled) {
+                BrowserSettingsSnapshot.IMAGE_MODE_ALL
+            } else {
+                BrowserSettingsSnapshot.IMAGE_MODE_NONE
+            }
+        }
+    }
+
+    suspend fun setImageLoadMode(mode: Int) {
+        val clamped = mode.coerceIn(
+            BrowserSettingsSnapshot.IMAGE_MODE_ALL,
+            BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY
+        )
+        dataStore.edit {
+            it[KEY_IMAGE_LOAD_MODE] = clamped
+            it[KEY_LOAD_IMAGES] = clamped != BrowserSettingsSnapshot.IMAGE_MODE_NONE
+        }
     }
 
     suspend fun setDesktopMode(enabled: Boolean) {
@@ -335,6 +368,7 @@ class BrowserPreferences @Inject constructor(
         private val KEY_JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
         private val KEY_ACCEPT_COOKIES = booleanPreferencesKey("accept_cookies")
         private val KEY_LOAD_IMAGES = booleanPreferencesKey("load_images")
+        private val KEY_IMAGE_LOAD_MODE = intPreferencesKey("image_load_mode")
         private val KEY_DESKTOP_MODE = booleanPreferencesKey("desktop_mode")
         private val KEY_TEXT_ZOOM_PERCENT = intPreferencesKey("text_zoom_percent")
         private val KEY_SEARCH_ENGINE_URL = stringPreferencesKey("search_engine_url")

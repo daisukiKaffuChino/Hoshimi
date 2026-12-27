@@ -19,7 +19,8 @@ object NavigationInputResolver {
         "about:",
         "javascript:",
         "data:",
-        "chrome://"
+        "chrome://",
+        "view-source:"
     )
 
     private val URL_IN_TEXT_REGEX = Regex(

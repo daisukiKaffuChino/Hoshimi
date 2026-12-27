@@ -137,4 +137,24 @@ class SiteSettingsResolverTest {
         assertTrue(SiteSettingsResolver.resolve("example.com", global, SiteConfig(enabled = true, autoTranslate = true)).autoTranslate)
         assertFalse(SiteSettingsResolver.resolve("example.com", global, SiteConfig(enabled = false, autoTranslate = true)).autoTranslate)
     }
+
+    @Test
+    fun resolvesThreeWayImageLoadModeAndPerSiteOverride() {
+        val all = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_ALL, loadImages = true)
+        val none = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_NONE, loadImages = false)
+        val wifiOnly = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY, loadImages = true)
+
+        assertTrue(SiteSettingsResolver.resolve("example.com", all, null, isWifiConnected = false).images)
+        assertFalse(SiteSettingsResolver.resolve("example.com", none, null, isWifiConnected = true).images)
+        assertTrue(SiteSettingsResolver.resolve("example.com", wifiOnly, null, isWifiConnected = true).images)
+        assertFalse(SiteSettingsResolver.resolve("example.com", wifiOnly, null, isWifiConnected = false).images)
+        assertTrue(
+            SiteSettingsResolver.resolve(
+                "example.com",
+                wifiOnly,
+                SiteConfig(enabled = true, images = true),
+                isWifiConnected = false
+            ).images
+        )
+    }
 }

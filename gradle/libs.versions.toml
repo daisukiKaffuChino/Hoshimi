@@ -5,6 +5,7 @@ hilt = "2.61"
 room = "2.8.5"
 
 coreKtx = "1.19.1"
+coreSplashscreen = "1.2.0"
 appcompat = "1.7.0"
 material = "1.12.0"
 activityKtx = "1.13.1"
@@ -28,6 +29,7 @@ androidxTestRunner = "1.5.2"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
+androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
 google-material = { group = "com.google.android.material", name = "material", version.ref = "material" }
 androidx-activity-ktx = { group = "androidx.activity", name = "activity-ktx", version.ref = "activityKtx" }

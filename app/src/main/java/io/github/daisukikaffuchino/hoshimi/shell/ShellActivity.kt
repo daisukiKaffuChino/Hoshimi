@@ -12,6 +12,7 @@ import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.net.http.SslCertificate
 import android.os.Build
@@ -57,11 +58,13 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -111,8 +114,11 @@ import io.github.daisukikaffuchino.hoshimi.gesture.BottomBarSwipeGesture
 import io.github.daisukikaffuchino.hoshimi.internal.InternalAssetHandler
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
 import io.github.daisukikaffuchino.hoshimi.library.LibraryActivity
+import io.github.daisukikaffuchino.hoshimi.network.NetworkLogActivity
+import io.github.daisukikaffuchino.hoshimi.network.NetworkLogStore
 import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
 import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
+import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultActivity
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudService
@@ -242,6 +248,9 @@ class ShellActivity : FragmentActivity(),
     lateinit var mediaSniffer: MediaSniffer
 
     @Inject
+    lateinit var networkLogStore: NetworkLogStore
+
+    @Inject
     lateinit var externalDownloaderDispatcher: ExternalDownloaderDispatcher
 
     @Inject
@@ -297,6 +306,7 @@ class ShellActivity : FragmentActivity(),
     private var isFindBarOpen: Boolean = false
     private var isMenuOpen: Boolean = false
     private var isToolboxPageOpen: Boolean = false
+    private var isBrowserFullscreen: Boolean = false
     private var isTabSwitcherOpen: Boolean = false
     private var isIncognitoMultiProfileSupported: Boolean = true
     private var appliedThemeColorId: String = ""
@@ -341,11 +351,39 @@ class ShellActivity : FragmentActivity(),
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splashScreen = installSplashScreen()
+        // installSplashScreen() switches to postSplashScreenTheme, clearing the Nippon color
+        // overlay applied in HoshimiApplication.onActivityPreCreated(); re-apply it here.
+        NipponThemeColors.applyToActivity(this)
+        splashScreen.setOnExitAnimationListener { splashViewProvider ->
+            if (MotionTokens.isReducedMotionEnabled(this)) {
+                splashViewProvider.remove()
+                return@setOnExitAnimationListener
+            }
+            val splashView = splashViewProvider.view
+            val iconView = runCatching { splashViewProvider.iconView }.getOrNull()
+            val interpolator = FastOutSlowInInterpolator()
+            iconView?.animate()
+                ?.scaleX(1.06f)
+                ?.scaleY(1.06f)
+                ?.alpha(0f)
+                ?.setDuration(180L)
+                ?.setInterpolator(interpolator)
+                ?.start()
+            splashView.animate()
+                .alpha(0f)
+                .setDuration(180L)
+                .setInterpolator(interpolator)
+                .withEndAction { splashViewProvider.remove() }
+                .start()
+        }
         super.onCreate(savedInstanceState)
         appliedThemeColorId = NipponThemeColors.getCachedId(this)
+        isBrowserFullscreen = savedInstanceState?.getBoolean(STATE_BROWSER_FULLSCREEN, false) ?: false
         WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityShellBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        applyBrowserFullscreenState()
 
         setupWindowInsets()
         setupTabManager()
@@ -373,6 +411,14 @@ class ShellActivity : FragmentActivity(),
             outState.putString(STATE_ACTIVE_URL, activeUrl)
         }
         outState.putBoolean(STATE_ACTIVE_INCOGNITO, isIncognito)
+        outState.putBoolean(STATE_BROWSER_FULLSCREEN, isBrowserFullscreen)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && (isBrowserFullscreen || customFullscreenView != null)) {
+            applyBrowserFullscreenState()
+        }
     }
 
     private fun restoreAfterConfigurationChange(savedInstanceState: Bundle) {
@@ -524,7 +570,7 @@ class ShellActivity : FragmentActivity(),
                 view.paddingBottom
             )
 
-            val topInset = if (customFullscreenView != null || isInPictureInPictureMode) {
+            val topInset = if (customFullscreenView != null || isInPictureInPictureMode || isBrowserFullscreen) {
                 0
             } else {
                 maxOf(systemBars.top, cutout.top)
@@ -539,11 +585,12 @@ class ShellActivity : FragmentActivity(),
             val showBottomChrome = customFullscreenView == null && !isInPictureInPictureMode && !imeShown
             binding.bottomBar.visibility = if (showBottomChrome) View.VISIBLE else View.GONE
             binding.bottomBarDivider.visibility = if (showBottomChrome) View.VISIBLE else View.GONE
+            val bottomNavInset = if (isBrowserFullscreen) 0 else systemBars.bottom
             binding.bottomBar.setPadding(
                 binding.bottomBar.paddingLeft,
                 binding.bottomBar.paddingTop,
                 binding.bottomBar.paddingRight,
-                baseBottomBarPaddingBottom + systemBars.bottom
+                baseBottomBarPaddingBottom + bottomNavInset
             )
 
             // Push web content and findBar cleanly above the soft keyboard when IME is visible.
@@ -608,7 +655,8 @@ class ShellActivity : FragmentActivity(),
                 pageUrlForWebViewProvider = { wv -> managerRef?.findPageUrlForWebView(wv) },
                 tabIdForWebViewProvider = { wv -> managerRef?.findTabIdForWebView(wv) },
                 siteConfigProvider = siteConfigProvider,
-                ignoreSslErrorsProvider = { globalSettings.ignoreSslErrors }
+                ignoreSslErrorsProvider = { globalSettings.ignoreSslErrors },
+                networkLogStore = networkLogStore
             ),
             webChromeClient = HoshimiWebChromeClient(this, siteConfigProvider),
             tokenRegistry = bridgeTokenRegistry,
@@ -625,6 +673,7 @@ class ShellActivity : FragmentActivity(),
             downloadListener = ::handleWebViewDownload,
             onTabCleared = { tabId ->
                 mediaSniffer.clearForTab(tabId)
+                networkLogStore.clearForTab(tabId)
                 adBlockManager.clearTabCounter(tabId)
                 readModeController.clearTab(tabId)
                 blobDownloadController.abortSessionsForTab(tabId, bridgeTokenRegistry)
@@ -849,11 +898,55 @@ class ShellActivity : FragmentActivity(),
         }
 
         binding.menuToolsTile.setOnClickListener {
-            showToolboxMenuPage()
+            showToolboxMenuPage(animate = true)
         }
 
         binding.menuToolboxBackButton.setOnClickListener {
-            showMainMenuPage()
+            showMainMenuPage(animate = true)
+        }
+
+        binding.toolFullscreenTile.setOnClickListener {
+            hideMenuOverlay()
+            toggleBrowserFullscreen()
+        }
+        binding.toolImageModeTile.setOnClickListener {
+            hideMenuOverlay()
+            showImageLoadModeDialog()
+        }
+        binding.toolAiTile.setOnClickListener {
+            hideMenuOverlay()
+            openAiAssistantWithPageContext()
+        }
+        binding.toolOpenOtherAppTile.setOnClickListener {
+            val url = currentPageUrl()
+            hideMenuOverlay()
+            if (url.isBlank() || InternalPageRoutes.isInternalUrl(url)) {
+                Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                SafeSystemLaunch.openUrlInOtherApp(this, url, getString(R.string.toolbox_open_in_other_app))
+            }
+        }
+        binding.toolViewSourceTile.setOnClickListener {
+            val url = currentPageUrl()
+            val isIncognito = tabManager.activeTab()?.isIncognito == true
+            hideMenuOverlay()
+            if (url.isBlank() || InternalPageRoutes.isInternalUrl(url) ||
+                url.startsWith("view-source:", ignoreCase = true)
+            ) {
+                Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                tabManager.openNewTab("view-source:$url", isIncognito = isIncognito, activate = true)
+            }
+        }
+        binding.toolNetworkLogTile.setOnClickListener {
+            val tab = tabManager.activeTab()
+            val url = currentPageUrl()
+            hideMenuOverlay()
+            if (tab == null || networkLogStore.countForTab(tab.id) == 0) {
+                Toast.makeText(this, R.string.network_log_empty_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                startActivity(NetworkLogActivity.createIntent(this, tab.id, url, tab.isIncognito))
+            }
         }
 
         binding.toolReadModeTile.setOnClickListener {
@@ -935,9 +1028,9 @@ class ShellActivity : FragmentActivity(),
             }
         }
 
-        binding.menuAiTile.setOnClickListener {
+        binding.menuNightModeTile.setOnClickListener {
             hideMenuOverlay()
-            openAiAssistantWithPageContext()
+            toggleNightModeFromMenu()
         }
 
         binding.menuSettingsTile.setOnClickListener {
@@ -1194,7 +1287,7 @@ class ShellActivity : FragmentActivity(),
             isAdMarkModeOpen -> exitInteractiveAdMarking()
             isFindBarVisible() -> closeFindBar()
             isMenuOverlayVisible() -> {
-                if (isToolboxPageOpen) showMainMenuPage() else hideMenuOverlay()
+                if (isToolboxPageOpen) showMainMenuPage(animate = true) else hideMenuOverlay()
             }
             isTabSwitcherVisible() -> hideTabSwitcher()
             isPageInfoVisible() -> hidePageInfoPanel()
@@ -1381,9 +1474,7 @@ class ShellActivity : FragmentActivity(),
         val isIncognito = state.isActiveIncognito
         isIncognitoChromeActive = isIncognito
         isIncognitoMultiProfileSupported = state.incognitoMultiProfileSupported
-        binding.tabCountButton.setBackgroundResource(
-            if (isIncognito) R.drawable.bg_tab_count_incognito else R.drawable.bg_tab_count
-        )
+        binding.tabCountButton.background = createTabCountDrawable(isIncognito)
         binding.tabCountButton.setTextColor(
             ContextCompat.getColor(
                 this,
@@ -1430,9 +1521,7 @@ class ShellActivity : FragmentActivity(),
         binding.forwardButton.imageTintList = navIconTint
         binding.homeButton.imageTintList = navIconTint
         binding.menuButton.imageTintList = navIconTint
-        binding.addressPill.setBackgroundResource(
-            if (isIncognito) R.drawable.bg_address_pill_incognito else R.drawable.bg_address_pill
-        )
+        binding.addressPill.background = createAddressPillDrawable(isIncognito)
         updateTopBarMode(currentPageUrl())
         binding.addressInput.setTextColor(
             ContextCompat.getColor(
@@ -1718,9 +1807,7 @@ class ShellActivity : FragmentActivity(),
                 if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainer
             )
         )
-        binding.findQueryInput.setBackgroundResource(
-            if (isIncognito) R.drawable.bg_address_pill_incognito else R.drawable.bg_address_pill
-        )
+        binding.findQueryInput.background = createAddressPillDrawable(isIncognito)
         binding.findQueryInput.setTextColor(fgColor)
         binding.findQueryInput.setHintTextColor(mutedColor)
         binding.findMatchesLabel.setTextColor(mutedColor)
@@ -1786,6 +1873,43 @@ class ShellActivity : FragmentActivity(),
         applyMenuSheetTheme(isIncognito)
     }
 
+    private fun createAddressPillDrawable(isIncognito: Boolean): GradientDrawable {
+        val density = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = resources.getDimension(R.dimen.radius_address)
+            setColor(
+                ContextCompat.getColor(
+                    this@ShellActivity,
+                    if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
+                )
+            )
+            setStroke(
+                (1f * density).toInt().coerceAtLeast(1),
+                ContextCompat.getColor(
+                    this@ShellActivity,
+                    if (isIncognito) R.color.hoshimi_incognito_outline else R.color.md_theme_outlineVariant
+                )
+            )
+        }
+    }
+
+    private fun createTabCountDrawable(isIncognito: Boolean): GradientDrawable {
+        val density = resources.displayMetrics.density
+        return GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 4f * density
+            setColor(android.graphics.Color.TRANSPARENT)
+            setStroke(
+                (1.6f * density).toInt().coerceAtLeast(1),
+                ContextCompat.getColor(
+                    this@ShellActivity,
+                    if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
+                )
+            )
+        }
+    }
+
     private fun applyMenuSheetTheme(isIncognito: Boolean) {
         val fgColor = ContextCompat.getColor(
             this,
@@ -1801,10 +1925,27 @@ class ShellActivity : FragmentActivity(),
         )
         val fgTint = ColorStateList.valueOf(fgColor)
         val mutedTint = ColorStateList.valueOf(mutedColor)
-
-        binding.menuSheet.setBackgroundResource(
-            if (isIncognito) R.drawable.bg_sheet_top_incognito else R.drawable.bg_sheet_top
+        val sheetRadius = resources.getDimension(R.dimen.radius_lg)
+        val sheetBgColor = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainerLow
         )
+        val sheetRadii = floatArrayOf(
+            sheetRadius, sheetRadius,
+            sheetRadius, sheetRadius,
+            0f, 0f, 0f, 0f
+        )
+
+        binding.menuSheet.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(sheetBgColor)
+            cornerRadii = sheetRadii
+        }
+        binding.tabSwitcherSheet.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            setColor(sheetBgColor)
+            cornerRadii = sheetRadii
+        }
         binding.menuDragHandle.backgroundTintList =
             if (isIncognito) ColorStateList.valueOf(outlineColor) else null
         binding.menuDivider.setBackgroundColor(outlineColor)
@@ -1894,6 +2035,14 @@ class ShellActivity : FragmentActivity(),
             if (effective.desktopMode) primaryColor else onSurfaceColor
         )
 
+        val isNightActive = NipponThemeColors.isNightMode(this)
+        binding.menuNightModeIcon.imageTintList = ColorStateList.valueOf(
+            if (isNightActive) primaryColor else onSurfaceColor
+        )
+        binding.menuNightModeLabel.setTextColor(
+            if (isNightActive) primaryColor else onSurfaceColor
+        )
+
         val activeTabId = tabManager.activeTab()?.id
         val networkBlockedCount = activeTabId?.let { adBlockManager.blockedCountForTab(it) } ?: 0
         val markedDomainCount = adBlockManager.customRuleCountForDomain(domain)
@@ -1954,21 +2103,36 @@ class ShellActivity : FragmentActivity(),
                 if (saved) R.string.menu_bookmark_added_short else R.string.menu_bookmark_short
             )
         }
-        showMainMenuPage()
+        showMainMenuPage(animate = false)
         isMenuOpen = true
         MotionTokens.showSheet(binding.menuOverlay, binding.menuSheet)
     }
 
-    private fun showMainMenuPage() {
+    private fun showMainMenuPage(animate: Boolean = false) {
         isToolboxPageOpen = false
-        binding.menuToolboxPage.visibility = View.GONE
-        binding.menuMainPage.visibility = View.VISIBLE
+        if (animate && binding.menuToolboxPage.visibility == View.VISIBLE) {
+            MotionTokens.switchMenuPage(
+                container = binding.menuPageContainer,
+                fromPage = binding.menuToolboxPage,
+                toPage = binding.menuMainPage,
+                forward = false
+            )
+        } else {
+            MotionTokens.resetMenuPageContainer(
+                container = binding.menuPageContainer,
+                mainPage = binding.menuMainPage,
+                toolboxPage = binding.menuToolboxPage
+            )
+            binding.menuToolboxPage.visibility = View.GONE
+            binding.menuMainPage.visibility = View.VISIBLE
+        }
     }
 
-    private fun showToolboxMenuPage() {
+    private fun showToolboxMenuPage(animate: Boolean = true) {
         isToolboxPageOpen = true
         val url = currentPageUrl()
         val isExternal = url.isNotBlank() && !InternalPageRoutes.isInternalUrl(url)
+        val isViewSource = url.startsWith("view-source:", ignoreCase = true)
         val activeTabId = tabManager.activeTab()?.id
         val readActive = readModeController.isActive(activeTabId)
         val translatedActive = activeTabId != null && translatedTabUrls[activeTabId] == url
@@ -1998,6 +2162,12 @@ class ShellActivity : FragmentActivity(),
             tile.isEnabled = isExternal
             tile.alpha = if (isExternal) 1.0f else 0.42f
         }
+        val canViewSource = isExternal && !isViewSource
+        binding.toolViewSourceTile.isEnabled = canViewSource
+        binding.toolViewSourceTile.alpha = if (canViewSource) 1.0f else 0.42f
+        binding.toolOpenOtherAppTile.isEnabled = canViewSource
+        binding.toolOpenOtherAppTile.alpha = if (canViewSource) 1.0f else 0.42f
+
         binding.toolReadModeIcon.imageTintList =
             ColorStateList.valueOf(if (readActive) primaryColor else onSurfaceColor)
         binding.toolReadModeLabel.setTextColor(if (readActive) primaryColor else onSurfaceColor)
@@ -2005,15 +2175,134 @@ class ShellActivity : FragmentActivity(),
             ColorStateList.valueOf(if (translatedActive) primaryColor else onSurfaceColor)
         binding.toolTranslateLabel.setTextColor(if (translatedActive) primaryColor else onSurfaceColor)
 
-        binding.menuMainPage.visibility = View.GONE
-        binding.menuToolboxPage.visibility = View.VISIBLE
+        binding.toolFullscreenIcon.setImageResource(
+            if (isBrowserFullscreen) R.drawable.ic_sym_fullscreen_exit else R.drawable.ic_sym_fullscreen
+        )
+        binding.toolFullscreenLabel.setText(
+            if (isBrowserFullscreen) R.string.toolbox_exit_fullscreen else R.string.toolbox_fullscreen
+        )
+        binding.toolFullscreenIcon.imageTintList =
+            ColorStateList.valueOf(if (isBrowserFullscreen) primaryColor else onSurfaceColor)
+        binding.toolFullscreenLabel.setTextColor(if (isBrowserFullscreen) primaryColor else onSurfaceColor)
+
+        val imageMode = globalSettings.imageLoadMode
+        val imageHighlighted = imageMode != BrowserSettingsSnapshot.IMAGE_MODE_ALL
+        binding.toolImageModeIcon.setImageResource(
+            if (imageMode == BrowserSettingsSnapshot.IMAGE_MODE_NONE) R.drawable.ic_sym_hide_image else R.drawable.ic_sym_image
+        )
+        binding.toolImageModeLabel.setText(
+            when (imageMode) {
+                BrowserSettingsSnapshot.IMAGE_MODE_NONE -> R.string.image_mode_none
+                BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY -> R.string.image_mode_wifi_only
+                else -> R.string.image_mode_all
+            }
+        )
+        binding.toolImageModeIcon.imageTintList =
+            ColorStateList.valueOf(if (imageHighlighted) primaryColor else onSurfaceColor)
+        binding.toolImageModeLabel.setTextColor(if (imageHighlighted) primaryColor else onSurfaceColor)
+
+        if (animate && binding.menuMainPage.visibility == View.VISIBLE) {
+            MotionTokens.switchMenuPage(
+                container = binding.menuPageContainer,
+                fromPage = binding.menuMainPage,
+                toPage = binding.menuToolboxPage,
+                forward = true
+            )
+        } else {
+            MotionTokens.resetMenuPageContainer(
+                container = binding.menuPageContainer,
+                mainPage = binding.menuMainPage,
+                toolboxPage = binding.menuToolboxPage
+            )
+            binding.menuMainPage.visibility = View.GONE
+            binding.menuToolboxPage.visibility = View.VISIBLE
+        }
     }
 
     private fun hideMenuOverlay() {
         if (!isMenuOpen && binding.menuOverlay.visibility != View.VISIBLE) return
         isMenuOpen = false
         isToolboxPageOpen = false
+        MotionTokens.resetMenuPageContainer(
+            container = binding.menuPageContainer,
+            mainPage = binding.menuMainPage,
+            toolboxPage = binding.menuToolboxPage
+        )
         MotionTokens.hideSheet(binding.menuOverlay, binding.menuSheet)
+    }
+
+    private fun toggleNightModeFromMenu() {
+        val currentlyDark = NipponThemeColors.isNightMode(this)
+        val systemDark = AppNightModeHelper.isSystemDarkMode()
+        val nextMode = AppNightModeHelper.computeToggledNightMode(currentlyDark, systemDark)
+        lifecycleScope.launch {
+            withContext(Dispatchers.IO) {
+                preferences.setNightMode(nextMode)
+            }
+            if (nextMode == BrowserSettingsSnapshot.NIGHT_FOLLOW_SYSTEM) {
+                Toast.makeText(
+                    this@ShellActivity,
+                    R.string.night_mode_follow_system_enabled_toast,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+            AppNightModeHelper.apply(applicationContext, nextMode)
+            recreate()
+        }
+    }
+
+    private fun toggleBrowserFullscreen() {
+        isBrowserFullscreen = !isBrowserFullscreen
+        applyBrowserFullscreenState()
+        Toast.makeText(
+            this,
+            if (isBrowserFullscreen) R.string.fullscreen_enabled_toast else R.string.fullscreen_disabled_toast,
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun applyBrowserFullscreenState() {
+        val fullscreen = isBrowserFullscreen || customFullscreenView != null
+        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
+        if (fullscreen) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            insetsController.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insetsController.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            insetsController.show(WindowInsetsCompat.Type.systemBars())
+        }
+        ViewCompat.requestApplyInsets(binding.rootContainer)
+    }
+
+    private fun showImageLoadModeDialog() {
+        val options = listOf(
+            getString(R.string.image_mode_all),
+            getString(R.string.image_mode_none),
+            getString(R.string.image_mode_wifi_only)
+        )
+        val currentIdx = globalSettings.imageLoadMode.coerceIn(0, 2)
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            title = getString(R.string.image_mode_dialog_title),
+            options = options,
+            selectedIndex = currentIdx,
+            onSelected = { idx ->
+                lifecycleScope.launch {
+                    withContext(Dispatchers.IO) {
+                        preferences.setImageLoadMode(idx)
+                    }
+                    globalSettings = globalSettings.copy(
+                        imageLoadMode = idx,
+                        loadImages = idx != BrowserSettingsSnapshot.IMAGE_MODE_NONE
+                    )
+                    tabManager.reapplySiteConfigToActiveTab(targetDomain = null, reload = true)
+                    Toast.makeText(this@ShellActivity, options[idx], Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
     }
 
     private fun isMenuOverlayVisible(): Boolean = isMenuOpen
@@ -4378,6 +4667,7 @@ class ShellActivity : FragmentActivity(),
     override fun onPageStarted(view: HoshimiWebView, url: String) {
         tabManager.findTabIdForWebView(view)?.let { tabId ->
             mediaSniffer.clearForTab(tabId)
+            networkLogStore.clearForTab(tabId)
             adBlockManager.resetBlockedCountForTab(tabId)
             readModeController.clearTab(tabId)
             translatedTabUrls.remove(tabId)
@@ -4666,14 +4956,13 @@ class ShellActivity : FragmentActivity(),
 
         updateTopBarMode(currentPageUrl())
         applyConfiguredScreenOrientation(globalSettings.screenOrientationMode)
-        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-        insetsController.show(WindowInsetsCompat.Type.systemBars())
-        ViewCompat.requestApplyInsets(binding.rootContainer)
+        applyBrowserFullscreenState()
     }
 
     companion object {
         private const val STATE_ACTIVE_URL = "state_active_url"
         private const val STATE_ACTIVE_INCOGNITO = "state_active_incognito"
+        private const val STATE_BROWSER_FULLSCREEN = "state_browser_fullscreen"
         private const val MAX_GM_XHR_BYTES = 16 * 1024 * 1024
     }
 }

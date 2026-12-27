@@ -55,7 +55,8 @@ object SiteSettingsResolver {
     fun resolve(
         domain: String,
         global: BrowserSettingsSnapshot,
-        override: SiteConfig?
+        override: SiteConfig?,
+        isWifiConnected: Boolean = true
     ): EffectiveSiteConfig {
         val active = override?.takeIf { it.enabled }
         val globalUa = when (global.userAgentMode) {
@@ -77,11 +78,16 @@ object SiteSettingsResolver {
             active?.desktopMode == false && global.userAgentMode == BrowserSettingsSnapshot.UA_DESKTOP -> null
             else -> globalUa
         }
+        val globalImages = when (global.imageLoadMode) {
+            BrowserSettingsSnapshot.IMAGE_MODE_NONE -> false
+            BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY -> isWifiConnected
+            else -> global.loadImages
+        }
         return EffectiveSiteConfig(
             domain = domain,
             javascript = active?.javascript ?: global.javascriptEnabled,
             cookies = active?.cookies ?: global.acceptCookies,
-            images = active?.images ?: global.loadImages,
+            images = active?.images ?: globalImages,
             desktopMode = resolvedDesktopMode,
             userAgent = resolvedUserAgent,
             textSize = (active?.textSize ?: global.textZoomPercent).coerceIn(50, 250),

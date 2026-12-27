@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<set xmlns:android="http://schemas.android.com/apk/res/android"
+    android:ordering="together">
+
+    <!-- Subtle inner star rotation (650ms total) -->
+    <set android:ordering="sequentially">
+        <objectAnimator
+            android:duration="240"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="rotation"
+            android:valueFrom="0"
+            android:valueTo="-11"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="230"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="rotation"
+            android:valueFrom="-11"
+            android:valueTo="7"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="180"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="rotation"
+            android:valueFrom="7"
+            android:valueTo="0"
+            android:valueType="floatType" />
+    </set>
+
+    <!-- Gentle breathing scaleX (650ms total) -->
+    <set android:ordering="sequentially">
+        <objectAnimator
+            android:duration="280"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="scaleX"
+            android:valueFrom="1.0"
+            android:valueTo="1.06"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="370"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="scaleX"
+            android:valueFrom="1.06"
+            android:valueTo="1.0"
+            android:valueType="floatType" />
+    </set>
+
+    <!-- Gentle breathing scaleY (650ms total) -->
+    <set android:ordering="sequentially">
+        <objectAnimator
+            android:duration="280"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="scaleY"
+            android:valueFrom="1.0"
+            android:valueTo="1.06"
+            android:valueType="floatType" />
+        <objectAnimator
+            android:duration="370"
+            android:interpolator="@android:interpolator/fast_out_slow_in"
+            android:propertyName="scaleY"
+            android:valueFrom="1.06"
+            android:valueTo="1.0"
+            android:valueType="floatType" />
+    </set>
+</set>

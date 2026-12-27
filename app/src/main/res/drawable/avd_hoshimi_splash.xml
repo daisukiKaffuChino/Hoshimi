@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_hoshimi_splash_vector">
+    <target
+        android:name="inner_star"
+        android:animation="@animator/splash_inner_star" />
+    <target
+        android:name="cat_tail"
+        android:animation="@animator/splash_cat_tail" />
+</animated-vector>

@@ -1,10 +1,15 @@
 package io.github.daisukikaffuchino.hoshimi.ui
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ValueAnimator
 import android.content.Context
 import android.provider.Settings
 import android.view.View
+import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
+import io.github.daisukikaffuchino.hoshimi.R
 
 /**
  * Unified Material 3 motion timing & reduced-motion helpers.
@@ -184,5 +189,114 @@ object MotionTokens {
                 bar.alpha = 1f
             }
             .start()
+    }
+
+    /**
+     * Material 3 Shared-Axis X slide+fade with synchronized container height animation
+     * for switching between bottom-sheet menu pages (main <-> toolbox).
+     */
+    fun switchMenuPage(
+        container: ViewGroup,
+        fromPage: View,
+        toPage: View,
+        forward: Boolean
+    ) {
+        (container.getTag(R.id.menuPageContainer) as? Animator)?.cancel()
+        fromPage.animate().withEndAction(null).cancel()
+        toPage.animate().withEndAction(null).cancel()
+
+        if (isReducedMotionEnabled(container.context) || container.width <= 0) {
+            fromPage.visibility = View.GONE
+            fromPage.alpha = 1f
+            fromPage.translationX = 0f
+            toPage.visibility = View.VISIBLE
+            toPage.alpha = 1f
+            toPage.translationX = 0f
+            container.layoutParams = container.layoutParams.apply {
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            }
+            return
+        }
+
+        val widthSpec = View.MeasureSpec.makeMeasureSpec(container.width, View.MeasureSpec.EXACTLY)
+        val heightSpec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        toPage.measure(widthSpec, heightSpec)
+        val fromHeight = fromPage.height.takeIf { it > 0 } ?: container.height
+        val toHeight = toPage.measuredHeight.takeIf { it > 0 } ?: fromHeight
+
+        val heightAnimator = ValueAnimator.ofInt(fromHeight, toHeight).apply {
+            duration = DURATION_ENTER
+            interpolator = enterInterpolator
+            addUpdateListener { anim ->
+                val lp = container.layoutParams
+                lp.height = anim.animatedValue as Int
+                container.layoutParams = lp
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                private var canceled = false
+                override fun onAnimationCancel(animation: Animator) {
+                    canceled = true
+                }
+
+                override fun onAnimationEnd(animation: Animator) {
+                    if (!canceled) {
+                        val lp = container.layoutParams
+                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                        container.layoutParams = lp
+                    }
+                    if (container.getTag(R.id.menuPageContainer) === animation) {
+                        container.setTag(R.id.menuPageContainer, null)
+                    }
+                }
+            })
+        }
+        container.setTag(R.id.menuPageContainer, heightAnimator)
+        heightAnimator.start()
+
+        val shift = 28f * container.resources.displayMetrics.density
+        val outShift = if (forward) -shift else shift
+        val inShift = if (forward) shift else -shift
+
+        fromPage.animate()
+            .alpha(0f)
+            .translationX(outShift)
+            .setDuration(130L)
+            .setInterpolator(exitInterpolator)
+            .withEndAction {
+                fromPage.visibility = View.GONE
+                fromPage.alpha = 1f
+                fromPage.translationX = 0f
+            }
+            .start()
+
+        toPage.alpha = 0f
+        toPage.translationX = inShift
+        toPage.visibility = View.VISIBLE
+        toPage.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(DURATION_ENTER)
+            .setInterpolator(enterInterpolator)
+            .start()
+    }
+
+    fun resetMenuPageContainer(
+        container: ViewGroup,
+        mainPage: View,
+        toolboxPage: View
+    ) {
+        (container.getTag(R.id.menuPageContainer) as? Animator)?.cancel()
+        container.setTag(R.id.menuPageContainer, null)
+        mainPage.animate().withEndAction(null).cancel()
+        toolboxPage.animate().withEndAction(null).cancel()
+        mainPage.alpha = 1f
+        mainPage.translationX = 0f
+        toolboxPage.alpha = 1f
+        toolboxPage.translationX = 0f
+        val lp = container.layoutParams
+        if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+            container.layoutParams = lp
+        }
     }
 }

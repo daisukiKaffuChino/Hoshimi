@@ -36,6 +36,10 @@
 
     <color name="md_theme_scrim">#80000000</color>
 
+    <!-- SplashScreen Tokens (Light - Washi paper + Seitai ink) -->
+    <color name="hoshimi_splash_bg">@color/md_theme_surface</color>
+    <color name="hoshimi_splash_logo">@color/md_theme_primary</color>
+
     <!-- Incognito & Specialized Overlay Tokens (Chrome neutral charcoal palette) -->
     <color name="hoshimi_incognito_bg">#FF202124</color>
     <color name="hoshimi_incognito_surface_container">#FF303134</color>

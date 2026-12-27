@@ -52,6 +52,18 @@
         <item name="android:windowLightNavigationBar">true</item>
     </style>
 
+    <!-- Cold-start SplashScreen theme (Light - Washi paper + Seitai ink) -->
+    <style name="Theme.Hoshimi.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/hoshimi_splash_bg</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_hoshimi_splash</item>
+        <item name="windowSplashScreenAnimationDuration">650</item>
+        <item name="postSplashScreenTheme">@style/Theme.Hoshimi</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+
     <!-- Transparent no-UI theme for TrampolineActivity and SearchActivity -->
     <style name="Theme.Hoshimi.Translucent" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowDisablePreview">true</item>
@@ -106,19 +118,19 @@
         <item name="colorOnPrimaryContainer">#FF001F27</item>
         <item name="colorPrimaryInverse">#FF7AD4ED</item>
     </style>
-    <style name="ThemeOverlay.Hoshimi.Ai" parent="">
-        <item name="colorPrimary">#FF0D5661</item>
+    <style name="ThemeOverlay.Hoshimi.Omeshionando" parent="">
+        <item name="colorPrimary">#FF2E5C6E</item>
         <item name="colorOnPrimary">#FFFFFFFF</item>
-        <item name="colorPrimaryContainer">#FFCCEBF0</item>
-        <item name="colorOnPrimaryContainer">#FF002025</item>
-        <item name="colorPrimaryInverse">#FF7ED4E1</item>
+        <item name="colorPrimaryContainer">#FFCBEBF6</item>
+        <item name="colorOnPrimaryContainer">#FF07212B</item>
+        <item name="colorPrimaryInverse">#FF89C7DF</item>
     </style>
-    <style name="ThemeOverlay.Hoshimi.Tokiwa" parent="">
-        <item name="colorPrimary">#FF1B813E</item>
+    <style name="ThemeOverlay.Hoshimi.Hiwacha" parent="">
+        <item name="colorPrimary">#FF6E6A23</item>
         <item name="colorOnPrimary">#FFFFFFFF</item>
-        <item name="colorPrimaryContainer">#FFD2F5DC</item>
-        <item name="colorOnPrimaryContainer">#FF00210C</item>
-        <item name="colorPrimaryInverse">#FF7EE09B</item>
+        <item name="colorPrimaryContainer">#FFECE9B8</item>
+        <item name="colorOnPrimaryContainer">#FF212004</item>
+        <item name="colorPrimaryInverse">#FFD5CF7E</item>
     </style>
     <style name="ThemeOverlay.Hoshimi.Matsuba" parent="">
         <item name="colorPrimary">#FF42602D</item>
@@ -134,19 +146,12 @@
         <item name="colorOnPrimaryContainer">#FF220F45</item>
         <item name="colorPrimaryInverse">#FFD2BCFF</item>
     </style>
-    <style name="ThemeOverlay.Hoshimi.Edomurasaki" parent="">
-        <item name="colorPrimary">#FF77428D</item>
+    <style name="ThemeOverlay.Hoshimi.Kokimurasaki" parent="">
+        <item name="colorPrimary">#FF4A225D</item>
         <item name="colorOnPrimary">#FFFFFFFF</item>
-        <item name="colorPrimaryContainer">#FFF4DFFF</item>
-        <item name="colorOnPrimaryContainer">#FF2D0E3B</item>
-        <item name="colorPrimaryInverse">#FFE4B5F7</item>
-    </style>
-    <style name="ThemeOverlay.Hoshimi.Botan" parent="">
-        <item name="colorPrimary">#FFC1328E</item>
-        <item name="colorOnPrimary">#FFFFFFFF</item>
-        <item name="colorPrimaryContainer">#FFFFD7EE</item>
-        <item name="colorOnPrimaryContainer">#FF3D002A</item>
-        <item name="colorPrimaryInverse">#FFFFABE0</item>
+        <item name="colorPrimaryContainer">#FFEEDBF8</item>
+        <item name="colorOnPrimaryContainer">#FF220830</item>
+        <item name="colorPrimaryInverse">#FFDEB8F5</item>
     </style>
     <style name="ThemeOverlay.Hoshimi.Suoh" parent="">
         <item name="colorPrimary">#FF8E354A</item>
@@ -155,12 +160,12 @@
         <item name="colorOnPrimaryContainer">#FF3B0816</item>
         <item name="colorPrimaryInverse">#FFFFB1BE</item>
     </style>
-    <style name="ThemeOverlay.Hoshimi.Akane" parent="">
-        <item name="colorPrimary">#FFB7282E</item>
+    <style name="ThemeOverlay.Hoshimi.Ichigo" parent="">
+        <item name="colorPrimary">#FFB5495B</item>
         <item name="colorOnPrimary">#FFFFFFFF</item>
-        <item name="colorPrimaryContainer">#FFFFDAD7</item>
-        <item name="colorOnPrimaryContainer">#FF410004</item>
-        <item name="colorPrimaryInverse">#FFFFB3AE</item>
+        <item name="colorPrimaryContainer">#FFFFD9DF</item>
+        <item name="colorOnPrimaryContainer">#FF3E0614</item>
+        <item name="colorPrimaryInverse">#FFFFB2BE</item>
     </style>
     <style name="ThemeOverlay.Hoshimi.Benikaba" parent="">
         <item name="colorPrimary">#FFB54434</item>
@@ -175,5 +180,12 @@
         <item name="colorPrimaryContainer">#FFFFE0C2</item>
         <item name="colorOnPrimaryContainer">#FF331900</item>
         <item name="colorPrimaryInverse">#FFF4BD84</item>
+    </style>
+    <style name="ThemeOverlay.Hoshimi.Kuchinashi" parent="">
+        <item name="colorPrimary">#FF8E6600</item>
+        <item name="colorOnPrimary">#FFFFFFFF</item>
+        <item name="colorPrimaryContainer">#FFFFECB8</item>
+        <item name="colorOnPrimaryContainer">#FF2C1E00</item>
+        <item name="colorPrimaryInverse">#FFF8CE6E</item>
     </style>
 </resources>

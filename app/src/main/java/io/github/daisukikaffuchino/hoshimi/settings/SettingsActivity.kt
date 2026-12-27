@@ -482,7 +482,7 @@ class SettingsActivity : FragmentActivity() {
                 title = getString(R.string.settings_theme_color),
                 summary = currentColor.kanji,
                 onClick = { themeColorPickerLauncher.launch(ThemeColorPickerActivity.createIntent(this)) },
-                trailingSwatchColor = currentColor.swatchForNightMode(isNight),
+                trailingSwatchColor = currentColor.previewDotForNightMode(isNight),
                 showChevron = true
             ),
             SettingRow.SingleChoiceRow(
@@ -791,11 +791,21 @@ class SettingsActivity : FragmentActivity() {
             checked = snapshot.acceptCookies,
             onToggle = { checked -> updatePref { preferences.setAcceptCookies(checked) } }
         ),
-        SettingRow.SwitchRow(
+        SettingRow.SingleChoiceRow(
             id = "images",
-            title = getString(R.string.settings_images),
-            checked = snapshot.loadImages,
-            onToggle = { checked -> updatePref { preferences.setLoadImages(checked) } }
+            title = getString(R.string.image_mode_dialog_title),
+            currentLabel = when (snapshot.imageLoadMode) {
+                BrowserSettingsSnapshot.IMAGE_MODE_NONE -> getString(R.string.image_mode_none)
+                BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY -> getString(R.string.image_mode_wifi_only)
+                else -> getString(R.string.image_mode_all)
+            },
+            options = listOf(
+                getString(R.string.image_mode_all),
+                getString(R.string.image_mode_none),
+                getString(R.string.image_mode_wifi_only)
+            ),
+            selectedIndex = snapshot.imageLoadMode.coerceIn(0, 2),
+            onSelected = { idx -> updatePref { preferences.setImageLoadMode(idx) } }
         )
     )
 

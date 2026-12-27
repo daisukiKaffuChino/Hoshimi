@@ -14,6 +14,7 @@ class NavigationInputResolverTest {
         assertEquals("chrome://crash", NavigationInputResolver.resolveUserInput("chrome://crash"))
         assertEquals("file:///sdcard/index.html", NavigationInputResolver.resolveUserInput("file:///sdcard/index.html"))
         assertEquals("content://media/external/file/1", NavigationInputResolver.resolveUserInput("content://media/external/file/1"))
+        assertEquals("view-source:https://example.com", NavigationInputResolver.resolveUserInput("view-source:https://example.com"))
     }
 
     @Test

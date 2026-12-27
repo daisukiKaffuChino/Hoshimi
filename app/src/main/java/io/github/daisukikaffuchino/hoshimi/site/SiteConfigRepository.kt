@@ -1,9 +1,12 @@
 package io.github.daisukikaffuchino.hoshimi.site
 
+import android.content.Context
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SiteConfDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SiteConfEntity
 import io.github.daisukikaffuchino.hoshimi.data.model.SiteConfig
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
+import io.github.daisukikaffuchino.hoshimi.network.NetworkStateHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -21,6 +24,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class SiteConfigRepository @Inject constructor(
+    @ApplicationContext private val context: Context,
     private val siteConfDao: SiteConfDao
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -48,7 +52,12 @@ class SiteConfigRepository @Inject constructor(
     fun resolveForUrl(url: String?, global: BrowserSettingsSnapshot): EffectiveSiteConfig {
         val domain = SiteSettingsResolver.extractDomain(url).orEmpty()
         val override = if (domain.isNotEmpty()) getOverrideSync(domain) else null
-        return SiteSettingsResolver.resolve(domain, global, override)
+        return SiteSettingsResolver.resolve(
+            domain = domain,
+            global = global,
+            override = override,
+            isWifiConnected = NetworkStateHelper.isWifiConnected(context)
+        )
     }
 
     suspend fun saveOverride(domain: String, config: SiteConfig) {

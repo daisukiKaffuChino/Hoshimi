@@ -145,8 +145,13 @@ class ThemeColorPickerActivity : FragmentActivity() {
         colors.forEachIndexed { index, color ->
             val item = ItemNipponSpecimenBinding.inflate(layoutInflater, grid, false)
             cardBindings[color.id] = item
-            val bandColor = if (isNight) color.darkContainer else color.lightPrimary
+            val bandColor = color.specimenBandForNightMode(isNight)
             item.specimenColorBand.setBackgroundColor(bandColor)
+            val isDarkBand = ColorUtils.calculateLuminance(bandColor) < 0.28
+            item.specimenCheck.imageTintList = ColorStateList.valueOf(
+                if (isDarkBand) 0xFFFAF8F2.toInt() else 0xFF1E2430.toInt()
+            )
+            item.specimenKanji.textSize = if (color.kanji.length >= 5) 13f else 15f
             item.specimenKanji.text = color.kanji
             item.specimenHex.text = color.hexLabel
 
@@ -177,7 +182,7 @@ class ThemeColorPickerActivity : FragmentActivity() {
 
     private fun applySpecimen(color: NipponColor, animate: Boolean) {
         val targetBg = heroSurfaceColor(color)
-        val isDarkHero = ColorUtils.calculateLuminance(targetBg) < 0.42
+        val isDarkHero = ColorUtils.calculateLuminance(targetBg) < 0.28
         val fg = if (isDarkHero) 0xFFFAF8F2.toInt() else 0xFF1E2430.toInt()
         val fgMuted = ColorUtils.setAlphaComponent(fg, 195)
         val trackBg = ColorUtils.setAlphaComponent(fg, 58)
@@ -239,7 +244,11 @@ class ThemeColorPickerActivity : FragmentActivity() {
         binding.heroRomaji.text = color.romaji
         binding.heroDesc.text = color.desc
         binding.heroHex.text = color.hexLabel
-        binding.heroVerticalKanji.textSize = if (color.kanji.length >= 3) 26f else 34f
+        binding.heroVerticalKanji.textSize = when {
+            color.kanji.length >= 5 -> 20f
+            color.kanji.length >= 3 -> 26f
+            else -> 34f
+        }
         binding.heroVerticalKanji.text = color.verticalKanji()
 
         // CMYK hairline bars
@@ -327,7 +336,7 @@ class ThemeColorPickerActivity : FragmentActivity() {
     }
 
     private fun heroSurfaceColor(color: NipponColor): Int =
-        if (isNight) color.darkContainer else color.lightPrimary
+        color.specimenBandForNightMode(isNight)
 
     companion object {
         fun createIntent(context: Context): Intent =

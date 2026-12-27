@@ -15,6 +15,7 @@ import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockResourceType
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockRuleEngine
 import io.github.daisukikaffuchino.hoshimi.internal.InternalAssetHandler
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
+import io.github.daisukikaffuchino.hoshimi.network.NetworkLogStore
 import io.github.daisukikaffuchino.hoshimi.site.EffectiveSiteConfig
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptHeaderParser
 
@@ -41,7 +42,8 @@ class HoshimiWebViewClient(
     private val pageUrlForWebViewProvider: (HoshimiWebView) -> String? = { null },
     private val tabIdForWebViewProvider: (HoshimiWebView) -> String? = { null },
     private val siteConfigProvider: (String?) -> EffectiveSiteConfig? = { null },
-    private val ignoreSslErrorsProvider: () -> Boolean = { false }
+    private val ignoreSslErrorsProvider: () -> Boolean = { false },
+    private val networkLogStore: NetworkLogStore? = null
 ) : WebViewClient() {
 
     override fun shouldInterceptRequest(
@@ -54,25 +56,43 @@ class HoshimiWebViewClient(
         val urlString = uri?.toString().orEmpty()
         val hoshimiView = view as? HoshimiWebView
         if (hoshimiView != null && urlString.isNotEmpty()) {
+            val tabId = tabIdForWebViewProvider(hoshimiView)
+            val headers = request.requestHeaders
+            val resourceType = AdBlockRuleEngine.inferResourceType(
+                urlLower = urlString.lowercase(),
+                acceptHeader = headerIgnoreCase(headers, "Accept"),
+                requestedWithHeader = headerIgnoreCase(headers, "X-Requested-With"),
+                secFetchDest = headerIgnoreCase(headers, "Sec-Fetch-Dest")
+            )
             // Layer 1: Network-level AdBlock on subresources (runs lock-free on Chromium IO thread).
             if (adBlockManager != null && !request.isForMainFrame) {
                 val pageUrl = pageUrlForWebViewProvider(hoshimiView)
                 val siteConfig = siteConfigProvider(pageUrl)
                 if (siteConfig == null || siteConfig.adBlock) {
-                    val tabId = tabIdForWebViewProvider(hoshimiView)
-                    val headers = request.requestHeaders
-                    val resourceType = AdBlockRuleEngine.inferResourceType(
-                        urlLower = urlString.lowercase(),
-                        acceptHeader = headerIgnoreCase(headers, "Accept"),
-                        requestedWithHeader = headerIgnoreCase(headers, "X-Requested-With"),
-                        secFetchDest = headerIgnoreCase(headers, "Sec-Fetch-Dest")
-                    )
                     if (adBlockManager.shouldBlockRequest(urlString, pageUrl, tabId, resourceType)) {
+                        if (tabId != null) {
+                            networkLogStore?.record(
+                                tabId = tabId,
+                                url = urlString,
+                                resourceType = resourceType,
+                                blocked = true,
+                                isMainFrame = false
+                            )
+                        }
                         return adBlockManager.createEmptyBlockedResponse(
                             isImage = resourceType == AdBlockResourceType.IMAGE
                         )
                     }
                 }
+            }
+            if (tabId != null) {
+                networkLogStore?.record(
+                    tabId = tabId,
+                    url = urlString,
+                    resourceType = resourceType,
+                    blocked = false,
+                    isMainFrame = request.isForMainFrame
+                )
             }
             callbacks.onSubresourceRequested(hoshimiView, urlString)
         }
@@ -201,7 +221,8 @@ class HoshimiWebViewClient(
             "content",
             "chrome",
             "hoshimi",
-            "blob"
+            "blob",
+            "view-source"
         )
     }
 }

@@ -28,9 +28,21 @@ class NipponThemeColorsTest {
     fun byIdFallsBackToSeitaiAndIncludesNewColors() {
         assertEquals("seitai", NipponThemeColors.byId(null).id)
         assertEquals("seitai", NipponThemeColors.byId("unknown_color").id)
+        assertEquals("seitai", NipponThemeColors.byId("ai").id)
+        assertEquals("seitai", NipponThemeColors.byId("edomurasaki").id)
+        assertEquals("seitai", NipponThemeColors.byId("botan").id)
+        assertEquals("seitai", NipponThemeColors.byId("akane").id)
+        assertEquals("seitai", NipponThemeColors.byId("tokiwa").id)
+        assertEquals("seitai", NipponThemeColors.byId("momo").id)
+        assertEquals("seitai", NipponThemeColors.byId("tamago").id)
         assertEquals("shinbashi", NipponThemeColors.byId("shinbashi").id)
-        assertEquals("botan", NipponThemeColors.byId("botan").id)
+        assertEquals("omeshionando", NipponThemeColors.byId("omeshionando").id)
+        assertEquals("hiwacha", NipponThemeColors.byId("hiwacha").id)
+        assertEquals("kokimurasaki", NipponThemeColors.byId("kokimurasaki").id)
+        assertEquals("ichigo", NipponThemeColors.byId("ichigo").id)
+        assertEquals("kuchinashi", NipponThemeColors.byId("kuchinashi").id)
         assertEquals("benikaba", NipponThemeColors.byId("benikaba").id)
         assertEquals("青\n黛", NipponThemeColors.byId("seitai").verticalKanji())
+        assertEquals("御\n召\n御\n納\n戸", NipponThemeColors.byId("omeshionando").verticalKanji())
     }
 }
