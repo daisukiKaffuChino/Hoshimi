@@ -1,0 +1,19 @@
+# Hoshimi Browser R8 Keep Rules
+# AGP combines all keep rule files in src/main/keepRules for R8.
+
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
+
+# Keep all WebView @JavascriptInterface bridge methods in Release builds
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+
+# androidx.biometric references AppCompat AlertDialog only on API < 28 (dead path on minSdk = 29).
+-dontwarn androidx.appcompat.**
+-dontwarn androidx.biometric.FingerprintDialogFragment
+
+# OkHttp optional JVM platform providers not present on Android
+-dontwarn org.bouncycastle.**
+-dontwarn org.conscrypt.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**

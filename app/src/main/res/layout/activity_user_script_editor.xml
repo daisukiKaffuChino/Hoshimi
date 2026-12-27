@@ -1,0 +1,94 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/editorRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/md_theme_surface"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/editorHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/md_theme_surfaceContainerLow"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/bar_min_height"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_xs">
+
+        <ImageButton
+            android:id="@+id/editorBackButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_nav_back"
+            android:padding="@dimen/space_md"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sym_arrow_back"
+            android:tint="@color/md_theme_onSurface" />
+
+        <TextView
+            android:id="@+id/editorTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:singleLine="true"
+            android:text="@string/script_editor_title"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleLarge"
+            android:textColor="@color/md_theme_onSurface" />
+
+        <ImageButton
+            android:id="@+id/editorHelpButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/script_editor_help"
+            android:padding="@dimen/space_md"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sym_help"
+            android:tint="@color/md_theme_onSurface" />
+
+        <ImageButton
+            android:id="@+id/editorSaveButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/script_editor_save"
+            android:padding="@dimen/space_md"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sym_save"
+            android:tint="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/md_theme_outlineVariant" />
+
+    <ScrollView
+        android:id="@+id/editorScrollView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:fillViewport="true">
+
+        <EditText
+            android:id="@+id/editorCodeInput"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@null"
+            android:gravity="top|start"
+            android:hint="@string/script_editor_code_hint"
+            android:importantForAutofill="no"
+            android:inputType="textMultiLine|textNoSuggestions"
+            android:lineSpacingMultiplier="1.35"
+            android:padding="@dimen/space_lg"
+            android:textColor="@color/md_theme_onSurface"
+            android:textColorHint="@color/md_theme_onSurfaceVariant"
+            android:textSize="13sp"
+            android:typeface="monospace" />
+    </ScrollView>
+</LinearLayout>

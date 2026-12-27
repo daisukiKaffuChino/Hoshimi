@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Material 3 Semantic Color System (Dark - Moonlit Night) -->
+    <color name="md_theme_primary">#FFBACBFF</color>
+    <color name="md_theme_onPrimary">#FF16233B</color>
+    <color name="md_theme_primaryContainer">#FF2E3E5C</color>
+    <color name="md_theme_onPrimaryContainer">#FFDCE3F0</color>
+
+    <color name="md_theme_secondary">#FFB8C0CF</color>
+    <color name="md_theme_onSecondary">#FF1E222B</color>
+    <color name="md_theme_secondaryContainer">#FF282D3A</color>
+    <color name="md_theme_onSecondaryContainer">#FFECE8DE</color>
+
+    <color name="md_theme_tertiary">#FF7EE09B</color>
+    <color name="md_theme_onTertiary">#FF003919</color>
+    <color name="md_theme_tertiaryContainer">#FF0D5226</color>
+    <color name="md_theme_onTertiaryContainer">#FFD2F5DC</color>
+
+    <color name="md_theme_surface">#FF181B22</color>
+    <color name="md_theme_surfaceContainerLowest">#FF12151B</color>
+    <color name="md_theme_surfaceContainerLow">#FF1E222B</color>
+    <color name="md_theme_surfaceContainer">#FF20242E</color>
+    <color name="md_theme_surfaceContainerHigh">#FF282D3A</color>
+    <color name="md_theme_surfaceContainerHighest">#FF323847</color>
+
+    <color name="md_theme_onSurface">#FFECE8DE</color>
+    <color name="md_theme_onSurfaceVariant">#FFA6A8B2</color>
+
+    <color name="md_theme_outline">#FF707582</color>
+    <color name="md_theme_outlineVariant">#FF2E3442</color>
+
+    <color name="md_theme_error">#FFFCA5A5</color>
+    <color name="md_theme_onError">#FF450A0A</color>
+    <color name="md_theme_errorContainer">#FF7F1D1D</color>
+    <color name="md_theme_onErrorContainer">#FFFEE2E2</color>
+
+    <color name="md_theme_scrim">#A6000000</color>
+
+    <!-- Incognito & Specialized Overlay Tokens (Chrome neutral charcoal palette) -->
+    <color name="hoshimi_incognito_bg">#FF202124</color>
+    <color name="hoshimi_incognito_surface_container">#FF303134</color>
+    <color name="hoshimi_incognito_fg">#FFE8EAED</color>
+    <color name="hoshimi_incognito_accent">#FFBDC1C6</color>
+    <color name="hoshimi_incognito_outline">#FF5F6368</color>
+    <color name="hoshimi_scanner_scrim">#91000000</color>
+    <color name="hoshimi_scanner_overlay_fg">#FFFFFFFF</color>
+    <color name="hoshimi_scanner_bg">#FF000000</color>
+    <color name="hoshimi_scanner_accent">#FF93C5FD</color>
+    <color name="hoshimi_scanner_pill_bg">#B3111827</color>
+    <color name="hoshimi_pdf_page_bg">#FFFFFFFF</color>
+    <color name="hoshimi_fullscreen_video_bg">#FF000000</color>
+    <color name="hoshimi_widget_scrim">#40000000</color>
+    <color name="hoshimi_widget_stroke">#66FFFFFF</color>
+    <color name="hoshimi_snackbar_action">#FF1E4D8C</color>
+
+    <!-- Legacy Aliases (bridged for Modules 3b-3f) -->
+    <color name="hoshimi_surface">@color/md_theme_surface</color>
+    <color name="hoshimi_surface_variant">@color/md_theme_surfaceContainerLow</color>
+    <color name="hoshimi_on_surface">@color/md_theme_onSurface</color>
+    <color name="hoshimi_on_surface_secondary">@color/md_theme_onSurfaceVariant</color>
+    <color name="hoshimi_accent">@color/md_theme_primary</color>
+    <color name="hoshimi_divider">@color/md_theme_outlineVariant</color>
+    <color name="hoshimi_scrim">@color/md_theme_scrim</color>
+</resources>

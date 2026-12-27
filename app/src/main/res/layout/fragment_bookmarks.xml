@@ -1,0 +1,213 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <!-- Multi-Select Contextual Action Bar -->
+    <LinearLayout
+        android:id="@+id/selectionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorPrimaryContainer"
+        android:gravity="center_vertical"
+        android:minHeight="52dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_xs"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/selectionCloseButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_exit_selection"
+            android:padding="@dimen/space_md"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sym_close"
+            android:tint="?attr/colorOnPrimaryContainer" />
+
+        <TextView
+            android:id="@+id/selectionCountText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+            android:textColor="?attr/colorOnPrimaryContainer" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/selectionSelectAllButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="@string/selection_select_all"
+            android:textColor="?attr/colorOnPrimaryContainer" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/selectionDeleteButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="@string/selection_delete"
+            android:textColor="@color/md_theme_error" />
+    </LinearLayout>
+
+    <!-- Search Bar -->
+    <LinearLayout
+        android:id="@+id/bookmarksSearchContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingHorizontal="@dimen/list_gutter"
+        android:paddingTop="@dimen/space_sm"
+        android:paddingBottom="@dimen/space_xs">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_address_pill"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/touch_target_min"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_md"
+            android:paddingEnd="@dimen/space_xs">
+
+            <ImageView
+                android:layout_width="@dimen/icon_size_sm"
+                android:layout_height="@dimen/icon_size_sm"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_sym_search"
+                android:tint="@color/md_theme_onSurfaceVariant" />
+
+            <EditText
+                android:id="@+id/bookmarksSearchInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@null"
+                android:hint="@string/bookmarks_search_hint"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:minHeight="@dimen/touch_target_min"
+                android:paddingHorizontal="@dimen/space_sm"
+                android:singleLine="true"
+                android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                android:textColor="@color/md_theme_onSurface"
+                android:textColorHint="@color/md_theme_onSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/bookmarksSearchClearButton"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_clear_search"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_close"
+                android:tint="@color/md_theme_onSurfaceVariant"
+                android:visibility="gone" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Breadcrumb & Actions -->
+    <LinearLayout
+        android:id="@+id/bookmarksActionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/list_gutter"
+        android:paddingEnd="@dimen/space_xs"
+        android:paddingVertical="@dimen/space_xs">
+
+        <TextView
+            android:id="@+id/breadcrumbText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="?attr/selectableItemBackground"
+            android:ellipsize="start"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/touch_target_min"
+            android:paddingEnd="@dimen/space_sm"
+            android:singleLine="true"
+            android:text="@string/bookmarks_root_folder"
+            android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+            android:textColor="@color/md_theme_onSurfaceVariant" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/addFolderButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="@string/bookmarks_add_folder"
+            android:textColor="?attr/colorPrimary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/addBookmarkButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="@string/bookmarks_add_item"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/md_theme_outlineVariant" />
+
+    <!-- Empty State with Vector Illustration -->
+    <LinearLayout
+        android:id="@+id/emptyBookmarksView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="@dimen/space_2xl"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:background="@drawable/bg_empty_icon_badge"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:padding="18dp"
+            android:src="@drawable/ic_sym_bookmarks"
+            android:tint="@color/md_theme_onSurfaceVariant" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_lg"
+            android:gravity="center"
+            android:text="@string/bookmarks_empty"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+            android:textColor="@color/md_theme_onSurface" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:gravity="center"
+            android:text="@string/empty_bookmarks_subtitle"
+            android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+            android:textColor="@color/md_theme_onSurfaceVariant" />
+    </LinearLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/bookmarksRecyclerView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingHorizontal="@dimen/list_gutter"
+        android:paddingVertical="10dp" />
+</LinearLayout>

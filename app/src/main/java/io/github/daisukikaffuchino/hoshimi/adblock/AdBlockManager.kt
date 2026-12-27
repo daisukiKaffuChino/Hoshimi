@@ -1,0 +1,403 @@
+package io.github.daisukikaffuchino.hoshimi.adblock
+
+import android.content.Context
+import android.webkit.WebResourceResponse
+import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.daisukikaffuchino.hoshimi.bridge.BridgeBootstrapScript
+import io.github.daisukikaffuchino.hoshimi.data.db.dao.SettingRecordDao
+import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class SubscriptionSyncSummary(
+    val updatedCount: Int,
+    val notModifiedCount: Int,
+    val failedCount: Int
+)
+
+/**
+ * Coordinates two-layer ad-blocking:
+ * 1. Network layer (`shouldBlockRequest`): lock-free reads of compiled domain hash + token index.
+ * 2. Cosmetic layer (`cosmeticInjectionScriptForDomain`): pre-paint & post-load `<style>` hiding
+ *    plus interactive element marking (`admarking.js`).
+ *
+ * Subscriptions & custom rules are persisted in Room `settings` (`type = 10 / 11`), with
+ * downloaded EasyList filter texts cached in `files/adblock/sub_<id>.txt` and updated using
+ * OkHttp3 `If-None-Match` (ETag).
+ */
+@Singleton
+class AdBlockManager @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val settingRecordDao: SettingRecordDao,
+    private val okHttpClient: OkHttpClient
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val subscriptionDir = File(context.filesDir, "adblock")
+    private val snapshotRef = AtomicReference(CompiledAdBlockSnapshot.EMPTY)
+
+    private val _stats = MutableStateFlow(AdBlockStats())
+    val stats: StateFlow<AdBlockStats> = _stats.asStateFlow()
+
+    private val _totalBlockedSession = MutableStateFlow(0)
+    val totalBlockedSession: StateFlow<Int> = _totalBlockedSession.asStateFlow()
+
+    private val blockedByTab = ConcurrentHashMap<String, AtomicInteger>()
+
+    init {
+        scope.launch {
+            reloadRules()
+        }
+    }
+
+    fun observeSubscriptions(): Flow<List<SettingRecordEntity>> =
+        settingRecordDao.observeByType(TYPE_ADBLOCK_SUBSCRIPTION)
+
+    fun observeCustomRules(): Flow<List<SettingRecordEntity>> =
+        settingRecordDao.observeByType(TYPE_ADBLOCK_CUSTOM_RULE)
+
+    fun shouldBlockRequest(
+        requestUrl: String,
+        pageUrl: String?,
+        tabId: String? = null,
+        resourceType: Int = AdBlockResourceType.ALL
+    ): Boolean {
+        val blocked = snapshotRef.get().shouldBlock(requestUrl, pageUrl, resourceType)
+        if (blocked) {
+            _totalBlockedSession.update { it + 1 }
+            if (tabId != null) {
+                blockedByTab.computeIfAbsent(tabId) { AtomicInteger(0) }.incrementAndGet()
+            }
+        }
+        return blocked
+    }
+
+    fun blockedCountForTab(tabId: String): Int = blockedByTab[tabId]?.get() ?: 0
+
+    fun resetBlockedCountForTab(tabId: String) {
+        blockedByTab[tabId]?.set(0)
+    }
+
+    fun clearTabCounter(tabId: String) {
+        blockedByTab.remove(tabId)
+    }
+
+    fun createEmptyBlockedResponse(isImage: Boolean = false): WebResourceResponse =
+        if (isImage) {
+            WebResourceResponse(
+                "image/gif",
+                null,
+                200,
+                "OK",
+                emptyMap(),
+                ByteArrayInputStream(TRANSPARENT_GIF_BYTES)
+            )
+        } else {
+            WebResourceResponse(
+                "text/plain",
+                "utf-8",
+                200,
+                "OK",
+                emptyMap(),
+                ByteArrayInputStream(ByteArray(0))
+            )
+        }
+
+    fun cosmeticCssForDomain(domain: String?, pageUrl: String? = null): String =
+        snapshotRef.get().cosmeticCssForDomain(domain, pageUrl)
+
+    fun customRuleCountForDomain(domain: String?): Int {
+        val clean = domain?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return 0
+        return customRulesSnapshot.count { rule ->
+            val trimmed = rule.trim().lowercase()
+            val sep = trimmed.indexOf("##")
+            if (sep <= 0) {
+                false
+            } else {
+                trimmed.substring(0, sep).split(',').any { d ->
+                    val candidate = d.trim()
+                    candidate == clean || clean.endsWith(".$candidate")
+                }
+            }
+        }
+    }
+
+    @Volatile
+    private var customRulesSnapshot: List<String> = emptyList()
+
+    fun buildCosmeticInjectionScript(domain: String?, pageUrl: String? = null): String {
+        val css = cosmeticCssForDomain(domain, pageUrl)
+        val qCss = BridgeBootstrapScript.quoteJs(css)
+        return """
+            (function(cssText) {
+              'use strict';
+              var id = 'hoshimi-cosmetic-adblock';
+              var existing = document.getElementById(id);
+              if (!cssText) {
+                if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+                return;
+              }
+              if (existing) {
+                if (existing.textContent !== cssText) existing.textContent = cssText;
+                return;
+              }
+              var style = document.createElement('style');
+              style.id = id;
+              style.textContent = cssText;
+              var mount = function() {
+                var target = document.head || document.documentElement;
+                if (target && !document.getElementById(id)) {
+                  target.appendChild(style);
+                }
+              };
+              if (document.head || document.documentElement) {
+                mount();
+              } else {
+                document.addEventListener('DOMContentLoaded', mount, { once: true });
+              }
+            })($qCss);
+        """.trimIndent()
+    }
+
+    fun buildAdMarkingScript(token: String): String {
+        val rawAsset = runCatching {
+            context.assets.open(ADMARKING_ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("")
+        if (rawAsset.isEmpty()) return ""
+        val qToken = BridgeBootstrapScript.quoteJs(token)
+        val qNative = BridgeBootstrapScript.quoteJs(BridgeBootstrapScript.NATIVE_INTERFACE_NAME)
+        return "(function(hToken, hNativeName){\n$rawAsset\n})($qToken, $qNative);"
+    }
+
+    suspend fun reloadRules() = withContext(Dispatchers.IO) {
+        val sources = ArrayList<String>()
+
+        // 1. Built-in clean-room baseline list
+        runCatching {
+            context.assets.open(BASELINE_ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.onSuccess { sources += it }
+
+        // 2. Enabled remote subscriptions cached on disk
+        val subscriptions = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION)
+        subscriptions.filter { (it.flag and FLAG_DISABLED) == 0 }.forEach { sub ->
+            val file = subscriptionFile(sub.id)
+            if (file.isFile) {
+                runCatching { file.readText(Charsets.UTF_8) }.onSuccess { sources += it }
+            }
+        }
+
+        // 3. User custom rules (including interactive "Mark Ad" cosmetic rules)
+        val customRules = settingRecordDao.getByType(TYPE_ADBLOCK_CUSTOM_RULE)
+        customRulesSnapshot = customRules.map { it.content }
+        if (customRules.isNotEmpty()) {
+            sources += customRules.joinToString("\n") { it.content }
+        }
+
+        val compiled = AdBlockRuleEngine.compile(sources)
+        snapshotRef.set(compiled)
+        _stats.value = compiled.stats
+    }
+
+    suspend fun addCustomRule(rule: String, label: String = ""): Long {
+        val trimmed = rule.trim()
+        if (trimmed.isEmpty()) return -1L
+        val now = System.currentTimeMillis()
+        val id = withContext(Dispatchers.IO) {
+            settingRecordDao.upsert(
+                SettingRecordEntity(
+                    title = label.ifBlank { trimmed.take(48) },
+                    content = trimmed,
+                    type = TYPE_ADBLOCK_CUSTOM_RULE,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        }
+        reloadRules()
+        return id
+    }
+
+    suspend fun deleteRuleOrSubscription(id: Long, isSubscription: Boolean) {
+        withContext(Dispatchers.IO) {
+            settingRecordDao.deleteById(id)
+            if (isSubscription) {
+                runCatching { subscriptionFile(id).delete() }
+            }
+        }
+        reloadRules()
+    }
+
+    suspend fun clearAllCustomRules() {
+        withContext(Dispatchers.IO) {
+            val existing = settingRecordDao.getByType(TYPE_ADBLOCK_CUSTOM_RULE)
+            existing.forEach { settingRecordDao.deleteById(it.id) }
+        }
+        reloadRules()
+    }
+
+    suspend fun addSubscription(title: String, url: String): Long {
+        val cleanUrl = url.trim()
+        if (cleanUrl.isEmpty()) return -1L
+        val now = System.currentTimeMillis()
+        val id = withContext(Dispatchers.IO) {
+            settingRecordDao.upsert(
+                SettingRecordEntity(
+                    title = title.ifBlank { cleanUrl },
+                    content = cleanUrl,
+                    note = null, // ETag stored here after first sync
+                    flag = 0,
+                    type = TYPE_ADBLOCK_SUBSCRIPTION,
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+        }
+        syncSubscriptionById(id)
+        return id
+    }
+
+    suspend fun toggleSubscriptionEnabled(record: SettingRecordEntity) {
+        val toggledFlag = if ((record.flag and FLAG_DISABLED) == 0) {
+            record.flag or FLAG_DISABLED
+        } else {
+            record.flag and FLAG_DISABLED.inv()
+        }
+        withContext(Dispatchers.IO) {
+            settingRecordDao.upsert(record.copy(flag = toggledFlag, updatedAt = System.currentTimeMillis()))
+        }
+        reloadRules()
+    }
+
+    suspend fun syncAllSubscriptions(): SubscriptionSyncSummary = withContext(Dispatchers.IO) {
+        val subs = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION)
+            .filter { (it.flag and FLAG_DISABLED) == 0 }
+        var updated = 0
+        var notModified = 0
+        var failed = 0
+
+        for (sub in subs) {
+            when (syncSingleSubscription(sub)) {
+                SyncOutcome.UPDATED -> updated++
+                SyncOutcome.NOT_MODIFIED -> notModified++
+                SyncOutcome.FAILED -> failed++
+            }
+        }
+        if (updated > 0) {
+            reloadRules()
+        }
+        SubscriptionSyncSummary(updated, notModified, failed)
+    }
+
+    private suspend fun syncSubscriptionById(id: Long) = withContext(Dispatchers.IO) {
+        val target = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION).firstOrNull { it.id == id }
+            ?: return@withContext
+        if (syncSingleSubscription(target) == SyncOutcome.UPDATED) {
+            reloadRules()
+        }
+    }
+
+    private enum class SyncOutcome { UPDATED, NOT_MODIFIED, FAILED }
+
+    private suspend fun syncSingleSubscription(sub: SettingRecordEntity): SyncOutcome {
+        return runCatching {
+            val url = sub.content.trim()
+            if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+                return@runCatching SyncOutcome.FAILED
+            }
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("Accept", "text/plain, */*")
+            sub.note?.takeIf { it.isNotBlank() }?.let { validator ->
+                if (validator.startsWith("W/\"", ignoreCase = false) || validator.startsWith("\"")) {
+                    reqBuilder.header("If-None-Match", validator)
+                } else {
+                    reqBuilder.header("If-Modified-Since", validator)
+                }
+            }
+            val client = okHttpClient.newBuilder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            client.newCall(reqBuilder.build()).execute().use { response ->
+                when (response.code) {
+                    304 -> SyncOutcome.NOT_MODIFIED
+                    in 200..299 -> {
+                        val body = readBoundedUtf8(response.body.byteStream(), MAX_SUB_BYTES)
+                        if (!subscriptionDir.exists()) subscriptionDir.mkdirs()
+                        val target = subscriptionFile(sub.id)
+                        val tmp = File(subscriptionDir, "sub_${sub.id}.txt.tmp")
+                        tmp.writeText(body, Charsets.UTF_8)
+                        if (!tmp.renameTo(target)) {
+                            tmp.copyTo(target, overwrite = true)
+                            tmp.delete()
+                        }
+                        val newValidator = response.header("ETag") ?: response.header("Last-Modified") ?: sub.note
+                        settingRecordDao.upsert(
+                            sub.copy(note = newValidator, updatedAt = System.currentTimeMillis())
+                        )
+                        SyncOutcome.UPDATED
+                    }
+                    else -> SyncOutcome.FAILED
+                }
+            }
+        }.getOrDefault(SyncOutcome.FAILED)
+    }
+
+    private fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int): String {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) {
+                throw java.io.IOException("Subscription exceeds max size ($maxBytes bytes)")
+            }
+            out.write(buf, 0, n)
+        }
+        return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun subscriptionFile(id: Long): File = File(subscriptionDir, "sub_$id.txt")
+
+    companion object {
+        private const val MAX_SUB_BYTES = 16 * 1024 * 1024
+        const val TYPE_ADBLOCK_SUBSCRIPTION = 10
+        const val TYPE_ADBLOCK_CUSTOM_RULE = 11
+        const val FLAG_DISABLED = 1 shl 0
+
+        const val BASELINE_ASSET_PATH = "hoshimi/adblock_baseline.txt"
+        const val ADMARKING_ASSET_PATH = "hoshimi/admarking.js"
+
+        val PRESET_SUBSCRIPTIONS = listOf(
+            "EasyList" to "https://easylist.to/easylist/easylist.txt",
+            "EasyList China" to "https://easylist-downloads.adblockplus.org/easylistchina.txt",
+            "EasyPrivacy" to "https://easylist.to/easylist/easyprivacy.txt"
+        )
+
+        // 1x1 transparent GIF (43 bytes) so blocked images avoid broken-image boxes & onerror retries.
+        private val TRANSPARENT_GIF_BYTES: ByteArray = byteArrayOf(
+            0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x80.toByte(),
+            0x00, 0x00, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0x00, 0x00, 0x00,
+            0x21, 0xF9.toByte(), 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00,
+            0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00, 0x3B
+        )
+    }
+}

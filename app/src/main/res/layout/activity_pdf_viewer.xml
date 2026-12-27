@@ -1,0 +1,82 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/pdfRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/md_theme_surface"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/pdfHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/md_theme_surfaceContainerLow"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/bar_min_height"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="4dp">
+
+        <ImageButton
+            android:id="@+id/pdfBackButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/cd_nav_back"
+            android:src="@drawable/ic_sym_arrow_back"
+            android:tint="@color/md_theme_onSurface" />
+
+        <TextView
+            android:id="@+id/pdfTitleView"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:ellipsize="middle"
+            android:singleLine="true"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium" />
+
+        <ImageButton
+            android:id="@+id/pdfZoomOutButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/cd_pdf_zoom_out"
+            android:src="@drawable/ic_sym_zoom_out"
+            android:tint="@color/md_theme_onSurface" />
+
+        <ImageButton
+            android:id="@+id/pdfZoomInButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/cd_pdf_zoom_in"
+            android:src="@drawable/ic_sym_zoom_in"
+            android:tint="@color/md_theme_onSurface" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/pdfPageJumpButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minWidth="56dp"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="1 / 1"
+            android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/md_theme_outlineVariant" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/pdfRecyclerView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:padding="@dimen/space_sm" />
+</LinearLayout>

@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical"
+    android:paddingHorizontal="@dimen/space_xl"
+    android:paddingTop="28dp"
+    android:paddingBottom="22dp">
+
+    <ImageView
+        android:id="@+id/brandHeroIcon"
+        android:layout_width="68dp"
+        android:layout_height="68dp"
+        android:contentDescription="@string/app_name"
+        android:src="@drawable/ic_hoshimi_brand"
+        android:tint="?attr/colorPrimary" />
+
+    <TextView
+        android:id="@+id/brandHeroTitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        android:fontFamily="@font/hoshimi_wenkai_light"
+        android:letterSpacing="0.24"
+        android:paddingStart="6dp"
+        android:textColor="@color/md_theme_onSurface"
+        android:textSize="26sp" />
+
+    <TextView
+        android:id="@+id/brandHeroSubtitle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:letterSpacing="0.30"
+        android:paddingStart="4dp"
+        android:textColor="@color/md_theme_onSurfaceVariant"
+        android:textSize="11sp" />
+
+    <TextView
+        android:id="@+id/brandHeroVersion"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:fontFamily="@font/hoshimi_wenkai_light"
+        android:letterSpacing="0.08"
+        android:textColor="@color/md_theme_onSurfaceVariant"
+        android:textSize="13sp" />
+
+    <View
+        android:layout_width="48dp"
+        android:layout_height="1dp"
+        android:layout_marginTop="18dp"
+        android:background="@color/md_theme_outlineVariant" />
+</LinearLayout>

@@ -1,0 +1,327 @@
+package io.github.daisukikaffuchino.hoshimi.data.prefs
+
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class BrowserSettingsSnapshot(
+    val adBlockEnabled: Boolean = true,
+    val javascriptEnabled: Boolean = true,
+    val acceptCookies: Boolean = true,
+    val loadImages: Boolean = true,
+    val desktopMode: Boolean = false,
+    val textZoomPercent: Int = 100,
+    val defaultSearchEngineUrl: String = DEFAULT_SEARCH_ENGINE_URL,
+    val customProxySpec: String = "",
+    val downloadTreeUri: String = "",
+    val readAloudSpeed: Float = 1.0f,
+    val fabAction: String = FAB_ACTION_NONE,
+    val cleanExitMarker: Boolean = true,
+    val userAgentMode: String = UA_DEFAULT,
+    val customUserAgent: String = "",
+    val nightMode: Int = NIGHT_FOLLOW_SYSTEM,
+    val homePageMode: String = HOME_DEFAULT,
+    val customHomePageUrl: String = "",
+    val searchSuggestionsMask: Int = SUGGEST_ALL,
+    val screenOrientationMode: Int = ORIENTATION_AUTO,
+    val clearOnExitMask: Int = 0,
+    val startupRestoreMode: Int = RESTORE_ASK,
+    val showUndoCloseTabToast: Boolean = true,
+    val doNotTrack: Boolean = true,
+    val disableWebRtc: Boolean = false,
+    val globalPrivacyControl: Boolean = false,
+    val forceZoom: Boolean = false,
+    val autoShowSniffButton: Boolean = false,
+    val webDebuggingEnabled: Boolean = false,
+    val disableCustomTabs: Boolean = false,
+    val ignoreSslErrors: Boolean = false,
+    val userScriptsEnabled: Boolean = true,
+    val themeColorId: String = "seitai",
+    val videoGestureMask: Int = VIDEO_GESTURE_ALL,
+    val videoFullscreenOrientation: Int = VIDEO_ORIENT_AUTO
+) {
+    companion object {
+        const val DEFAULT_SEARCH_ENGINE_URL = "https://www.google.com/search?q=%s"
+
+        const val FAB_ACTION_NONE = "none"
+        const val FAB_ACTION_SCROLL_TOP = "scroll_top"
+        const val FAB_ACTION_NEW_TAB = "new_tab"
+        const val FAB_ACTION_READ_MODE = "read_mode"
+        const val FAB_ACTION_AI = "ai_assistant"
+        const val FAB_ACTION_SCAN = "scan_qr"
+        const val FAB_ACTION_FIND = "find_in_page"
+
+        const val UA_DEFAULT = "default"
+        const val UA_ANDROID = "android"
+        const val UA_IPHONE = "iphone"
+        const val UA_DESKTOP = "desktop"
+        const val UA_CUSTOM = "custom"
+
+        const val NIGHT_FOLLOW_SYSTEM = 0
+        const val NIGHT_LIGHT = 1
+        const val NIGHT_DARK = 2
+
+        const val HOME_DEFAULT = "default"
+        const val HOME_BLANK = "blank"
+        const val HOME_CUSTOM = "custom"
+
+        const val SUGGEST_TABS = 1 shl 0
+        const val SUGGEST_BOOKMARKS = 1 shl 1
+        const val SUGGEST_HISTORY = 1 shl 2
+        const val SUGGEST_ENGINE = 1 shl 3
+        const val SUGGEST_ALL = SUGGEST_TABS or SUGGEST_BOOKMARKS or SUGGEST_HISTORY or SUGGEST_ENGINE
+
+        const val ORIENTATION_AUTO = 0
+        const val ORIENTATION_PORTRAIT = 1
+        const val ORIENTATION_LANDSCAPE = 2
+
+        const val CLEAR_CACHE = 1 shl 0
+        const val CLEAR_COOKIES = 1 shl 1
+        const val CLEAR_STORAGE = 1 shl 2
+        const val CLEAR_HISTORY = 1 shl 3
+        const val CLEAR_PASSWORDS = 1 shl 4
+
+        const val RESTORE_DISABLED = 0
+        const val RESTORE_ALWAYS = 1
+        const val RESTORE_ASK = 2
+
+        const val VIDEO_GESTURE_SEEK = 1 shl 0
+        const val VIDEO_GESTURE_BRIGHTNESS = 1 shl 1
+        const val VIDEO_GESTURE_VOLUME = 1 shl 2
+        const val VIDEO_GESTURE_HOLD_SPEED = 1 shl 3
+        const val VIDEO_GESTURE_ALL =
+            VIDEO_GESTURE_SEEK or VIDEO_GESTURE_BRIGHTNESS or VIDEO_GESTURE_VOLUME or VIDEO_GESTURE_HOLD_SPEED
+
+        const val VIDEO_ORIENT_AUTO = 0
+        const val VIDEO_ORIENT_LANDSCAPE = 1
+        const val VIDEO_ORIENT_PORTRAIT = 2
+    }
+}
+
+@Singleton
+class BrowserPreferences @Inject constructor(
+    private val dataStore: DataStore<Preferences>
+) {
+    val settingsFlow: Flow<BrowserSettingsSnapshot> = dataStore.data.map { prefs ->
+        BrowserSettingsSnapshot(
+            adBlockEnabled = prefs[KEY_ADBLOCK_ENABLED] ?: true,
+            javascriptEnabled = prefs[KEY_JAVASCRIPT_ENABLED] ?: true,
+            acceptCookies = prefs[KEY_ACCEPT_COOKIES] ?: true,
+            loadImages = prefs[KEY_LOAD_IMAGES] ?: true,
+            desktopMode = prefs[KEY_DESKTOP_MODE] ?: false,
+            textZoomPercent = prefs[KEY_TEXT_ZOOM_PERCENT] ?: 100,
+            defaultSearchEngineUrl = prefs[KEY_SEARCH_ENGINE_URL]
+                ?: BrowserSettingsSnapshot.DEFAULT_SEARCH_ENGINE_URL,
+            customProxySpec = prefs[KEY_CUSTOM_PROXY_SPEC] ?: "",
+            downloadTreeUri = prefs[KEY_DOWNLOAD_TREE_URI] ?: "",
+            readAloudSpeed = prefs[KEY_READ_ALOUD_SPEED] ?: 1.0f,
+            fabAction = prefs[KEY_FAB_ACTION] ?: BrowserSettingsSnapshot.FAB_ACTION_NONE,
+            cleanExitMarker = prefs[KEY_CLEAN_EXIT_MARKER] ?: true,
+            userAgentMode = prefs[KEY_UA_MODE] ?: BrowserSettingsSnapshot.UA_DEFAULT,
+            customUserAgent = prefs[KEY_CUSTOM_UA] ?: "",
+            nightMode = prefs[KEY_NIGHT_MODE] ?: BrowserSettingsSnapshot.NIGHT_FOLLOW_SYSTEM,
+            homePageMode = prefs[KEY_HOME_MODE] ?: BrowserSettingsSnapshot.HOME_DEFAULT,
+            customHomePageUrl = prefs[KEY_CUSTOM_HOME_URL] ?: "",
+            searchSuggestionsMask = prefs[KEY_SEARCH_SUGGEST_MASK] ?: BrowserSettingsSnapshot.SUGGEST_ALL,
+            screenOrientationMode = prefs[KEY_SCREEN_ORIENTATION] ?: BrowserSettingsSnapshot.ORIENTATION_AUTO,
+            clearOnExitMask = prefs[KEY_CLEAR_ON_EXIT_MASK] ?: 0,
+            startupRestoreMode = prefs[KEY_STARTUP_RESTORE_MODE] ?: BrowserSettingsSnapshot.RESTORE_ASK,
+            showUndoCloseTabToast = prefs[KEY_UNDO_CLOSE_TAB_TOAST] ?: true,
+            doNotTrack = prefs[KEY_DNT] ?: true,
+            disableWebRtc = prefs[KEY_DISABLE_WEBRTC] ?: false,
+            globalPrivacyControl = prefs[KEY_GPC] ?: false,
+            forceZoom = prefs[KEY_FORCE_ZOOM] ?: false,
+            autoShowSniffButton = prefs[KEY_AUTO_SHOW_SNIFF] ?: false,
+            webDebuggingEnabled = prefs[KEY_WEB_DEBUGGING] ?: false,
+            disableCustomTabs = prefs[KEY_DISABLE_CUSTOM_TABS] ?: false,
+            ignoreSslErrors = prefs[KEY_IGNORE_SSL_ERRORS] ?: false,
+            userScriptsEnabled = prefs[KEY_USERSCRIPTS_ENABLED] ?: true,
+            themeColorId = prefs[KEY_THEME_COLOR_ID] ?: "seitai",
+            videoGestureMask = prefs[KEY_VIDEO_GESTURE_MASK] ?: BrowserSettingsSnapshot.VIDEO_GESTURE_ALL,
+            videoFullscreenOrientation = prefs[KEY_VIDEO_FULLSCREEN_ORIENTATION]
+                ?: BrowserSettingsSnapshot.VIDEO_ORIENT_AUTO
+        )
+    }
+
+    suspend fun setAdBlockEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_ADBLOCK_ENABLED] = enabled }
+    }
+
+    suspend fun setJavascriptEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_JAVASCRIPT_ENABLED] = enabled }
+    }
+
+    suspend fun setAcceptCookies(enabled: Boolean) {
+        dataStore.edit { it[KEY_ACCEPT_COOKIES] = enabled }
+    }
+
+    suspend fun setLoadImages(enabled: Boolean) {
+        dataStore.edit { it[KEY_LOAD_IMAGES] = enabled }
+    }
+
+    suspend fun setDesktopMode(enabled: Boolean) {
+        dataStore.edit { it[KEY_DESKTOP_MODE] = enabled }
+    }
+
+    suspend fun setTextZoomPercent(percent: Int) {
+        dataStore.edit { it[KEY_TEXT_ZOOM_PERCENT] = percent.coerceIn(50, 250) }
+    }
+
+    suspend fun setDefaultSearchEngineUrl(urlTemplate: String) {
+        dataStore.edit { it[KEY_SEARCH_ENGINE_URL] = urlTemplate }
+    }
+
+    suspend fun setCustomProxySpec(proxySpec: String) {
+        dataStore.edit { it[KEY_CUSTOM_PROXY_SPEC] = proxySpec.trim() }
+    }
+
+    suspend fun setDownloadTreeUri(treeUri: String) {
+        dataStore.edit { it[KEY_DOWNLOAD_TREE_URI] = treeUri.trim() }
+    }
+
+    suspend fun setReadAloudSpeed(speed: Float) {
+        dataStore.edit { it[KEY_READ_ALOUD_SPEED] = speed.coerceIn(0.5f, 2.5f) }
+    }
+
+    suspend fun setFabAction(action: String) {
+        dataStore.edit { it[KEY_FAB_ACTION] = action }
+    }
+
+    suspend fun setCleanExitMarker(clean: Boolean) {
+        dataStore.edit { it[KEY_CLEAN_EXIT_MARKER] = clean }
+    }
+
+    suspend fun setUserAgentMode(mode: String) {
+        dataStore.edit { it[KEY_UA_MODE] = mode }
+    }
+
+    suspend fun setCustomUserAgent(ua: String) {
+        dataStore.edit { it[KEY_CUSTOM_UA] = ua.trim() }
+    }
+
+    suspend fun setNightMode(mode: Int) {
+        dataStore.edit { it[KEY_NIGHT_MODE] = mode }
+    }
+
+    suspend fun setHomePageMode(mode: String) {
+        dataStore.edit { it[KEY_HOME_MODE] = mode }
+    }
+
+    suspend fun setCustomHomePageUrl(url: String) {
+        dataStore.edit { it[KEY_CUSTOM_HOME_URL] = url.trim() }
+    }
+
+    suspend fun setSearchSuggestionsMask(mask: Int) {
+        dataStore.edit { it[KEY_SEARCH_SUGGEST_MASK] = mask }
+    }
+
+    suspend fun setScreenOrientationMode(mode: Int) {
+        dataStore.edit { it[KEY_SCREEN_ORIENTATION] = mode }
+    }
+
+    suspend fun setClearOnExitMask(mask: Int) {
+        dataStore.edit { it[KEY_CLEAR_ON_EXIT_MASK] = mask }
+    }
+
+    suspend fun setStartupRestoreMode(mode: Int) {
+        dataStore.edit { it[KEY_STARTUP_RESTORE_MODE] = mode }
+    }
+
+    suspend fun setShowUndoCloseTabToast(enabled: Boolean) {
+        dataStore.edit { it[KEY_UNDO_CLOSE_TAB_TOAST] = enabled }
+    }
+
+    suspend fun setDoNotTrack(enabled: Boolean) {
+        dataStore.edit { it[KEY_DNT] = enabled }
+    }
+
+    suspend fun setDisableWebRtc(enabled: Boolean) {
+        dataStore.edit { it[KEY_DISABLE_WEBRTC] = enabled }
+    }
+
+    suspend fun setGlobalPrivacyControl(enabled: Boolean) {
+        dataStore.edit { it[KEY_GPC] = enabled }
+    }
+
+    suspend fun setForceZoom(enabled: Boolean) {
+        dataStore.edit { it[KEY_FORCE_ZOOM] = enabled }
+    }
+
+    suspend fun setAutoShowSniffButton(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTO_SHOW_SNIFF] = enabled }
+    }
+
+    suspend fun setWebDebuggingEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_WEB_DEBUGGING] = enabled }
+    }
+
+    suspend fun setDisableCustomTabs(disabled: Boolean) {
+        dataStore.edit { it[KEY_DISABLE_CUSTOM_TABS] = disabled }
+    }
+
+    suspend fun setIgnoreSslErrors(enabled: Boolean) {
+        dataStore.edit { it[KEY_IGNORE_SSL_ERRORS] = enabled }
+    }
+
+    suspend fun setUserScriptsEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_USERSCRIPTS_ENABLED] = enabled }
+    }
+
+    suspend fun setThemeColorId(id: String) {
+        dataStore.edit { it[KEY_THEME_COLOR_ID] = id }
+    }
+
+    suspend fun setVideoGestureMask(mask: Int) {
+        dataStore.edit { it[KEY_VIDEO_GESTURE_MASK] = mask }
+    }
+
+    suspend fun setVideoFullscreenOrientation(mode: Int) {
+        dataStore.edit { it[KEY_VIDEO_FULLSCREEN_ORIENTATION] = mode }
+    }
+
+    companion object {
+        const val DATASTORE_NAME = "hoshimi_prefs"
+        private val KEY_ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
+        private val KEY_JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
+        private val KEY_ACCEPT_COOKIES = booleanPreferencesKey("accept_cookies")
+        private val KEY_LOAD_IMAGES = booleanPreferencesKey("load_images")
+        private val KEY_DESKTOP_MODE = booleanPreferencesKey("desktop_mode")
+        private val KEY_TEXT_ZOOM_PERCENT = intPreferencesKey("text_zoom_percent")
+        private val KEY_SEARCH_ENGINE_URL = stringPreferencesKey("search_engine_url")
+        private val KEY_CUSTOM_PROXY_SPEC = stringPreferencesKey("custom_proxy_spec")
+        private val KEY_DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
+        private val KEY_READ_ALOUD_SPEED = floatPreferencesKey("readaloudspeed")
+        private val KEY_FAB_ACTION = stringPreferencesKey("fab_action")
+        private val KEY_CLEAN_EXIT_MARKER = booleanPreferencesKey("clean_exit_marker")
+        private val KEY_UA_MODE = stringPreferencesKey("ua_mode")
+        private val KEY_CUSTOM_UA = stringPreferencesKey("custom_ua")
+        private val KEY_NIGHT_MODE = intPreferencesKey("night_mode")
+        private val KEY_HOME_MODE = stringPreferencesKey("home_mode")
+        private val KEY_CUSTOM_HOME_URL = stringPreferencesKey("custom_home_url")
+        private val KEY_SEARCH_SUGGEST_MASK = intPreferencesKey("search_suggest_mask")
+        private val KEY_SCREEN_ORIENTATION = intPreferencesKey("screen_orientation")
+        private val KEY_CLEAR_ON_EXIT_MASK = intPreferencesKey("clear_on_exit_mask")
+        private val KEY_STARTUP_RESTORE_MODE = intPreferencesKey("startup_restore_mode")
+        private val KEY_UNDO_CLOSE_TAB_TOAST = booleanPreferencesKey("undo_close_tab_toast")
+        private val KEY_DNT = booleanPreferencesKey("dnt")
+        private val KEY_DISABLE_WEBRTC = booleanPreferencesKey("disable_webrtc")
+        private val KEY_GPC = booleanPreferencesKey("gpc")
+        private val KEY_FORCE_ZOOM = booleanPreferencesKey("force_zoom")
+        private val KEY_AUTO_SHOW_SNIFF = booleanPreferencesKey("auto_show_sniff")
+        private val KEY_WEB_DEBUGGING = booleanPreferencesKey("web_debugging")
+        private val KEY_DISABLE_CUSTOM_TABS = booleanPreferencesKey("disable_custom_tabs")
+        private val KEY_IGNORE_SSL_ERRORS = booleanPreferencesKey("ignore_ssl_errors")
+        private val KEY_USERSCRIPTS_ENABLED = booleanPreferencesKey("userscripts_enabled")
+        private val KEY_THEME_COLOR_ID = stringPreferencesKey("theme_color_id")
+        private val KEY_VIDEO_GESTURE_MASK = intPreferencesKey("video_gesture_mask")
+        private val KEY_VIDEO_FULLSCREEN_ORIENTATION = intPreferencesKey("video_fullscreen_orientation")
+    }
+}

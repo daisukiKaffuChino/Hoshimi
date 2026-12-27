@@ -1,0 +1,399 @@
+package io.github.daisukikaffuchino.hoshimi.userscript
+
+import io.github.daisukikaffuchino.hoshimi.data.db.dao.UserScriptDao
+import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
+import javax.inject.Inject
+import javax.inject.Singleton
+
+data class LoadedUserScript(
+    val entity: UserScriptEntity,
+    val sourceCode: String,
+    val matches: List<String>,
+    val excludeMatches: List<String>,
+    val includes: List<String>,
+    val excludes: List<String>,
+    val requires: List<String>,
+    val resources: Map<String, String>,
+    val requiredSources: List<String>,
+    val resourceTexts: Map<String, String>,
+    val resourceDataUrls: Map<String, String>,
+    val compiledRules: CompiledUserScriptRules = CompiledUserScriptRules(matches, excludeMatches, includes, excludes)
+) {
+    fun matchesUrl(url: String): Boolean = compiledRules.matchesUrl(url)
+
+    fun matchesOrigin(origin: String): Boolean = compiledRules.matchesOrigin(origin)
+}
+
+data class RegisteredMenuCommand(
+    val commandId: String,
+    val scriptId: String,
+    val scriptName: String,
+    val caption: String,
+    val dispatchKey: String,
+    val token: String
+)
+
+/**
+ * Coordinates installed UserScripts, lock-free memory mirror of `GM_*` storage variables,
+ * `.user.js` download + parse + install flow, `@require`/`@resource` caching, and per-tab menu commands.
+ */
+@Singleton
+class UserScriptManager @Inject constructor(
+    private val userScriptDao: UserScriptDao,
+    private val storage: UserScriptStorage,
+    private val okHttpClient: OkHttpClient
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val enabledScriptsRef = AtomicReference<List<LoadedUserScript>>(emptyList())
+    private val _scriptsRevision = MutableStateFlow(0L)
+    val scriptsRevision: StateFlow<Long> = _scriptsRevision.asStateFlow()
+    // Hot memory mirror for synchronous GM_getValue / GM_listValues (zero blocking IO on JS thread).
+    private val variableCache = ConcurrentHashMap<String, ConcurrentHashMap<String, String>>()
+    // Active registered menu commands per tabId (`commandId -> RegisteredMenuCommand`).
+    private val tabMenuCommands = ConcurrentHashMap<String, LinkedHashMap<String, RegisteredMenuCommand>>()
+
+    init {
+        scope.launch {
+            reloadAllEnabled()
+        }
+    }
+
+    fun observeAllScripts(): Flow<List<UserScriptEntity>> = userScriptDao.observeAllScripts()
+
+    fun getMatchingScripts(url: String, runAt: Int): List<LoadedUserScript> {
+        return enabledScriptsRef.get().filter { script ->
+            script.entity.runAt == runAt && script.matchesUrl(url)
+        }
+    }
+
+    fun getEnabledScripts(runAt: Int): List<LoadedUserScript> {
+        return enabledScriptsRef.get().filter { script -> script.entity.runAt == runAt }
+    }
+
+    suspend fun readScriptSourceById(scriptId: String): Pair<UserScriptEntity, String>? =
+        withContext(Dispatchers.IO) {
+            val entity = userScriptDao.getScriptById(scriptId) ?: return@withContext null
+            val source = storage.readScriptSource(entity.contentPath)
+            entity to source
+        }
+
+    suspend fun saveEditedScript(
+        parsed: ParsedUserScript,
+        previousScriptId: String?
+    ): UserScriptEntity = withContext(Dispatchers.IO) {
+        val oldEntity = previousScriptId?.let { userScriptDao.getScriptById(it) }
+        val installed = installScript(parsed)
+        if (previousScriptId != null && previousScriptId != parsed.scriptId) {
+            if (oldEntity != null && !oldEntity.enabled) {
+                setScriptEnabled(parsed.scriptId, false)
+            }
+            deleteScript(previousScriptId)
+        }
+        userScriptDao.getScriptById(parsed.scriptId) ?: installed
+    }
+
+    suspend fun getAllScriptsMatchingUrl(url: String): List<UserScriptEntity> =
+        withContext(Dispatchers.IO) {
+            userScriptDao.observeAllScripts().first().filter { entity ->
+                UserScriptUrlMatcher.matchesScript(
+                    url = url,
+                    matches = decodeStringList(entity.matches),
+                    excludeMatches = decodeStringList(entity.excludeMatches),
+                    includes = decodeStringList(entity.includes),
+                    excludes = decodeStringList(entity.excludes)
+                )
+            }
+        }
+
+    fun findLoadedScript(scriptId: String): LoadedUserScript? =
+        enabledScriptsRef.get().firstOrNull { it.entity.scriptId == scriptId }
+
+    // region Lock-free in-memory GM_* storage (read synchronously from JS thread, flushed async on IO)
+    fun getValueSync(scriptId: String, key: String): String? =
+        variableCache[scriptId]?.get(key)
+
+    fun listValuesSync(scriptId: String): List<String> =
+        variableCache[scriptId]?.keys?.sorted().orEmpty()
+
+    fun getValuesSync(scriptId: String, keys: List<String>?): Map<String, String> {
+        val map = variableCache[scriptId] ?: return emptyMap()
+        if (keys == null) return HashMap(map)
+        val result = LinkedHashMap<String, String>()
+        keys.forEach { k -> map[k]?.let { result[k] = it } }
+        return result
+    }
+
+    fun setValue(scriptId: String, key: String, serializedValue: String) {
+        val bucket = variableCache.computeIfAbsent(scriptId) { ConcurrentHashMap() }
+        bucket[key] = serializedValue
+        scope.launch {
+            val (inlineVal, filePath) = storage.prepareVariableForDb(scriptId, key, serializedValue)
+            userScriptDao.upsertVariable(scriptId, key, inlineVal, filePath)
+        }
+    }
+
+    fun deleteValue(scriptId: String, key: String) {
+        variableCache[scriptId]?.remove(key)
+        scope.launch {
+            userScriptDao.deleteVariable(scriptId, key)
+            storage.deleteVariableFile(scriptId, key)
+        }
+    }
+    // endregion
+
+    // region Per-tab GM_registerMenuCommand
+    fun registerMenuCommand(tabId: String, command: RegisteredMenuCommand) {
+        val bucket = tabMenuCommands.computeIfAbsent(tabId) { LinkedHashMap() }
+        synchronized(bucket) {
+            bucket[command.commandId] = command
+        }
+    }
+
+    fun unregisterMenuCommand(tabId: String, commandId: String) {
+        val bucket = tabMenuCommands[tabId] ?: return
+        synchronized(bucket) {
+            bucket.remove(commandId)
+        }
+    }
+
+    fun getMenuCommandsForTab(tabId: String): List<RegisteredMenuCommand> {
+        val bucket = tabMenuCommands[tabId] ?: return emptyList()
+        return synchronized(bucket) { bucket.values.toList() }
+    }
+
+    fun clearMenuCommandsForTab(tabId: String) {
+        tabMenuCommands.remove(tabId)
+    }
+    // endregion
+
+    suspend fun fetchAndParseFromUrl(url: String): ParsedUserScript? = withContext(Dispatchers.IO) {
+        val cleanUrl = url.trim()
+        if (!cleanUrl.startsWith("http://", ignoreCase = true) &&
+            !cleanUrl.startsWith("https://", ignoreCase = true)
+        ) {
+            return@withContext null
+        }
+        val body = runCatching {
+            val req = Request.Builder().url(cleanUrl).get().build()
+            val client = okHttpClient.newBuilder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use null
+                val bytes = readBoundedBytes(resp.body.byteStream(), MAX_DEP_BYTES) ?: return@use null
+                String(bytes, Charsets.UTF_8)
+            }
+        }.getOrNull() ?: return@withContext null
+
+        UserScriptHeaderParser.parse(body, fallbackUrl = cleanUrl)
+    }
+
+    suspend fun installScript(parsed: ParsedUserScript): UserScriptEntity = withContext(Dispatchers.IO) {
+        val existing = userScriptDao.getScriptById(parsed.scriptId)
+        val contentPath = storage.writeScriptSource(parsed.scriptId, parsed.rawSource)
+        val now = System.currentTimeMillis()
+
+        val entity = UserScriptEntity(
+            id = existing?.id ?: 0L,
+            scriptId = parsed.scriptId,
+            name = parsed.name,
+            version = parsed.version,
+            contentPath = contentPath,
+            matches = encodeStringList(parsed.matches),
+            excludeMatches = encodeStringList(parsed.excludeMatches),
+            includes = encodeStringList(parsed.includes),
+            excludes = encodeStringList(parsed.excludes),
+            runAt = parsed.runAt,
+            requires = encodeStringList(parsed.requires),
+            resources = encodeStringMap(parsed.resources),
+            enabled = existing?.enabled ?: true,
+            flags = if (parsed.noFrames) FLAG_NO_FRAMES else 0,
+            grant = parsed.grantMask,
+            iconUrl = parsed.iconUrl,
+            homepageUrl = parsed.homepageUrl,
+            supportUrl = parsed.supportUrl,
+            downloadUrl = parsed.downloadUrl,
+            lastUpdatedAt = now,
+            createdAt = existing?.createdAt ?: now
+        )
+        userScriptDao.upsertScript(entity)
+
+        // Prefetch external @require / @resource assets best-effort.
+        parsed.requires.forEach { prefetchDependency(it) }
+        parsed.resources.values.forEach { prefetchDependency(it) }
+
+        reloadAllEnabled()
+        userScriptDao.getScriptById(parsed.scriptId) ?: entity
+    }
+
+    suspend fun setScriptEnabled(scriptId: String, enabled: Boolean) = withContext(Dispatchers.IO) {
+        val current = userScriptDao.getScriptById(scriptId) ?: return@withContext
+        userScriptDao.upsertScript(
+            current.copy(enabled = enabled, lastUpdatedAt = System.currentTimeMillis())
+        )
+        reloadAllEnabled()
+    }
+
+    suspend fun deleteScript(scriptId: String) = withContext(Dispatchers.IO) {
+        val current = userScriptDao.getScriptById(scriptId)
+        val vars = userScriptDao.getVariablesForScript(scriptId)
+        userScriptDao.deleteScriptById(scriptId) // ON DELETE CASCADE deletes variables rows
+        storage.deleteScriptSource(current?.contentPath)
+        storage.deleteAllVariableFiles(vars.map { it.valueFilePath })
+        variableCache.remove(scriptId)
+        reloadAllEnabled()
+    }
+
+    suspend fun reloadAllEnabled() = withContext(Dispatchers.IO) {
+        val enabledEntities = userScriptDao.observeEnabledScripts().first()
+        val loaded = ArrayList<LoadedUserScript>(enabledEntities.size)
+
+        for (entity in enabledEntities) {
+            val source = storage.readScriptSource(entity.contentPath)
+            if (source.isBlank()) continue
+
+            val requires = decodeStringList(entity.requires)
+            val resources = decodeStringMap(entity.resources)
+            val reqSources = requires.mapNotNull { storage.readCachedDependencyText(it) }
+            val resTexts = LinkedHashMap<String, String>()
+            val resDataUrls = LinkedHashMap<String, String>()
+            resources.forEach { (resName, resUrl) ->
+                storage.readCachedDependencyBytes(resUrl)?.let { bytes ->
+                    resTexts[resName] = String(bytes, Charsets.UTF_8)
+                    val mime = guessResourceMime(resUrl)
+                    resDataUrls[resName] = "data:$mime;base64,${Base64.getEncoder().encodeToString(bytes)}"
+                }
+            }
+
+            // Preload variables into memory mirror for lock-free synchronous GM_getValue().
+            val vars = userScriptDao.getVariablesForScript(entity.scriptId)
+            val bucket = ConcurrentHashMap<String, String>(vars.size)
+            vars.forEach { row ->
+                storage.readVariableValue(row)?.let { bucket[row.name] = it }
+            }
+            variableCache[entity.scriptId] = bucket
+
+            loaded += LoadedUserScript(
+                entity = entity,
+                sourceCode = source,
+                matches = decodeStringList(entity.matches),
+                excludeMatches = decodeStringList(entity.excludeMatches),
+                includes = decodeStringList(entity.includes),
+                excludes = decodeStringList(entity.excludes),
+                requires = requires,
+                resources = resources,
+                requiredSources = reqSources,
+                resourceTexts = resTexts,
+                resourceDataUrls = resDataUrls
+            )
+        }
+        enabledScriptsRef.set(loaded)
+        _scriptsRevision.value += 1L
+    }
+
+    private fun prefetchDependency(url: String) {
+        if (!url.startsWith("http://", ignoreCase = true) &&
+            !url.startsWith("https://", ignoreCase = true)
+        ) {
+            return
+        }
+        if (storage.readCachedDependencyBytes(url) != null) return
+        runCatching {
+            val req = Request.Builder().url(url).get().build()
+            val client = okHttpClient.newBuilder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val bytes = readBoundedBytes(resp.body.byteStream(), MAX_DEP_BYTES)
+                    if (bytes != null) {
+                        storage.writeCachedDependency(url, bytes)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray? {
+        val out = java.io.ByteArrayOutputStream()
+        val buf = ByteArray(16 * 1024)
+        var total = 0
+        while (true) {
+            val n = input.read(buf)
+            if (n <= 0) break
+            total += n
+            if (total > maxBytes) return null
+            out.write(buf, 0, n)
+        }
+        return out.toByteArray()
+    }
+
+    private fun encodeStringList(list: List<String>): String? =
+        if (list.isEmpty()) null else JSONArray(list).toString()
+
+    private fun decodeStringList(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { arr.optString(it, "") }.filter { it.isNotEmpty() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun encodeStringMap(map: Map<String, String>): String? {
+        if (map.isEmpty()) return null
+        val obj = JSONObject()
+        map.forEach { (k, v) -> obj.put(k, v) }
+        return obj.toString()
+    }
+
+    private fun decodeStringMap(raw: String?): Map<String, String> {
+        if (raw.isNullOrBlank()) return emptyMap()
+        return runCatching {
+            val obj = JSONObject(raw)
+            val result = LinkedHashMap<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                result[k] = obj.optString(k, "")
+            }
+            result
+        }.getOrDefault(emptyMap())
+    }
+
+    private fun guessResourceMime(url: String): String {
+        val lower = url.substringBefore('?').lowercase()
+        return when {
+            lower.endsWith(".css") -> "text/css"
+            lower.endsWith(".json") -> "application/json"
+            lower.endsWith(".png") -> "image/png"
+            lower.endsWith(".jpg") || lower.endsWith(".jpeg") -> "image/jpeg"
+            lower.endsWith(".svg") -> "image/svg+xml"
+            else -> "text/plain"
+        }
+    }
+
+    companion object {
+        const val FLAG_NO_FRAMES = 1 shl 0
+        private const val MAX_DEP_BYTES = 4 * 1024 * 1024 // 4 MB cap per @require/@resource
+    }
+}

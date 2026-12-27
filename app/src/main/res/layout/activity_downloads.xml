@@ -1,0 +1,168 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/downloadsRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/md_theme_surface"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/downloadsHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/md_theme_surfaceContainerLow"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/bar_min_height"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/space_xs"
+        android:paddingEnd="@dimen/space_xs">
+
+        <ImageButton
+            android:id="@+id/downloadsBackButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_nav_back"
+            android:padding="@dimen/space_md"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sym_arrow_back"
+            android:tint="@color/md_theme_onSurface" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_xs"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="@string/downloads_title"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleLarge"
+            android:textColor="@color/md_theme_onSurface" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/chooseSafDirButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="@string/downloads_dir_button"
+            android:textColor="?attr/colorPrimary" />
+    </LinearLayout>
+
+    <!-- Multi-Select Contextual Action Bar -->
+    <LinearLayout
+        android:id="@+id/selectionBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorPrimaryContainer"
+        android:gravity="center_vertical"
+        android:minHeight="52dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_xs"
+        android:visibility="gone">
+
+        <ImageButton
+            android:id="@+id/selectionCloseButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/cd_exit_selection"
+            android:padding="@dimen/space_md"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_sym_close"
+            android:tint="?attr/colorOnPrimaryContainer" />
+
+        <TextView
+            android:id="@+id/selectionCountText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+            android:textColor="?attr/colorOnPrimaryContainer" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/selectionSelectAllButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="@string/selection_select_all"
+            android:textColor="?attr/colorOnPrimaryContainer" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/selectionDeleteButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:text="@string/selection_delete"
+            android:textColor="@color/md_theme_error" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/downloadDirSummary"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/md_theme_surfaceContainerLow"
+        android:ellipsize="middle"
+        android:paddingHorizontal="@dimen/space_lg"
+        android:paddingBottom="@dimen/space_sm"
+        android:singleLine="true"
+        android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+        android:textColor="@color/md_theme_onSurfaceVariant" />
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/md_theme_outlineVariant" />
+
+    <!-- Empty State with Vector Illustration -->
+    <LinearLayout
+        android:id="@+id/emptyDownloadsView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="@dimen/space_2xl"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="64dp"
+            android:layout_height="64dp"
+            android:background="@drawable/bg_empty_icon_badge"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:padding="18dp"
+            android:src="@drawable/ic_sym_download"
+            android:tint="@color/md_theme_onSurfaceVariant" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_lg"
+            android:gravity="center"
+            android:text="@string/downloads_empty"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+            android:textColor="@color/md_theme_onSurface" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:gravity="center"
+            android:text="@string/empty_downloads_subtitle"
+            android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+            android:textColor="@color/md_theme_onSurfaceVariant" />
+    </LinearLayout>
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/downloadsRecyclerView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingHorizontal="@dimen/list_gutter"
+        android:paddingVertical="10dp" />
+</LinearLayout>

@@ -1,0 +1,94 @@
+package io.github.daisukikaffuchino.hoshimi
+
+import android.app.Activity
+import android.app.Application
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.os.Bundle
+import android.webkit.WebView
+import dagger.hilt.android.HiltAndroidApp
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
+import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
+import io.github.daisukikaffuchino.hoshimi.tabs.IncognitoProfileManager
+import io.github.daisukikaffuchino.hoshimi.tabs.TabStateStorage
+import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import javax.inject.Inject
+
+@HiltAndroidApp
+class HoshimiApplication : Application() {
+
+    @Inject
+    lateinit var preferences: BrowserPreferences
+
+    @Inject
+    lateinit var tabStateStorage: TabStateStorage
+
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    override fun onCreate() {
+        super.onCreate()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityPreCreated(activity: Activity, savedInstanceState: Bundle?) {
+                NipponThemeColors.applyToActivity(activity)
+            }
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+        createNotificationChannels()
+        appScope.launch(Dispatchers.IO) {
+            // Purge any leftover incognito temp state after an abnormal exit / crash.
+            tabStateStorage.purgeAllIncognitoStates()
+            runCatching { IncognitoProfileManager().forceDeleteStaleProfile() }
+        }
+        appScope.launch {
+            val snapshot = runCatching { preferences.settingsFlow.first() }.getOrNull() ?: return@launch
+            NipponThemeColors.saveCachedId(this@HoshimiApplication, snapshot.themeColorId)
+            AppNightModeHelper.apply(this@HoshimiApplication, snapshot.nightMode)
+            WebView.setWebContentsDebuggingEnabled(snapshot.webDebuggingEnabled)
+        }
+    }
+
+    private fun createNotificationChannels() {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+        val channels = listOf(
+            NotificationChannel(
+                CHANNEL_DOWNLOADS,
+                getString(R.string.channel_downloads_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.channel_downloads_desc)
+            },
+            NotificationChannel(
+                CHANNEL_READ_ALOUD,
+                getString(R.string.channel_read_aloud_name),
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = getString(R.string.channel_read_aloud_desc)
+            },
+            NotificationChannel(
+                CHANNEL_ALERTS,
+                getString(R.string.channel_alerts_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = getString(R.string.channel_alerts_desc)
+            }
+        )
+        manager.createNotificationChannels(channels)
+    }
+
+    companion object {
+        const val CHANNEL_DOWNLOADS = "hoshimi_downloads"
+        const val CHANNEL_READ_ALOUD = "hoshimi_read_aloud"
+        const val CHANNEL_ALERTS = "hoshimi_alerts"
+    }
+}

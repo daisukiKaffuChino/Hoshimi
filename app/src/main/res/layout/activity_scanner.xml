@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/scannerRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/hoshimi_scanner_bg">
+
+    <TextureView
+        android:id="@+id/cameraTextureView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <io.github.daisukikaffuchino.hoshimi.scanner.ViewfinderView
+        android:id="@+id/viewfinderView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <LinearLayout
+        android:id="@+id/scannerTopBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/bar_min_height"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="4dp">
+
+        <ImageButton
+            android:id="@+id/scannerBackButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/cd_nav_back"
+            android:src="@drawable/ic_sym_arrow_back"
+            android:tint="@color/hoshimi_scanner_overlay_fg" />
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/scanner_title"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+            android:textColor="@color/hoshimi_scanner_overlay_fg" />
+
+        <ImageButton
+            android:id="@+id/scannerGalleryButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/scanner_gallery"
+            android:src="@drawable/ic_sym_photo_library"
+            android:tint="@color/hoshimi_scanner_overlay_fg" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:id="@+id/scannerBottomBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:paddingHorizontal="@dimen/space_lg"
+        android:paddingBottom="36dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/space_lg"
+            android:gravity="center"
+            android:text="@string/scanner_hint"
+            android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+            android:textColor="@color/hoshimi_scanner_overlay_fg" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/scannerTorchButton"
+            style="@style/Widget.Material3.Button.TextButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/touch_target_min"
+            android:paddingHorizontal="20dp"
+            android:text="@string/scanner_torch_off"
+            android:textColor="@color/hoshimi_scanner_overlay_fg"
+            app:backgroundTint="@color/hoshimi_scanner_pill_bg"
+            app:cornerRadius="@dimen/radius_full"
+            app:icon="@drawable/ic_sym_flashlight_off"
+            app:iconTint="@color/hoshimi_scanner_overlay_fg" />
+    </LinearLayout>
+</FrameLayout>

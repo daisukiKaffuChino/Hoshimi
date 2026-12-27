@@ -1,0 +1,1214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/rootContainer"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/md_theme_surface"
+    android:descendantFocusability="beforeDescendants"
+    android:focusableInTouchMode="true">
+
+    <LinearLayout
+        android:id="@+id/browserContent"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:orientation="vertical">
+
+        <!-- Classic Top Address Bar (Option 1A + 2B: 12dp restrained crisp corners) -->
+        <LinearLayout
+            android:id="@+id/topBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/md_theme_surfaceContainerLow"
+            android:gravity="center_vertical"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/space_sm"
+            android:paddingVertical="6dp">
+
+            <!-- Seamless borderless top bar shown on about:home (no address input box) -->
+            <LinearLayout
+                android:id="@+id/homeTopBar"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:minHeight="@dimen/touch_target_min"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
+                <ImageButton
+                    android:id="@+id/homeScanButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_omnibox_scan"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_qr_code_scanner"
+                    android:tint="@color/md_theme_onSurfaceVariant" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:id="@+id/addressPill"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_address_pill"
+                android:gravity="center_vertical"
+                android:minHeight="@dimen/touch_target_min"
+                android:orientation="horizontal">
+
+                <ImageButton
+                    android:id="@+id/securityButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_security_status"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_search"
+                    android:tint="@color/md_theme_onSurfaceVariant" />
+
+                <EditText
+                    android:id="@+id/addressInput"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@null"
+                    android:ellipsize="end"
+                    android:hint="@string/address_bar_hint"
+                    android:imeOptions="actionGo"
+                    android:importantForAutofill="no"
+                    android:inputType="textUri"
+                    android:minHeight="@dimen/touch_target_min"
+                    android:paddingHorizontal="@dimen/space_xs"
+                    android:selectAllOnFocus="true"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.BodyLarge"
+                    android:textColor="@color/md_theme_onSurface"
+                    android:textColorHint="@color/md_theme_onSurfaceVariant" />
+
+                <ImageButton
+                    android:id="@+id/addressClearButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_clear_address"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_close"
+                    android:tint="@color/md_theme_onSurfaceVariant"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/addressScanButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_omnibox_scan"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_qr_code_scanner"
+                    android:tint="@color/md_theme_onSurfaceVariant"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/addressGoButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_omnibox_go"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_chevron_right"
+                    android:tint="@color/md_theme_onSurfaceVariant"
+                    android:visibility="gone" />
+
+                <ImageButton
+                    android:id="@+id/addressActionButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_nav_reload"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_refresh"
+                    android:tint="@color/md_theme_onSurfaceVariant" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Material 3 thin page loading progress bar -->
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/loadProgressBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:max="100"
+            android:progress="0"
+            android:visibility="gone"
+            app:indicatorColor="?attr/colorPrimary"
+            app:trackColor="@android:color/transparent"
+            app:trackThickness="2dp" />
+
+        <View
+            android:id="@+id/topBarDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/md_theme_outlineVariant" />
+
+        <!-- Inline Find-in-Page bar (48dp touch targets + Material Symbols Rounded) -->
+        <LinearLayout
+            android:id="@+id/findBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/md_theme_surfaceContainer"
+            android:gravity="center_vertical"
+            android:minHeight="52dp"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_sm"
+            android:paddingEnd="@dimen/space_xs"
+            android:paddingVertical="@dimen/space_xs"
+            android:visibility="gone">
+
+            <EditText
+                android:id="@+id/findQueryInput"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="@drawable/bg_address_pill"
+                android:hint="@string/find_in_page_hint"
+                android:imeOptions="actionSearch"
+                android:importantForAutofill="no"
+                android:inputType="text"
+                android:minHeight="@dimen/touch_target_min"
+                android:paddingHorizontal="@dimen/space_md"
+                android:singleLine="true"
+                android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                android:textColor="@color/md_theme_onSurface"
+                android:textColorHint="@color/md_theme_onSurfaceVariant" />
+
+            <TextView
+                android:id="@+id/findMatchesLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_sm"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:text="0/0"
+                android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+                android:textColor="@color/md_theme_onSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/findPrevButton"
+                android:layout_width="@dimen/touch_target_min"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_find_prev"
+                android:padding="@dimen/space_md"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_keyboard_arrow_up"
+                android:tint="@color/md_theme_onSurface" />
+
+            <ImageButton
+                android:id="@+id/findNextButton"
+                android:layout_width="@dimen/touch_target_min"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_find_next"
+                android:padding="@dimen/space_md"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_keyboard_arrow_down"
+                android:tint="@color/md_theme_onSurface" />
+
+            <ImageButton
+                android:id="@+id/findCloseButton"
+                android:layout_width="@dimen/touch_target_min"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_find_close"
+                android:padding="@dimen/space_md"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_close"
+                android:tint="@color/md_theme_onSurface" />
+        </LinearLayout>
+
+        <!-- Incognito isolation banner -->
+        <LinearLayout
+            android:id="@+id/incognitoBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/hoshimi_incognito_surface_container"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_md"
+            android:paddingEnd="@dimen/space_xs"
+            android:paddingVertical="@dimen/space_xs"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="@dimen/icon_size_sm"
+                android:layout_height="@dimen/icon_size_sm"
+                android:layout_marginEnd="@dimen/space_sm"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_incognito"
+                android:tint="@color/hoshimi_incognito_accent" />
+
+            <TextView
+                android:id="@+id/incognitoBannerText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/incognito_banner_isolated"
+                android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+                android:textColor="@color/hoshimi_incognito_fg" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/incognitoExitButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/touch_target_min"
+                android:text="@string/incognito_banner_exit"
+                android:textColor="@color/hoshimi_incognito_accent" />
+        </LinearLayout>
+
+        <!-- Renderer crash recovery banner -->
+        <LinearLayout
+            android:id="@+id/crashBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/md_theme_errorContainer"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_md"
+            android:paddingEnd="@dimen/space_xs"
+            android:paddingVertical="@dimen/space_xs"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/crashBannerText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="@string/renderer_crash_banner_title"
+                android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                android:textColor="@color/md_theme_onErrorContainer" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/crashReloadButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/touch_target_min"
+                android:text="@string/renderer_crash_reload"
+                android:textColor="@color/md_theme_onErrorContainer" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/crashHomeButton"
+                style="@style/Widget.Material3.Button.TextButton"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/touch_target_min"
+                android:text="@string/renderer_crash_home"
+                android:textColor="@color/md_theme_onErrorContainer" />
+        </LinearLayout>
+
+        <!-- Content host anchoring WebView and top dropdown overlays flush below address bar -->
+        <FrameLayout
+            android:id="@+id/contentHost"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1">
+
+            <!-- Dedicated FrameLayout WebView host container (never ViewPager2) -->
+            <FrameLayout
+                android:id="@+id/webViewContainer"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent" />
+
+            <!-- Unified Omnibox Suggestions Dropdown Overlay -->
+            <FrameLayout
+                android:id="@+id/omniboxOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/md_theme_scrim"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone">
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/omniboxCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:cardBackgroundColor="@color/md_theme_surfaceContainerLowest"
+                    app:cardElevation="4dp"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Hoshimi.TopDropdown"
+                    app:strokeWidth="0dp">
+
+                    <androidx.recyclerview.widget.RecyclerView
+                        android:id="@+id/omniboxRecyclerView"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:clipToPadding="false"
+                        android:nestedScrollingEnabled="true"
+                        android:paddingVertical="4dp" />
+                </com.google.android.material.card.MaterialCardView>
+            </FrameLayout>
+
+            <!-- Top-Left Security Shield Page Info Dropdown Panel -->
+            <FrameLayout
+                android:id="@+id/pageInfoOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@color/md_theme_scrim"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone">
+
+                <com.google.android.material.card.MaterialCardView
+                    android:id="@+id/pageInfoCard"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="top"
+                    android:clickable="true"
+                    android:focusable="true"
+                    app:cardBackgroundColor="@color/md_theme_surfaceContainerLowest"
+                    app:cardElevation="4dp"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Hoshimi.TopDropdown"
+                    app:strokeWidth="0dp">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:paddingTop="@dimen/space_md"
+                        android:paddingBottom="@dimen/space_sm">
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:gravity="top"
+                            android:orientation="horizontal"
+                            android:paddingStart="20dp"
+                            android:paddingEnd="@dimen/space_sm"
+                            android:paddingBottom="@dimen/space_sm">
+
+                            <LinearLayout
+                                android:layout_width="0dp"
+                                android:layout_height="wrap_content"
+                                android:layout_weight="1"
+                                android:orientation="vertical"
+                                android:paddingEnd="@dimen/space_sm">
+
+                                <TextView
+                                    android:id="@+id/pageInfoTitle"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium" />
+
+                                <TextView
+                                    android:id="@+id/pageInfoUrl"
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="2dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+                                    android:textColor="@color/md_theme_tertiary" />
+                            </LinearLayout>
+
+                            <ImageButton
+                                android:id="@+id/pageInfoHistoryButton"
+                                style="@style/Widget.Hoshimi.ToolbarIconButton"
+                                android:layout_width="@dimen/touch_target_min"
+                                android:layout_height="@dimen/touch_target_min"
+                                android:contentDescription="@string/cd_page_history"
+                                android:src="@drawable/ic_sym_history"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <ImageButton
+                                android:id="@+id/pageInfoQrButton"
+                                style="@style/Widget.Hoshimi.ToolbarIconButton"
+                                android:layout_width="@dimen/touch_target_min"
+                                android:layout_height="@dimen/touch_target_min"
+                                android:contentDescription="@string/cd_page_qr"
+                                android:src="@drawable/ic_sym_qr_code"
+                                android:tint="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <TextView
+                            android:id="@+id/pageInfoCertAction"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:paddingHorizontal="20dp"
+                            android:text="@string/page_info_view_cert"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.BodyLarge"
+                            android:textColor="?attr/colorPrimary" />
+
+                        <TextView
+                            android:id="@+id/pageInfoCookiesAction"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:paddingHorizontal="20dp"
+                            android:text="@string/page_info_view_cookies"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.BodyLarge"
+                            android:textColor="?attr/colorPrimary" />
+
+                        <TextView
+                            android:id="@+id/pageInfoSiteSettingsAction"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:paddingHorizontal="20dp"
+                            android:text="@string/page_info_site_settings"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.BodyLarge"
+                            android:textColor="?attr/colorPrimary" />
+
+                        <TextView
+                            android:id="@+id/pageInfoScriptsAction"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:paddingHorizontal="20dp"
+                            android:text="@string/page_info_view_scripts"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.BodyLarge"
+                            android:textColor="?attr/colorPrimary" />
+
+                        <TextView
+                            android:id="@+id/pageInfoReadModeAction"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="?attr/selectableItemBackground"
+                            android:gravity="center_vertical"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:paddingHorizontal="20dp"
+                            android:text="@string/page_info_read_mode"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.BodyLarge"
+                            android:textColor="?attr/colorPrimary" />
+                    </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
+            </FrameLayout>
+        </FrameLayout>
+
+        <!-- Abnormal-exit session recovery banner (anchored right above bottom bar) -->
+        <LinearLayout
+            android:id="@+id/sessionRecoveryBanner"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/md_theme_surfaceContainerHigh"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/md_theme_outlineVariant" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingStart="@dimen/space_md"
+                android:paddingEnd="@dimen/space_xs"
+                android:paddingVertical="@dimen/space_xs">
+
+                <TextView
+                    android:id="@+id/sessionRecoveryText"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                    android:textColor="@color/md_theme_onSurface" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sessionRecoveryRestoreButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/touch_target_min"
+                    android:text="@string/session_recovery_restore"
+                    android:textColor="?attr/colorPrimary" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/sessionRecoveryDismissButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/touch_target_min"
+                    android:text="@string/session_recovery_dismiss"
+                    android:textColor="@color/md_theme_onSurfaceVariant" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <View
+            android:id="@+id/bottomBarDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/md_theme_outlineVariant" />
+
+        <!-- Classic 5-Icon Bottom Toolbar (Back / Forward / Home / Tabs / Menu) -->
+        <LinearLayout
+            android:id="@+id/bottomBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/md_theme_surfaceContainerLow"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/bar_min_height"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/space_xs">
+
+            <ImageButton
+                android:id="@+id/backButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_nav_back"
+                android:minHeight="@dimen/touch_target_min"
+                android:padding="@dimen/space_md"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_arrow_back"
+                android:tint="@color/md_theme_onSurface" />
+
+            <ImageButton
+                android:id="@+id/forwardButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_nav_forward"
+                android:minHeight="@dimen/touch_target_min"
+                android:padding="@dimen/space_md"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_arrow_forward"
+                android:tint="@color/md_theme_onSurface" />
+
+            <ImageButton
+                android:id="@+id/homeButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_nav_home"
+                android:minHeight="@dimen/touch_target_min"
+                android:padding="@dimen/space_md"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_home"
+                android:tint="@color/md_theme_onSurface" />
+
+            <FrameLayout
+                android:id="@+id/tabCountButtonContainer"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/cd_tabs_button"
+                android:focusable="true"
+                android:minHeight="@dimen/touch_target_min">
+
+                <TextView
+                    android:id="@+id/tabCountButton"
+                    android:layout_width="20dp"
+                    android:layout_height="20dp"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_tab_count"
+                    android:gravity="center"
+                    android:importantForAccessibility="no"
+                    android:includeFontPadding="false"
+                    android:text="1"
+                    android:textColor="@color/md_theme_onSurface"
+                    android:textSize="10dp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <ImageButton
+                android:id="@+id/menuButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_nav_menu"
+                android:minHeight="@dimen/touch_target_min"
+                android:padding="@dimen/space_md"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_menu"
+                android:tint="@color/md_theme_onSurface" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Auto-shown media sniffing quick pill button -->
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/sniffQuickButton"
+        style="@style/Widget.Material3.Button.TonalButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="@dimen/space_lg"
+        android:layout_marginBottom="72dp"
+        android:minHeight="44dp"
+        android:text="@string/menu_sniffed_media_empty"
+        android:textColor="?attr/colorOnPrimaryContainer"
+        android:visibility="gone"
+        app:backgroundTint="?attr/colorPrimaryContainer"
+        app:icon="@drawable/ic_sym_movie"
+        app:iconSize="@dimen/icon_size_sm"
+        app:iconTint="?attr/colorOnPrimaryContainer" />
+
+    <!-- Customizable Material 3 Floating Quick-Action Button -->
+    <com.google.android.material.floatingactionbutton.FloatingActionButton
+        android:id="@+id/quickFabButton"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|end"
+        android:layout_marginEnd="@dimen/space_lg"
+        android:layout_marginBottom="72dp"
+        android:contentDescription="@string/cd_quick_fab"
+        android:src="@drawable/ic_sym_arrow_upward"
+        android:visibility="gone"
+        app:backgroundTint="?attr/colorPrimaryContainer"
+        app:shapeAppearanceOverlay="@style/ShapeAppearance.Hoshimi.LargeComponent"
+        app:tint="?attr/colorOnPrimaryContainer" />
+
+    <!-- 4-Column Icon Grid Menu Bottom Sheet (Option 1A) -->
+    <FrameLayout
+        android:id="@+id/menuOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/md_theme_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/menuSheet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_sheet_top"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/space_sm"
+            android:paddingTop="@dimen/space_sm"
+            android:paddingBottom="@dimen/space_md">
+
+            <View
+                android:layout_width="32dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="@dimen/space_md"
+                android:background="@drawable/bg_drag_handle" />
+
+            <ScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:overScrollMode="ifContentScrolls">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical">
+
+                    <!-- Row 1: Bookmark / Library / Downloads / Scan -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/menuBookmarkTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:id="@+id/menuBookmarkIcon"
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_bookmark_add"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:id="@+id/menuBookmarkLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_bookmark_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuBookmarksTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_bookmarks"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_bookmarks_tab"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuHistoryTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_history"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_history_tab"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuDownloadsTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_download"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_downloads_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 2: Desktop / Mark Ad / AdBlock / Tools -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/menuDesktopTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:id="@+id/menuDesktopIcon"
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_desktop_windows"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:id="@+id/menuDesktopLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_desktop_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuMarkAdTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_block"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_mark_ad"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuAdBlockTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_shield"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:id="@+id/menuAdBlockLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_adblock_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuToolsTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_build"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_tools_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 3: Share / AI / Settings / Exit -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/menuShareTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_share"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_share_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuAiTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_auto_awesome"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_ai_assistant"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuSettingsTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_settings"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_settings_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <LinearLayout
+                            android:id="@+id/menuExitTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_logout"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_exit_short"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <View
+                        android:layout_width="match_parent"
+                        android:layout_height="1dp"
+                        android:layout_marginHorizontal="@dimen/space_sm"
+                        android:layout_marginVertical="@dimen/space_sm"
+                        android:background="@color/md_theme_outlineVariant" />
+
+                    <!-- Secondary contextual actions (Vault / Sniffed Media / Script Commands) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="@dimen/space_xs">
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/menuVaultButton"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:text="@string/menu_password_vault"
+                            android:textColor="@color/md_theme_onSurface"
+                            app:icon="@drawable/ic_sym_key"
+                            app:iconGravity="textStart"
+                            app:iconSize="@dimen/icon_size_sm"
+                            app:iconTint="@color/md_theme_onSurfaceVariant" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/menuSniffedMediaButton"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:text="@string/menu_sniffed_media_empty"
+                            android:textColor="@color/md_theme_onSurface"
+                            app:icon="@drawable/ic_sym_movie"
+                            app:iconGravity="textStart"
+                            app:iconSize="@dimen/icon_size_sm"
+                            app:iconTint="@color/md_theme_onSurfaceVariant" />
+
+                        <com.google.android.material.button.MaterialButton
+                            android:id="@+id/menuScriptCommandsButton"
+                            style="@style/Widget.Material3.Button.TextButton"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:text="@string/menu_script_commands_empty"
+                            android:textColor="@color/md_theme_onSurface"
+                            app:icon="@drawable/ic_sym_terminal"
+                            app:iconGravity="textStart"
+                            app:iconSize="@dimen/icon_size_sm"
+                            app:iconTint="@color/md_theme_onSurfaceVariant" />
+                    </LinearLayout>
+                </LinearLayout>
+            </ScrollView>
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Tab switcher bottom-sheet overlay (upgraded to thumbnail grid in Module 3b) -->
+    <FrameLayout
+        android:id="@+id/tabSwitcherOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/md_theme_scrim"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <LinearLayout
+            android:id="@+id/tabSwitcherSheet"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom"
+            android:background="@drawable/bg_sheet_top"
+            android:clickable="true"
+            android:focusable="true"
+            android:orientation="vertical"
+            android:paddingHorizontal="14dp"
+            android:paddingTop="14dp"
+            android:paddingBottom="12dp">
+
+            <View
+                android:layout_width="32dp"
+                android:layout_height="4dp"
+                android:layout_gravity="center_horizontal"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:background="@drawable/bg_drag_handle" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingBottom="10dp">
+
+                <TextView
+                    android:id="@+id/tabSheetTitle"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+                    android:textColor="@color/md_theme_onSurface" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/closeAllIncognitoButton"
+                    style="@style/Widget.Material3.Button.TextButton"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/touch_target_min"
+                    android:text="@string/tabs_close_incognito"
+                    android:textColor="@color/md_theme_onSurfaceVariant"
+                    android:visibility="gone" />
+            </LinearLayout>
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/tabsRecyclerView"
+                android:layout_width="match_parent"
+                android:layout_height="408dp"
+                android:clipToPadding="false"
+                android:paddingHorizontal="2dp"
+                android:paddingBottom="6dp" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:paddingTop="8dp">
+
+                <ImageButton
+                    android:id="@+id/newIncognitoTabButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="@drawable/bg_incognito_icon_button"
+                    android:contentDescription="@string/tabs_new_incognito"
+                    android:padding="12dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_incognito"
+                    android:tint="@color/hoshimi_incognito_fg" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/newNormalTabButton"
+                    style="@style/Widget.Material3.Button.TonalButton"
+                    android:layout_width="0dp"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:layout_marginStart="10dp"
+                    android:layout_weight="1"
+                    android:insetTop="0dp"
+                    android:insetBottom="0dp"
+                    android:minHeight="@dimen/touch_target_min"
+                    android:text="@string/tabs_new_normal"
+                    app:icon="@drawable/ic_sym_add"
+                    app:iconGravity="textStart"
+                    app:shapeAppearanceOverlay="@style/ShapeAppearance.Hoshimi.MediumComponent" />
+            </LinearLayout>
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- Fullscreen HTML5 video overlay (adaptive aspect ratio, zero forced orientation lock) -->
+    <FrameLayout
+        android:id="@+id/fullscreenContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@color/hoshimi_fullscreen_video_bg"
+        android:visibility="gone" />
+</FrameLayout>

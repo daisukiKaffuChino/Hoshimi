@@ -1,0 +1,113 @@
+package io.github.daisukikaffuchino.hoshimi.webview
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.os.Build
+import android.util.AttributeSet
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.core.content.ContextCompat
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewFeature
+import io.github.daisukikaffuchino.hoshimi.R
+
+/**
+ * Core browser WebView component configured with hardened defaults and safe destruction.
+ */
+class HoshimiWebView @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+    defStyleAttr: Int = android.R.attr.webViewStyle
+) : WebView(context, attrs, defStyleAttr) {
+
+    val defaultMobileUserAgent: String
+
+    var lastRequestedUrl: String = ""
+        private set
+
+    var isDestroyedSafely: Boolean = false
+        private set
+
+    init {
+        defaultMobileUserAgent = settings.userAgentString.orEmpty()
+        configureDefaultSettings()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun configureDefaultSettings() {
+        settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            mediaPlaybackRequiresUserGesture = true
+            setSupportMultipleWindows(false)
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            allowFileAccess = false
+            allowContentAccess = true
+            safeBrowsingEnabled = true
+        }
+        isFocusable = true
+        isFocusableInTouchMode = true
+        setBackgroundColor(ContextCompat.getColor(context, R.color.md_theme_surface))
+        configureThemeDarkening()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun configureThemeDarkening() {
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)
+            }
+        } else {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK_STRATEGY)) {
+                WebSettingsCompat.setForceDarkStrategy(
+                    settings,
+                    WebSettingsCompat.DARK_STRATEGY_WEB_THEME_DARKENING_ONLY
+                )
+            }
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                WebSettingsCompat.setForceDark(
+                    settings,
+                    if (isDark) WebSettingsCompat.FORCE_DARK_ON else WebSettingsCompat.FORCE_DARK_OFF
+                )
+            }
+        }
+    }
+
+    override fun loadUrl(url: String) {
+        if (isDestroyedSafely) return
+        lastRequestedUrl = url
+        super.loadUrl(url)
+    }
+
+    override fun loadUrl(url: String, additionalHttpHeaders: MutableMap<String, String>) {
+        if (isDestroyedSafely) return
+        lastRequestedUrl = url
+        super.loadUrl(url, additionalHttpHeaders)
+    }
+
+    fun recordCurrentUrl(url: String?) {
+        if (!url.isNullOrBlank()) {
+            lastRequestedUrl = url
+        }
+    }
+
+    fun destroySafely() {
+        if (isDestroyedSafely) return
+        isDestroyedSafely = true
+        runCatching { stopLoading() }
+        runCatching { webChromeClient = null }
+        runCatching { webViewClient = WebViewClient() }
+        (parent as? ViewGroup)?.removeView(this)
+        runCatching { destroy() }
+    }
+}

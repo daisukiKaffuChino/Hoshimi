@@ -1,0 +1,319 @@
+package io.github.daisukikaffuchino.hoshimi.settings
+
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ArgbEvaluator
+import android.animation.ValueAnimator
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import android.util.TypedValue
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.slider.Slider
+import io.github.daisukikaffuchino.hoshimi.R
+import io.github.daisukikaffuchino.hoshimi.databinding.ItemAboutBrandHeroBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingActionBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingHeaderBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingSliderBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingSwitchBinding
+import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
+import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+
+class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff) {
+
+    private var pendingHighlightRowId: String? = null
+
+    fun highlightRow(rowId: String) {
+        pendingHighlightRowId = rowId
+        val idx = currentList.indexOfFirst { it.id == rowId }
+        if (idx >= 0) notifyItemChanged(idx, PAYLOAD_HIGHLIGHT)
+    }
+
+    override fun onBindViewHolder(
+        holder: RecyclerView.ViewHolder,
+        position: Int,
+        payloads: MutableList<Any>
+    ) {
+        if (payloads.contains(PAYLOAD_HIGHLIGHT)) {
+            if (pendingHighlightRowId != null && getItem(position).id == pendingHighlightRowId) {
+                pendingHighlightRowId = null
+                playHighlightAnimation(holder.itemView)
+            }
+            return
+        }
+        super.onBindViewHolder(holder, position, payloads)
+    }
+
+    override fun getItemViewType(position: Int): Int = when (getItem(position)) {
+        is SettingRow.Header -> TYPE_HEADER
+        is SettingRow.BrandHeroRow -> TYPE_BRAND_HERO
+        is SettingRow.SwitchRow -> TYPE_SWITCH
+        is SettingRow.ActionRow, is SettingRow.SingleChoiceRow -> TYPE_ACTION
+        is SettingRow.SliderRow -> TYPE_SLIDER
+    }
+
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+        val inflater = LayoutInflater.from(parent.context)
+        return when (viewType) {
+            TYPE_HEADER -> HeaderHolder(ItemSettingHeaderBinding.inflate(inflater, parent, false))
+            TYPE_BRAND_HERO -> BrandHeroHolder(ItemAboutBrandHeroBinding.inflate(inflater, parent, false))
+            TYPE_SWITCH -> SwitchHolder(ItemSettingSwitchBinding.inflate(inflater, parent, false))
+            TYPE_SLIDER -> SliderHolder(ItemSettingSliderBinding.inflate(inflater, parent, false))
+            else -> ActionHolder(ItemSettingActionBinding.inflate(inflater, parent, false))
+        }
+    }
+
+    override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        val row = getItem(position)
+        when (row) {
+            is SettingRow.Header -> (holder as HeaderHolder).bind(row)
+            is SettingRow.BrandHeroRow -> (holder as BrandHeroHolder).bind(row)
+            is SettingRow.SwitchRow -> (holder as SwitchHolder).bind(row)
+            is SettingRow.ActionRow -> (holder as ActionHolder).bindAction(row)
+            is SettingRow.SingleChoiceRow -> (holder as ActionHolder).bindSingleChoice(row)
+            is SettingRow.SliderRow -> (holder as SliderHolder).bind(row)
+        }
+        if (pendingHighlightRowId != null && row.id == pendingHighlightRowId) {
+            pendingHighlightRowId = null
+            playHighlightAnimation(holder.itemView)
+        }
+    }
+
+    private fun playHighlightAnimation(view: View) {
+        val ctx = view.context
+        val highlightColor = ThemeAttrColors.primaryContainer(ctx)
+        val restoreBackground = {
+            val outValue = TypedValue()
+            if (ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
+                view.setBackgroundResource(outValue.resourceId)
+            } else {
+                view.setBackgroundColor(Color.TRANSPARENT)
+            }
+        }
+
+        if (MotionTokens.isReducedMotionEnabled(ctx)) {
+            view.setBackgroundColor(highlightColor)
+            view.postDelayed({ restoreBackground() }, 650L)
+            return
+        }
+
+        ValueAnimator.ofObject(ArgbEvaluator(), highlightColor, Color.TRANSPARENT).apply {
+            duration = 900L
+            addUpdateListener { anim ->
+                view.setBackgroundColor(anim.animatedValue as Int)
+            }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) {
+                    restoreBackground()
+                }
+            })
+            start()
+        }
+    }
+
+    private class HeaderHolder(private val binding: ItemSettingHeaderBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(row: SettingRow.Header) {
+            binding.settingHeaderTitle.text = row.title
+        }
+    }
+
+    private class BrandHeroHolder(private val binding: ItemAboutBrandHeroBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(row: SettingRow.BrandHeroRow) {
+            binding.brandHeroTitle.text = row.title
+            binding.brandHeroSubtitle.text = row.subtitle
+            binding.brandHeroVersion.text = row.versionText
+        }
+    }
+
+    private class SwitchHolder(private val binding: ItemSettingSwitchBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(row: SettingRow.SwitchRow) {
+            binding.settingTitle.text = row.title
+            if (row.summary.isNotEmpty()) {
+                binding.settingSummary.visibility = View.VISIBLE
+                binding.settingSummary.text = row.summary
+            } else {
+                binding.settingSummary.visibility = View.GONE
+            }
+            binding.settingSwitch.isChecked = row.checked
+            binding.settingSwitch.isEnabled = row.enabled
+            binding.root.alpha = if (row.enabled) 1.0f else 0.42f
+            binding.root.isEnabled = row.enabled
+            binding.root.isClickable = row.enabled
+            binding.root.isFocusable = row.enabled
+            if (row.enabled) {
+                binding.root.setOnClickListener {
+                    val next = !binding.settingSwitch.isChecked
+                    binding.settingSwitch.isChecked = next
+                    row.onToggle(next)
+                }
+            } else {
+                binding.root.setOnClickListener(null)
+            }
+        }
+    }
+
+    private class ActionHolder(private val binding: ItemSettingActionBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bindAction(row: SettingRow.ActionRow) {
+            val ctx = binding.root.context
+            binding.settingTitle.text = row.title
+            bindSummary(row.summary)
+            if (row.iconRes != null) {
+                binding.settingIcon.visibility = View.VISIBLE
+                val sizePx = if (row.isAvatarIcon) {
+                    (28f * ctx.resources.displayMetrics.density).toInt()
+                } else {
+                    ctx.resources.getDimensionPixelSize(R.dimen.icon_size_md)
+                }
+                val lp = binding.settingIcon.layoutParams
+                if (lp.width != sizePx || lp.height != sizePx) {
+                    lp.width = sizePx
+                    lp.height = sizePx
+                    binding.settingIcon.layoutParams = lp
+                }
+                binding.settingIcon.imageTintList = if (row.tintIcon) {
+                    ColorStateList.valueOf(ContextCompat.getColor(ctx, R.color.md_theme_onSurfaceVariant))
+                } else {
+                    null
+                }
+                binding.settingIcon.setImageResource(row.iconRes)
+            } else {
+                binding.settingIcon.visibility = View.GONE
+            }
+            if (row.trailingSwatchColor != null) {
+                binding.settingColorSwatch.visibility = View.VISIBLE
+                val density = ctx.resources.displayMetrics.density
+                binding.settingColorSwatch.background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(row.trailingSwatchColor)
+                    setStroke((1 * density).toInt().coerceAtLeast(1), ContextCompat.getColor(ctx, R.color.md_theme_outlineVariant))
+                }
+            } else {
+                binding.settingColorSwatch.visibility = View.GONE
+            }
+            binding.settingChevron.visibility = if (row.showChevron) View.VISIBLE else View.GONE
+            binding.root.alpha = if (row.enabled) 1.0f else 0.42f
+
+            val interactive = row.clickable && row.enabled
+            if (interactive) {
+                restoreRippleBackground(binding.root)
+                binding.root.isClickable = true
+                binding.root.isFocusable = true
+                binding.root.setOnClickListener { row.onClick() }
+            } else {
+                binding.root.setOnClickListener(null)
+                binding.root.isClickable = false
+                binding.root.isFocusable = false
+                binding.root.background = null
+            }
+        }
+
+        fun bindSingleChoice(row: SettingRow.SingleChoiceRow) {
+            binding.settingTitle.text = row.title
+            bindSummary(row.currentLabel)
+            binding.settingIcon.visibility = View.GONE
+            binding.settingColorSwatch.visibility = View.GONE
+            binding.settingChevron.visibility = View.GONE
+            binding.root.alpha = if (row.enabled) 1.0f else 0.42f
+            if (row.enabled) {
+                restoreRippleBackground(binding.root)
+                binding.root.isClickable = true
+                binding.root.isFocusable = true
+                binding.root.setOnClickListener {
+                    MaterialAlertDialogBuilder(binding.root.context)
+                        .setTitle(row.title)
+                        .setSingleChoiceItems(row.options.toTypedArray(), row.selectedIndex) { dialog, which ->
+                            dialog.dismiss()
+                            row.onSelected(which)
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+            } else {
+                binding.root.setOnClickListener(null)
+                binding.root.isClickable = false
+                binding.root.isFocusable = false
+                binding.root.background = null
+            }
+        }
+
+        private fun restoreRippleBackground(view: View) {
+            val outValue = TypedValue()
+            if (view.context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
+                view.setBackgroundResource(outValue.resourceId)
+            }
+        }
+
+        private fun bindSummary(summary: String) {
+            if (summary.isNotEmpty()) {
+                binding.settingSummary.visibility = View.VISIBLE
+                binding.settingSummary.text = summary
+            } else {
+                binding.settingSummary.visibility = View.GONE
+            }
+        }
+    }
+
+    private class SliderHolder(private val binding: ItemSettingSliderBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(row: SettingRow.SliderRow) {
+            binding.settingTitle.text = row.title
+            val safeStep = row.step.coerceAtLeast(1)
+            val safeMax = maxOf(
+                row.min + safeStep,
+                row.min + ((row.max - row.min) / safeStep) * safeStep
+            )
+            val snappedValue = (row.min + ((row.value - row.min + safeStep / 2) / safeStep) * safeStep)
+                .coerceIn(row.min, safeMax)
+
+            binding.settingSlider.clearOnChangeListeners()
+            binding.settingSlider.clearOnSliderTouchListeners()
+            binding.settingSlider.valueFrom = row.min.toFloat()
+            binding.settingSlider.valueTo = safeMax.toFloat()
+            binding.settingSlider.stepSize = safeStep.toFloat()
+            binding.settingSlider.value = snappedValue.toFloat()
+            binding.settingSlider.isEnabled = row.enabled
+            binding.root.alpha = if (row.enabled) 1.0f else 0.42f
+            binding.settingValueLabel.text = "${snappedValue}${row.unitSuffix}"
+
+            if (row.enabled) {
+                binding.settingSlider.addOnChangeListener { _, value, _ ->
+                    binding.settingValueLabel.text = "${value.toInt()}${row.unitSuffix}"
+                }
+                binding.settingSlider.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
+                    override fun onStartTrackingTouch(slider: Slider) = Unit
+                    override fun onStopTrackingTouch(slider: Slider) {
+                        row.onCommitted(slider.value.toInt())
+                    }
+                })
+            }
+        }
+    }
+
+    private object Diff : DiffUtil.ItemCallback<SettingRow>() {
+        override fun areItemsTheSame(oldItem: SettingRow, newItem: SettingRow): Boolean =
+            oldItem.id == newItem.id
+
+        override fun areContentsTheSame(oldItem: SettingRow, newItem: SettingRow): Boolean =
+            oldItem == newItem
+    }
+
+    companion object {
+        private const val TYPE_HEADER = 0
+        private const val TYPE_SWITCH = 1
+        private const val TYPE_ACTION = 2
+        private const val TYPE_SLIDER = 3
+        private const val TYPE_BRAND_HERO = 4
+        private const val PAYLOAD_HIGHLIGHT = "highlight"
+    }
+}
