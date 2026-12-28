@@ -33,7 +33,6 @@ class TabStateStorage @Inject constructor(
             val bytes = parcel.marshall()
             FileOutputStream(tmp).use { out ->
                 out.write(bytes)
-                out.fd.sync()
             }
             if (!tmp.renameTo(target)) {
                 tmp.copyTo(target, overwrite = true)

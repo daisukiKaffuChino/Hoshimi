@@ -30,6 +30,7 @@ import io.github.daisukikaffuchino.hoshimi.userscript.ScriptRunAt
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
@@ -60,27 +61,42 @@ class ShellGmBridgeHandler(
     @SuppressLint("RequiresFeature")
     override fun onGmXmlHttpRequest(grant: BridgeGrant, request: GmXhrRequest) {
         val tabManager = tabManagerProvider()
-        val targetView = tabManager.findWebViewByTabId(grant.tabId)
-        val cookieHeader: String? = if (!request.anonymous &&
+        val needsCookie = !request.anonymous &&
             request.headers.keys.none { it.equals("Cookie", ignoreCase = true) } &&
             (request.url.startsWith("http://", ignoreCase = true) || request.url.startsWith("https://", ignoreCase = true))
-        ) {
-            runCatching {
-                val cm = if (targetView != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                    WebViewCompat.getProfile(targetView).cookieManager
-                } else if (tabManager.isTabIncognito(grant.tabId)) {
-                    tabManager.getIncognitoCookieManager()
-                } else {
-                    CookieManager.getInstance()
-                }
-                cm?.getCookie(request.url)?.takeIf { it.isNotBlank() }
-            }.getOrNull()
-        } else {
-            null
-        }
-        val defaultUa = targetView?.settings?.userAgentString?.takeIf { it.isNotBlank() }
 
         activity.lifecycleScope.launch(Dispatchers.IO) {
+            val isIncognito = tabManager.isTabIncognito(grant.tabId)
+            val cachedUa = tabManager.userAgentForTab(grant.tabId)
+            val (cookieManager, defaultUa) = if (needsCookie || cachedUa.isNullOrBlank()) {
+                withContext(Dispatchers.Main) {
+                    val targetView = tabManager.findWebViewByTabId(grant.tabId)
+                    val resolvedUa = cachedUa?.takeIf { it.isNotBlank() }
+                        ?: targetView?.settings?.userAgentString?.takeIf { it.isNotBlank() }
+                    val cm = if (!needsCookie) {
+                        null
+                    } else {
+                        runCatching {
+                            if (targetView != null && WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+                                WebViewCompat.getProfile(targetView).cookieManager
+                            } else if (isIncognito) {
+                                tabManager.getIncognitoCookieManager()
+                            } else {
+                                CookieManager.getInstance()
+                            }
+                        }.getOrNull()
+                    }
+                    cm to resolvedUa
+                }
+            } else {
+                null to cachedUa
+            }
+            val cookieHeader: String? = if (needsCookie && cookieManager != null) {
+                runCatching { cookieManager.getCookie(request.url)?.takeIf { it.isNotBlank() } }.getOrNull()
+            } else {
+                null
+            }
+
             val timeoutMs = request.timeoutMs.coerceIn(1_000L, 120_000L)
             val client = okHttpClient.newBuilder()
                 .connectTimeout(timeoutMs, TimeUnit.MILLISECONDS)

@@ -81,6 +81,34 @@ class BridgeTokenRegistry(
         return grant
     }
 
+    /**
+     * Validates a token against the invoking grant's own tab origin (fail-closed if tab origin
+     * is missing/null, e.g. tab already closed or frozen).
+     */
+    fun validate(
+        token: String?,
+        requiredPermission: Long,
+        originForTabProvider: (tabId: String) -> String?
+    ): BridgeGrant? {
+        if (token.isNullOrEmpty() || token.length != TOKEN_HEX_LENGTH) return null
+        val grant = grantsByToken[token] ?: return null
+        if ((grant.grantMask and requiredPermission) != requiredPermission) {
+            return null
+        }
+        val tabOrigin = originForTabProvider(grant.tabId)
+        if (tabOrigin.isNullOrEmpty()) return null
+        if (grant.origin == ORIGIN_PREDICATE_SCOPED) {
+            if (tabOrigin.equals(INTERNAL_ORIGIN_DENY, ignoreCase = true) ||
+                grant.originPredicate?.invoke(tabOrigin) != true
+            ) {
+                return null
+            }
+        } else if (!grant.origin.equals(tabOrigin, ignoreCase = true)) {
+            return null
+        }
+        return grant
+    }
+
     fun revokeToken(token: String) {
         grantsByToken.remove(token)
     }

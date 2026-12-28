@@ -631,7 +631,7 @@ class ShellActivity : FragmentActivity(),
         if (isFinishing) {
             IncognitoSessionTransfer.clear()
         }
-        tabManager.destroy()
+        tabManager.destroy(preserveIncognitoProfile = !isFinishing)
         bridgeTokenRegistry.revokeAll()
         gmTokenRegistry.revokeAll()
         super.onDestroy()
@@ -719,14 +719,14 @@ class ShellActivity : FragmentActivity(),
             tokenRegistry = bridgeTokenRegistry,
             memoryStore = bridgeMemoryStore,
             listener = this,
-            currentOriginProvider = { managerRef?.currentActiveOrigin() },
+            tabOriginProvider = { tabId -> managerRef?.originForTab(tabId) },
             isTabIncognitoProvider = { tabId -> managerRef?.isTabIncognito(tabId) == true }
         )
         val gmBridge = HoshimiGmBridge(
             tokenRegistry = gmTokenRegistry,
             userScriptManager = userScriptManager,
             listener = gmBridgeHandler,
-            currentOriginProvider = { managerRef?.currentActiveOrigin() }
+            tabOriginProvider = { tabId -> managerRef?.originForTab(tabId) }
         )
         val siteConfigProvider: (String?) -> io.github.daisukikaffuchino.hoshimi.site.EffectiveSiteConfig =
             { url -> siteConfigRepository.resolveForUrl(url, globalSettings) }

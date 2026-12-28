@@ -396,6 +396,8 @@ object AdBlockRuleEngine {
                     if (domainsPart.isEmpty()) {
                         if (globalCosmetic.add(selector)) cosmeticCount++
                     } else {
+                        var hasPositiveDomain = false
+                        var hasNegativeDomain = false
                         domainsPart.split(',').forEach { rawDomain ->
                             val d = rawDomain.trim().lowercase()
                             if (d.isEmpty()) return@forEach
@@ -403,11 +405,16 @@ object AdBlockRuleEngine {
                                 val exc = d.substring(1)
                                 if (exc.isNotEmpty()) {
                                     domainCosmeticExceptions.getOrPut(exc) { HashSet() }.add(selector)
+                                    hasNegativeDomain = true
                                 }
                             } else {
                                 domainCosmetic.getOrPut(d) { ArrayList() }.add(selector)
                                 cosmeticCount++
+                                hasPositiveDomain = true
                             }
+                        }
+                        if (!hasPositiveDomain && hasNegativeDomain) {
+                            if (globalCosmetic.add(selector)) cosmeticCount++
                         }
                     }
                     return@forEach

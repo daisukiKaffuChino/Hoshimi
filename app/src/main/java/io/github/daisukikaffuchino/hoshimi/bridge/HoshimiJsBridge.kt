@@ -47,7 +47,7 @@ class HoshimiJsBridge(
     private val tokenRegistry: BridgeTokenRegistry,
     private val memoryStore: BridgeMemoryStore,
     private val listener: HoshimiBridgeListener,
-    private val currentOriginProvider: () -> String? = { null },
+    private val tabOriginProvider: (tabId: String) -> String? = { null },
     private val isTabIncognitoProvider: (tabId: String) -> Boolean = { false }
 ) {
 
@@ -56,7 +56,7 @@ class HoshimiJsBridge(
         val grant = tokenRegistry.validate(
             token = token,
             requiredPermission = BridgePermissions.SNAPSHOT_READ,
-            currentOrigin = currentOriginProvider()
+            originForTabProvider = tabOriginProvider
         ) ?: return ""
         val payload = parseJsonObject(payloadJson) ?: return ""
         val action = payload.optString("action", "")
@@ -86,7 +86,7 @@ class HoshimiJsBridge(
         val grant = tokenRegistry.validate(
             token = token,
             requiredPermission = requiredPermission,
-            currentOrigin = currentOriginProvider()
+            originForTabProvider = tabOriginProvider
         ) ?: return
 
         when (action) {

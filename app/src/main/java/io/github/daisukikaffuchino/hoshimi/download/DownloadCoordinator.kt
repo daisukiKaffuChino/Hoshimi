@@ -7,9 +7,11 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.DownloadDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.DownloadTaskEntity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -27,11 +29,12 @@ class DownloadCoordinator @Inject constructor(
     private val storageManager: DownloadStorageManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val runningJobs = ConcurrentHashMap<Long, Job>()
+    internal val jobRegistry = DownloadJobRegistry(scope)
+    internal var taskRunner: suspend (Long) -> Unit = { taskId -> chunkDownloader.executeTask(taskId) }
 
     val tasksFlow = downloadDao.observeTasks()
 
-    fun activeTaskCount(): Int = runningJobs.size
+    fun activeTaskCount(): Int = jobRegistry.activeCount()
 
     suspend fun enqueue(
         url: String,
@@ -60,22 +63,11 @@ class DownloadCoordinator @Inject constructor(
     }
 
     fun startTaskInService(taskId: Long, onAllIdle: () -> Unit) {
-        if (runningJobs.containsKey(taskId)) return
-        val job = scope.launch {
-            try {
-                chunkDownloader.executeTask(taskId)
-            } finally {
-                runningJobs.remove(taskId)
-                if (runningJobs.isEmpty()) {
-                    onAllIdle()
-                }
-            }
-        }
-        runningJobs[taskId] = job
+        jobRegistry.start(taskId, taskRunner, onAllIdle)
     }
 
     suspend fun pauseTask(taskId: Long) {
-        runningJobs.remove(taskId)?.cancel()
+        jobRegistry.cancelAndJoin(taskId)
         withContext(Dispatchers.IO) {
             val task = downloadDao.getTask(taskId)
             if (task != null && (task.state == DownloadState.RUNNING || task.state == DownloadState.QUEUED)) {
@@ -85,8 +77,7 @@ class DownloadCoordinator @Inject constructor(
     }
 
     suspend fun pauseAllActive(): Int {
-        val ids = runningJobs.keys.toList()
-        ids.forEach { id -> runningJobs.remove(id)?.cancel() }
+        jobRegistry.cancelAndJoinAll()
         return withContext(Dispatchers.IO) {
             val active = downloadDao.getTasksByStates(listOf(DownloadState.RUNNING, DownloadState.QUEUED))
             val now = System.currentTimeMillis()
@@ -112,7 +103,7 @@ class DownloadCoordinator @Inject constructor(
     }
 
     suspend fun redownloadTask(taskId: Long) {
-        runningJobs.remove(taskId)?.cancel()
+        jobRegistry.cancelAndJoin(taskId)
         withContext(Dispatchers.IO) {
             val existing = downloadDao.getTask(taskId) ?: return@withContext
             storageManager.deleteArtifacts(existing.fileUri, existing.tempPath)
@@ -134,7 +125,7 @@ class DownloadCoordinator @Inject constructor(
     }
 
     suspend fun deleteTask(taskId: Long, deleteFile: Boolean = false) {
-        runningJobs.remove(taskId)?.cancel()
+        jobRegistry.cancelAndJoin(taskId)
         withContext(Dispatchers.IO) {
             val existing = downloadDao.getTask(taskId)
             if (deleteFile && existing != null) {
@@ -155,5 +146,46 @@ class DownloadCoordinator @Inject constructor(
             // Fallback if FGS launch is restricted in background: execute directly in coordinator scope.
             startTaskInService(taskId) {}
         }
+    }
+}
+
+internal class DownloadJobRegistry(private val scope: CoroutineScope) {
+    private val runningJobs = ConcurrentHashMap<Long, Job>()
+
+    fun activeCount(): Int = runningJobs.size
+
+    fun start(
+        taskId: Long,
+        runner: suspend (Long) -> Unit,
+        onAllIdle: () -> Unit
+    ): Boolean {
+        if (runningJobs.containsKey(taskId)) return false
+        lateinit var job: Job
+        job = scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                runner(taskId)
+            } finally {
+                runningJobs.remove(taskId, job)
+                if (runningJobs.isEmpty()) {
+                    onAllIdle()
+                }
+            }
+        }
+        if (runningJobs.putIfAbsent(taskId, job) != null) {
+            job.cancel()
+            return false
+        }
+        job.start()
+        return true
+    }
+
+    suspend fun cancelAndJoin(taskId: Long) {
+        runningJobs.remove(taskId)?.cancelAndJoin()
+    }
+
+    suspend fun cancelAndJoinAll() {
+        val jobs = runningJobs.keys.toList().mapNotNull { runningJobs.remove(it) }
+        jobs.forEach { it.cancel() }
+        jobs.forEach { it.join() }
     }
 }

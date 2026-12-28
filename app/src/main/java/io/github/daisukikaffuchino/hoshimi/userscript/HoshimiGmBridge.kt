@@ -41,7 +41,7 @@ class HoshimiGmBridge(
     private val tokenRegistry: BridgeTokenRegistry,
     private val userScriptManager: UserScriptManager,
     private val listener: HoshimiGmBridgeListener,
-    private val currentOriginProvider: () -> String?
+    private val tabOriginProvider: (tabId: String) -> String?
 ) {
     @JavascriptInterface
     fun call(token: String?, payloadJson: String?): String {
@@ -53,7 +53,7 @@ class HoshimiGmBridge(
         val grant = tokenRegistry.validate(
             token = token,
             requiredPermission = requiredPerm,
-            currentOrigin = currentOriginProvider()
+            originForTabProvider = tabOriginProvider
         ) ?: return ""
         val scriptId = grant.scriptId ?: return ""
 
@@ -110,7 +110,7 @@ class HoshimiGmBridge(
         val grant = tokenRegistry.validate(
             token = token,
             requiredPermission = requiredPerm,
-            currentOrigin = currentOriginProvider()
+            originForTabProvider = tabOriginProvider
         ) ?: return
         val scriptId = grant.scriptId ?: return
 

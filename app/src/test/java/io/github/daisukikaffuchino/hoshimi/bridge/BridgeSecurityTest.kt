@@ -121,4 +121,58 @@ class BridgeSecurityTest {
         assertEquals(1, snap.bookmarks.size)
         assertEquals("Kotlin", snap.bookmarks.first().title)
     }
+
+    @Test
+    fun validatesBackgroundTabAgainstItsOwnOriginAndFailsClosedWhenMissing() {
+        val registry = BridgeTokenRegistry()
+        val bgGrant = registry.issueToken(
+            tabId = "tab-bg",
+            origin = "https://download.example.com",
+            grantMask = BridgePermissions.BLOB_DOWNLOAD
+        )
+        val scopedGrant = registry.issueToken(
+            tabId = "tab-gm",
+            origin = BridgeTokenRegistry.ORIGIN_PREDICATE_SCOPED,
+            grantMask = BridgePermissions.INTERNAL_NAVIGATE,
+            originPredicate = { it.endsWith(".example.org") }
+        )
+
+        val origins = mapOf(
+            "tab-fg" to "https://news.other.net",
+            "tab-bg" to "https://download.example.com",
+            "tab-gm" to "https://sub.example.org"
+        )
+
+        // Background tab stays valid even when foreground tab is on a completely different origin
+        assertNotNull(
+            registry.validate(
+                token = bgGrant.token,
+                requiredPermission = BridgePermissions.BLOB_DOWNLOAD,
+                originForTabProvider = { tabId -> origins[tabId] }
+            )
+        )
+        assertNotNull(
+            registry.validate(
+                token = scopedGrant.token,
+                requiredPermission = BridgePermissions.INTERNAL_NAVIGATE,
+                originForTabProvider = { tabId -> origins[tabId] }
+            )
+        )
+
+        // Fail-closed when tab origin is missing (e.g. closed or frozen tab)
+        assertNull(
+            registry.validate(
+                token = bgGrant.token,
+                requiredPermission = BridgePermissions.BLOB_DOWNLOAD,
+                originForTabProvider = { null }
+            )
+        )
+        assertNull(
+            registry.validate(
+                token = scopedGrant.token,
+                requiredPermission = BridgePermissions.INTERNAL_NAVIGATE,
+                originForTabProvider = { null }
+            )
+        )
+    }
 }

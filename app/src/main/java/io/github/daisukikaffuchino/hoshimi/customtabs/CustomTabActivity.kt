@@ -28,13 +28,20 @@ import io.github.daisukikaffuchino.hoshimi.ui.isNightModeActive
 import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
+import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockResourceType
+import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockRuleEngine
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityCustomTabBinding
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
@@ -47,10 +54,15 @@ class CustomTabActivity : FragmentActivity() {
     @Inject
     lateinit var adBlockManager: AdBlockManager
 
+    @Inject
+    lateinit var preferences: BrowserPreferences
+
     private lateinit var binding: ActivityCustomTabBinding
     private var webView: HoshimiWebView? = null
     @Volatile
     private var currentUrl: String = ""
+    @Volatile
+    private var adBlockEnabled: Boolean = true
     private val renderCrashGuard = io.github.daisukikaffuchino.hoshimi.webview.RenderCrashGuard()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -70,6 +82,13 @@ class CustomTabActivity : FragmentActivity() {
         )
         setupControls()
         setupBackHandler()
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                preferences.settingsFlow.collect { settings ->
+                    adBlockEnabled = settings.adBlockEnabled
+                }
+            }
+        }
         mountWebView()
 
         val initialUrl = intent?.dataString.orEmpty().trim()
@@ -180,9 +199,22 @@ class CustomTabActivity : FragmentActivity() {
                 view: WebView?,
                 request: WebResourceRequest?
             ): android.webkit.WebResourceResponse? {
-                val reqUrl = request?.url?.toString().orEmpty()
-                if (reqUrl.isNotEmpty() && adBlockManager.shouldBlockRequest(reqUrl, currentUrl)) {
-                    return adBlockManager.createEmptyBlockedResponse()
+                if (request != null && !request.isForMainFrame && adBlockEnabled) {
+                    val reqUrl = request.url?.toString().orEmpty()
+                    if (reqUrl.isNotEmpty()) {
+                        val headers = request.requestHeaders
+                        val resourceType = AdBlockRuleEngine.inferResourceType(
+                            urlLower = reqUrl.lowercase(),
+                            acceptHeader = headerIgnoreCase(headers, "Accept"),
+                            requestedWithHeader = headerIgnoreCase(headers, "X-Requested-With"),
+                            secFetchDest = headerIgnoreCase(headers, "Sec-Fetch-Dest")
+                        )
+                        if (adBlockManager.shouldBlockRequest(reqUrl, currentUrl, tabId = null, resourceType = resourceType)) {
+                            return adBlockManager.createEmptyBlockedResponse(
+                                isImage = resourceType == AdBlockResourceType.IMAGE
+                            )
+                        }
+                    }
                 }
                 return super.shouldInterceptRequest(view, request)
             }
@@ -259,6 +291,12 @@ class CustomTabActivity : FragmentActivity() {
         binding.customTabTitle.text = url
         binding.customTabSubtitle.text = Uri.parse(url).host ?: url
         webView?.loadUrl(url)
+    }
+
+    private fun headerIgnoreCase(headers: Map<String, String>?, name: String): String? {
+        if (headers.isNullOrEmpty()) return null
+        headers[name]?.let { return it }
+        return headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
     }
 
     companion object {

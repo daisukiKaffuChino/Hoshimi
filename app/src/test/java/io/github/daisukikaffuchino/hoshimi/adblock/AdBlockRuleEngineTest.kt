@@ -188,4 +188,34 @@ class AdBlockRuleEngineTest {
         assertTrue(normalCss.contains("{display:none!important;}"))
         assertFalse(normalCss.contains("visibility:hidden"))
     }
+
+    @Test
+    fun supportsNegationOnlyAndMixedCosmeticDomainRules() {
+        val rules = """
+            ~example.com,~foo.org##.neg-ad
+            news.com,~vip.news.com##.mixed-ad
+        """.trimIndent()
+        val snapshot = AdBlockRuleEngine.compile(listOf(rules))
+
+        // Pure negation applies globally except on excluded domains (and their subdomains)
+        val otherCss = snapshot.cosmeticCssForDomain("other.net")
+        assertTrue(otherCss.contains(".neg-ad"))
+        assertFalse(otherCss.contains(".mixed-ad"))
+
+        val exampleCss = snapshot.cosmeticCssForDomain("sub.example.com")
+        assertFalse(exampleCss.contains(".neg-ad"))
+        assertFalse(exampleCss.contains(".mixed-ad"))
+
+        val fooCss = snapshot.cosmeticCssForDomain("foo.org")
+        assertFalse(fooCss.contains(".neg-ad"))
+
+        // Mixed rule applies only on positive domain and excludes negated subdomain
+        val newsCss = snapshot.cosmeticCssForDomain("news.com")
+        assertTrue(newsCss.contains(".neg-ad"))
+        assertTrue(newsCss.contains(".mixed-ad"))
+
+        val vipNewsCss = snapshot.cosmeticCssForDomain("vip.news.com")
+        assertTrue(vipNewsCss.contains(".neg-ad"))
+        assertFalse(vipNewsCss.contains(".mixed-ad"))
+    }
 }

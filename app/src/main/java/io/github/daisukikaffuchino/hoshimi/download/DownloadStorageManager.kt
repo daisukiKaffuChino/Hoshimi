@@ -23,11 +23,12 @@ import javax.inject.Singleton
  * 1. Default public Downloads (MediaStore `IS_PENDING=1` + `openFileDescriptor("rw")` random writes)
  * 2. User-selected SAF tree URI (private cache temp file random writes, then stream copy on finish)
  */
-sealed interface DownloadWriteTarget {
+interface DownloadWriteTarget {
     val fileUri: String?
     val tempPath: String?
 
     fun writeAtOffsetAndFlush(offset: Long, data: ByteArray, length: Int)
+    fun truncateToZero()
     fun finalizeTarget(fileName: String, mimeType: String): Uri?
     fun close()
 }
@@ -150,6 +151,12 @@ class DownloadStorageManager @Inject constructor(
         }
 
         @Synchronized
+        override fun truncateToZero() {
+            channel.truncate(0L)
+            channel.force(false)
+        }
+
+        @Synchronized
         override fun finalizeTarget(fileName: String, mimeType: String): Uri {
             runCatching { channel.force(true) }
             close()
@@ -189,6 +196,12 @@ class DownloadStorageManager @Inject constructor(
                 pos += written
             }
             // Mandatory flush BEFORE caller updates Room progress.
+            channel.force(false)
+        }
+
+        @Synchronized
+        override fun truncateToZero() {
+            channel.truncate(0L)
             channel.force(false)
         }
 

@@ -81,7 +81,7 @@ class TabManager(
     private val onImageLongPressed: (imageUrl: String) -> Unit = {},
     private val cosmeticScriptProvider: (url: String) -> String? = { null },
     private val ioScope: CoroutineScope,
-    private val incognitoProfileManager: IncognitoProfileManager = IncognitoProfileManager(),
+    private val incognitoProfileManager: IncognitoProfileManager = IncognitoProfileManager.createDefault(context),
     maxLiveWebViews: Int = MAX_LIVE_WEBVIEWS
 ) {
     private class LiveTabEntry(
@@ -110,10 +110,16 @@ class TabManager(
     private val liveEntries = LinkedHashMap<String, LiveTabEntry>()
     // Incognito freeze bundles live strictly in RAM (never written to disk).
     private val incognitoFrozenBundles = HashMap<String, Bundle>()
+    // Normal freeze bundles stay hot in RAM while background IO persists them to disk.
+    private val pendingNormalFrozenBundles = HashMap<String, Pair<Long, Bundle>>()
+    private var freezeGeneration: Long = 0L
     private val closedTabIds = ConcurrentHashMap.newKeySet<String>()
-    // Thread-safe snapshots read from Chromium IO thread inside `shouldInterceptRequest()`.
+    // Thread-safe snapshots read from Chromium IO thread & WebView JavaBridge thread.
     private val webViewToTabId = ConcurrentHashMap<HoshimiWebView, String>()
     private val webViewToPageUrl = ConcurrentHashMap<HoshimiWebView, String>()
+    private val tabIncognitoSnapshot = ConcurrentHashMap<String, Boolean>()
+    private val tabOriginSnapshot = ConcurrentHashMap<String, String>()
+    private val tabUserAgentSnapshot = ConcurrentHashMap<String, String>()
     private val activeOriginSnapshot = AtomicReference("")
     private var activeTabId: String? = null
 
@@ -142,7 +148,13 @@ class TabManager(
         liveEntries[tabId]?.webView?.takeIf { !it.isDestroyedSafely }
 
     fun isTabIncognito(tabId: String): Boolean =
-        records.firstOrNull { it.id == tabId }?.isIncognito == true
+        tabIncognitoSnapshot[tabId] == true
+
+    fun originForTab(tabId: String): String? =
+        tabOriginSnapshot[tabId]
+
+    fun userAgentForTab(tabId: String): String? =
+        tabUserAgentSnapshot[tabId]
 
     fun findTabIdForWebView(view: HoshimiWebView): String? =
         webViewToTabId[view]
@@ -169,6 +181,7 @@ class TabManager(
             lastVisitedAt = now
         )
         records += record
+        tabIncognitoSnapshot[record.id] = record.isIncognito
 
         if (activate) {
             activateTab(record.id, initialUrlOverride = resolvedUrl)
@@ -200,6 +213,7 @@ class TabManager(
                 ordering = idx,
                 lastVisitedAt = entity.lastVisitedAt
             )
+            tabIncognitoSnapshot[entity.id] = false
         }
 
         if (activateTab) {
@@ -247,8 +261,10 @@ class TabManager(
      */
     fun restoreSessionFromConfigChange(snapshot: SessionTransferSnapshot) {
         records.clear()
+        tabIncognitoSnapshot.clear()
         snapshot.normalTabs.forEach { rec ->
             records += rec.copy(isFrozen = true)
+            tabIncognitoSnapshot[rec.id] = false
         }
         restoreIncognitoTabs(snapshot.incognitoTabs)
         records.sortBy { it.ordering }
@@ -273,10 +289,12 @@ class TabManager(
                 lastVisitedAt = snap.lastVisitedAt
             )
             records += rec
+            tabIncognitoSnapshot[rec.id] = true
             if (snap.webViewBundle != null && !snap.webViewBundle.isEmpty) {
                 incognitoFrozenBundles[snap.id] = Bundle(snap.webViewBundle)
             }
         }
+        incognitoProfileManager.markProfileActive()
         reindexOrderings()
     }
 
@@ -368,6 +386,8 @@ class TabManager(
         val wasActive = (tabId == activeTabId)
         closedTabIds.add(tabId)
         incognitoFrozenBundles.remove(tabId)
+        pendingNormalFrozenBundles.remove(tabId)
+        tabIncognitoSnapshot.remove(tabId)
 
         teardownLiveEntry(tabId)
         thumbnailCache.remove(tabId)
@@ -415,6 +435,7 @@ class TabManager(
             incognitoFrozenBundles.remove(id)
             stateStorage.deleteState(rec?.stateFilePath)
             records.removeAll { it.id == id }
+            tabIncognitoSnapshot.remove(id)
             onTabCleared(id)
         }
         cleanupIncognitoIfNoneRemaining()
@@ -436,6 +457,7 @@ class TabManager(
         webViewToPageUrl[view] = url
         val origin = extractOrigin(url)
         entry.activeOriginRef.set(origin)
+        tabOriginSnapshot[tabId] = origin
         if (tabId == activeTabId) {
             activeOriginSnapshot.set(origin)
         }
@@ -451,6 +473,7 @@ class TabManager(
         applyEffectiveConfig(entry, url)
         val origin = extractOrigin(url)
         entry.activeOriginRef.set(origin)
+        tabOriginSnapshot[tabId] = origin
         if (tabId == activeTabId) {
             activeOriginSnapshot.set(origin)
         }
@@ -692,16 +715,20 @@ class TabManager(
         snapshotAllLiveNormalTabs()
     }
 
-    fun destroy() {
+    fun destroy(preserveIncognitoProfile: Boolean = false) {
         val hadIncognito = records.any { it.isIncognito }
         val ids = liveEntries.keys.toList()
         ids.forEach { teardownLiveEntry(it) }
         container.removeAllViews()
         freezePool.clear()
         thumbnailCache.clear()
+        pendingNormalFrozenBundles.clear()
+        tabIncognitoSnapshot.clear()
+        tabOriginSnapshot.clear()
+        tabUserAgentSnapshot.clear()
         tokenRegistry.revokeAll()
         gmTokenRegistry.revokeAll()
-        if (hadIncognito) {
+        if (!preserveIncognitoProfile && hadIncognito) {
             incognitoFrozenBundles.clear()
             stateStorage.purgeAllIncognitoStates()
             incognitoProfileManager.destroyProfileIfNoIncognitoTabs(0)
@@ -759,6 +786,10 @@ class TabManager(
         liveEntries[record.id] = entry
         webViewToTabId[webView] = record.id
         webViewToPageUrl[webView] = record.url
+        tabIncognitoSnapshot[record.id] = record.isIncognito
+        webView.settings.userAgentString?.takeIf { it.isNotBlank() }?.let { ua ->
+            tabUserAgentSnapshot[record.id] = ua
+        }
         rotateInternalBridgeSession(entry)
 
         // Enforce 4–5 live WebView memory cap BEFORE mounting heavy page content.
@@ -772,10 +803,13 @@ class TabManager(
         val restored = if (initialUrlOverride.isNullOrBlank()) {
             val savedBundle = if (record.isIncognito) {
                 incognitoFrozenBundles.remove(record.id)
-            } else if (!record.stateFilePath.isNullOrBlank()) {
-                stateStorage.readBundle(record.stateFilePath)
             } else {
-                null
+                pendingNormalFrozenBundles.remove(record.id)?.second
+                    ?: if (!record.stateFilePath.isNullOrBlank()) {
+                        stateStorage.readBundle(record.stateFilePath)
+                    } else {
+                        null
+                    }
             }
             savedBundle != null && webView.restoreState(savedBundle) != null
         } else {
@@ -790,6 +824,7 @@ class TabManager(
             applyEffectiveConfig(entry, restoredUrl)
             val origin = extractOrigin(restoredUrl)
             entry.activeOriginRef.set(origin)
+            tabOriginSnapshot[record.id] = origin
             if (record.id == activeTabId) {
                 activeOriginSnapshot.set(origin)
             }
@@ -803,19 +838,20 @@ class TabManager(
         if (!entry.webView.isDestroyedSafely) {
             thumbnailCache.capture(tabId, entry.webView)
         }
-        val bundle = Bundle()
-        val statePath = if (!entry.webView.isDestroyedSafely && entry.webView.saveState(bundle) != null) {
-            if (entry.isIncognito) {
-                incognitoFrozenBundles[tabId] = bundle
-                null
-            } else {
-                stateStorage.saveBundle(tabId, bundle, isIncognito = false)
-            }
-        } else {
-            null
-        }
         val latestUrl = entry.webView.url?.takeIf { it.isNotBlank() } ?: entry.webView.lastRequestedUrl
         val latestTitle = entry.webView.title?.trim().orEmpty()
+        val bundle = Bundle()
+        val savedOk = !entry.webView.isDestroyedSafely && entry.webView.saveState(bundle) != null
+        var pendingGen: Long? = null
+        if (savedOk) {
+            if (entry.isIncognito) {
+                incognitoFrozenBundles[tabId] = bundle
+            } else {
+                val gen = ++freezeGeneration
+                pendingGen = gen
+                pendingNormalFrozenBundles[tabId] = gen to bundle
+            }
+        }
 
         teardownLiveEntry(tabId)
 
@@ -824,11 +860,42 @@ class TabManager(
             val updated = current.copy(
                 url = latestUrl.ifBlank { current.url },
                 title = latestTitle.ifBlank { current.title },
-                isFrozen = true,
-                stateFilePath = statePath ?: current.stateFilePath
+                isFrozen = true
             )
             records[idx] = updated
             persistNormalTabAsync(updated)
+            if (savedOk && !entry.isIncognito && pendingGen != null) {
+                val gen = pendingGen
+                val bundleCopy = Bundle(bundle)
+                ioScope.launch(Dispatchers.IO) {
+                    if (closedTabIds.contains(tabId)) return@launch
+                    val path = stateStorage.saveBundle(tabId, bundleCopy, isIncognito = false)
+                    if (path != null && !closedTabIds.contains(tabId)) {
+                        tabDao.upsert(
+                            TabEntity(
+                                id = updated.id,
+                                url = updated.url,
+                                title = updated.title,
+                                stateFilePath = path,
+                                flags = updated.toFlags(),
+                                ordering = updated.ordering,
+                                lastVisitedAt = updated.lastVisitedAt
+                            )
+                        )
+                    }
+                    kotlinx.coroutines.withContext(Dispatchers.Main) {
+                        if (pendingNormalFrozenBundles[tabId]?.first == gen) {
+                            pendingNormalFrozenBundles.remove(tabId)
+                        }
+                        if (path != null) {
+                            val rIdx = records.indexOfFirst { it.id == tabId }
+                            if (rIdx >= 0) {
+                                records[rIdx] = records[rIdx].copy(stateFilePath = path)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -837,6 +904,8 @@ class TabManager(
         val entry = liveEntries.remove(tabId) ?: return
         webViewToTabId.remove(entry.webView)
         webViewToPageUrl.remove(entry.webView)
+        tabOriginSnapshot.remove(tabId)
+        tabUserAgentSnapshot.remove(tabId)
         clearInternalBridgeSession(entry)
         clearPagePhaseUserScripts(entry)
         clearPersistentDocumentStartUserScripts(entry)
@@ -858,9 +927,11 @@ class TabManager(
             syncPrivacyAndAdvancedScript(entry)
             registerDocumentStartCosmeticCss(entry, resolved)
         }
-        entry.activeOriginRef.set(extractOrigin(resolved))
+        val resolvedOrigin = extractOrigin(resolved)
+        entry.activeOriginRef.set(resolvedOrigin)
+        tabOriginSnapshot[entry.tabId] = resolvedOrigin
         if (entry.tabId == activeTabId) {
-            activeOriginSnapshot.set(entry.activeOriginRef.get())
+            activeOriginSnapshot.set(resolvedOrigin)
         }
         val extraHeaders = if (resolved.startsWith("http://", ignoreCase = true) ||
             resolved.startsWith("https://", ignoreCase = true)
@@ -1069,6 +1140,9 @@ class TabManager(
             defaultMobileUserAgent = entry.webView.defaultMobileUserAgent,
             isIncognito = entry.isIncognito
         )
+        entry.webView.settings.userAgentString?.takeIf { it.isNotBlank() }?.let { ua ->
+            tabUserAgentSnapshot[entry.tabId] = ua
+        }
     }
 
     private fun attachWebViewToContainer(webView: HoshimiWebView) {
@@ -1123,7 +1197,11 @@ class TabManager(
 
     private fun clearNormalTabsInMemory() {
         val normalIds = records.filter { !it.isIncognito }.map { it.id }
-        normalIds.forEach { teardownLiveEntry(it) }
+        normalIds.forEach { id ->
+            pendingNormalFrozenBundles.remove(id)
+            tabIncognitoSnapshot.remove(id)
+            teardownLiveEntry(id)
+        }
         records.removeAll { !it.isIncognito }
     }
 

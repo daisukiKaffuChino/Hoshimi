@@ -45,10 +45,12 @@ class HoshimiApplication : Application() {
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
         createNotificationChannels()
+        // Delete any stale incognito WebView Profile on the UI thread before any Activity opens one
+        // (short-circuits on a SharedPreferences dirty flag to avoid pre-warming Chromium unnecessarily).
+        runCatching { IncognitoProfileManager.createDefault(this).deleteStaleProfileIfNeeded() }
         appScope.launch(Dispatchers.IO) {
             // Purge any leftover incognito temp state after an abnormal exit / crash.
             tabStateStorage.purgeAllIncognitoStates()
-            runCatching { IncognitoProfileManager().forceDeleteStaleProfile() }
         }
         appScope.launch {
             val snapshot = runCatching { preferences.settingsFlow.first() }.getOrNull() ?: return@launch
