@@ -16,6 +16,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -86,12 +88,14 @@ class DownloadsActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityDownloadsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        enableEdgeToEdgeAndSyncBars()
 
-        setupInsets()
-        syncSystemBars()
+        binding.downloadsRoot.applySystemBarInsets(
+            headerView = binding.downloadsHeader,
+            contentView = binding.downloadsRecyclerView
+        )
         setupUi()
         setupBackDispatcher()
         observeRoomSsot()
@@ -111,40 +115,6 @@ class DownloadsActivity : FragmentActivity() {
             }
         }
         super.onDestroy()
-    }
-
-    private fun setupInsets() {
-        val baseHeaderTop = binding.downloadsHeader.paddingTop
-        val baseListLeft = binding.downloadsRecyclerView.paddingLeft
-        val baseListRight = binding.downloadsRecyclerView.paddingRight
-        val baseListBottom = binding.downloadsRecyclerView.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.downloadsRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            binding.downloadsHeader.setPadding(
-                binding.downloadsHeader.paddingLeft,
-                baseHeaderTop + bars.top,
-                binding.downloadsHeader.paddingRight,
-                binding.downloadsHeader.paddingBottom
-            )
-            binding.downloadsRecyclerView.setPadding(
-                baseListLeft + bars.left,
-                binding.downloadsRecyclerView.paddingTop,
-                baseListRight + bars.right,
-                baseListBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.downloadsRoot)
-    }
-
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
     }
 
     private fun setupBackDispatcher() {

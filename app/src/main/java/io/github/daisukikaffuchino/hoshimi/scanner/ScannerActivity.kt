@@ -14,6 +14,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -56,12 +58,14 @@ class ScannerActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityScannerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        enableEdgeToEdgeAndSyncBars(lightStatusBars = false, lightNavigationBars = false)
 
-        setupInsets()
-        syncSystemBars()
+        binding.scannerRoot.applySystemBarInsets(
+            headerView = binding.scannerTopBar,
+            contentView = binding.scannerBottomBar
+        )
         binding.scannerBackButton.setOnClickListener { finish() }
         binding.scannerGalleryButton.setOnClickListener {
             pickGalleryImage.launchSafely(
@@ -81,12 +85,6 @@ class ScannerActivity : FragmentActivity() {
         }
     }
 
-    private fun syncSystemBars() {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = false
-        controller.isAppearanceLightNavigationBars = false
-    }
-
     override fun onResume() {
         super.onResume()
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
@@ -103,30 +101,6 @@ class ScannerActivity : FragmentActivity() {
         cameraController?.stop()
         cameraController = null
         super.onPause()
-    }
-
-    private fun setupInsets() {
-        val baseTop = binding.scannerTopBar.paddingTop
-        val baseBottom = binding.scannerBottomBar.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.scannerRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            binding.scannerTopBar.setPadding(
-                binding.scannerTopBar.paddingLeft,
-                baseTop + bars.top,
-                binding.scannerTopBar.paddingRight,
-                binding.scannerTopBar.paddingBottom
-            )
-            binding.scannerBottomBar.setPadding(
-                binding.scannerBottomBar.paddingLeft,
-                binding.scannerBottomBar.paddingTop,
-                binding.scannerBottomBar.paddingRight,
-                baseBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.scannerRoot)
     }
 
     private fun startCamera() {

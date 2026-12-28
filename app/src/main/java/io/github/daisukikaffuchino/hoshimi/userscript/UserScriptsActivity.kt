@@ -17,6 +17,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -92,9 +93,9 @@ class UserScriptsActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityUserScriptsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        enableEdgeToEdgeAndSyncBars()
 
         binding.scriptsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.scriptsRecyclerView.adapter = adapter
@@ -104,7 +105,6 @@ class UserScriptsActivity : FragmentActivity() {
         binding.scriptsSaveButton.setOnClickListener { attemptSave() }
 
         setupInsets()
-        syncSystemBars()
         setupBackDispatcher()
         observeScripts()
 
@@ -158,14 +158,6 @@ class UserScriptsActivity : FragmentActivity() {
         outState.putBoolean(STATE_EDITOR_FROM_DETAIL, editorFromDetail)
         outState.putBoolean(STATE_DIRECT_ENTRY, directEntry)
         outState.putString(STATE_INITIAL_EDITOR_CONTENT, initialEditorContent)
-    }
-
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
     }
 
     private fun setupInsets() {

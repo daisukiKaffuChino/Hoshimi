@@ -15,6 +15,8 @@ import com.google.android.material.tabs.TabLayoutMediator
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityLibraryBinding
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 
 /**
  * `FragmentActivity` + `ViewPager2` + Material 3 `TabLayout` host for Bookmarks (page 0) and History (page 1).
@@ -26,48 +28,17 @@ class LibraryActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityLibraryBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        enableEdgeToEdgeAndSyncBars()
 
-        setupInsets()
-        syncSystemBars()
+        binding.libraryRoot.applySystemBarInsets(
+            headerView = binding.libraryHeader,
+            contentView = binding.libraryRoot,
+            includeIme = true
+        )
         setupPager(initialPage = intent.getIntExtra(EXTRA_INITIAL_PAGE, PAGE_BOOKMARKS))
         setupBackDispatcher()
-    }
-
-    private fun setupInsets() {
-        val baseHeaderTop = binding.libraryHeader.paddingTop
-        val baseRootBottom = binding.libraryRoot.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.libraryRoot) { view, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            binding.libraryHeader.setPadding(
-                binding.libraryHeader.paddingLeft,
-                baseHeaderTop + bars.top,
-                binding.libraryHeader.paddingRight,
-                binding.libraryHeader.paddingBottom
-            )
-            view.setPadding(
-                bars.left,
-                view.paddingTop,
-                bars.right,
-                baseRootBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.libraryRoot)
-    }
-
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
     }
 
     private fun setupPager(initialPage: Int) {

@@ -9,7 +9,6 @@ import android.view.View
 import android.view.ViewGroup
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
-import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -29,7 +28,6 @@ import io.github.daisukikaffuchino.hoshimi.cache.FaviconCache
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.BookmarkDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.BookmarkFolderEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.BookmarkItemEntity
-import io.github.daisukikaffuchino.hoshimi.databinding.DialogBookmarkEditorBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.FragmentBookmarksBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemLibraryRowBinding
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
@@ -120,12 +118,11 @@ class BookmarksFragment : Fragment() {
             onMoreClick = { row -> showRowActionDialog(row) }
         )
         binding.bookmarksRecyclerView.layoutManager = LinearLayoutManager(requireContext())
-        binding.bookmarksRecyclerView.itemAnimator = null
         binding.bookmarksRecyclerView.adapter = adapter
 
         binding.breadcrumbText.setOnClickListener { navigateUpFolder() }
         binding.addFolderButton.setOnClickListener { showAddFolderDialog() }
-        binding.addBookmarkButton.setOnClickListener { showAddBookmarkDialog() }
+        binding.addBookmarkButton.setOnClickListener { showBookmarkDialog(null) }
 
         binding.bookmarksSearchClearButton.setOnClickListener {
             binding.bookmarksSearchInput.setText("")
@@ -278,11 +275,15 @@ class BookmarksFragment : Fragment() {
                             }.map { BookmarkRow.ItemRow(it) }
                     }
                 }.collect { rows ->
-                    adapter.submitList(rows) {
-                        val b = _binding ?: return@submitList
-                        val isEmpty = rows.isEmpty()
-                        b.emptyBookmarksView.visibility = if (isEmpty) View.VISIBLE else View.GONE
-                        b.bookmarksRecyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+                    val b = _binding ?: return@collect
+                    if (rows.isEmpty()) {
+                        b.bookmarksRecyclerView.visibility = View.GONE
+                        b.emptyBookmarksView.visibility = View.VISIBLE
+                        adapter.submitList(emptyList())
+                    } else {
+                        b.emptyBookmarksView.visibility = View.GONE
+                        b.bookmarksRecyclerView.visibility = View.VISIBLE
+                        adapter.submitList(rows)
                     }
                 }
             }
@@ -349,7 +350,7 @@ class BookmarksFragment : Fragment() {
                     .setTitle(row.displayTitle)
                     .setItems(options) { _, which ->
                         when (which) {
-                            0 -> showEditBookmarkDialog(row.item)
+                            0 -> showBookmarkDialog(row.item)
                             1 -> showMoveBookmarkFolderPicker(row.item)
                             2 -> deleteRowsWithUndo(listOf(row))
                         }
@@ -383,68 +384,26 @@ class BookmarksFragment : Fragment() {
             }
         }
 
-    private fun showEditBookmarkDialog(item: BookmarkItemEntity) {
+    private fun showBookmarkDialog(existing: BookmarkItemEntity?) {
         val ctx = requireContext()
-        viewLifecycleOwner.lifecycleScope.launch {
-            val folderOptions = buildFolderOptions()
-            if (!isAdded) return@launch
-            var selectedFolderId: String? = item.folderId
-            val dialogBinding = DialogBookmarkEditorBinding.inflate(layoutInflater)
-            dialogBinding.bookmarkTitleInput.setText(item.title)
-            dialogBinding.bookmarkUrlInput.setText(item.url)
-            dialogBinding.bookmarkPinHomeCheckbox.isChecked = item.pinnedToHome
-
-            fun updateFolderLabel() {
-                val label = folderOptions.firstOrNull { it.first == selectedFolderId }?.second?.trim()?.removePrefix("└ ")
-                    ?: getString(R.string.bookmarks_root_folder)
-                dialogBinding.bookmarkFolderText.text = label
+        BookmarkEditorDialog.show(
+            context = ctx,
+            layoutInflater = layoutInflater,
+            scope = viewLifecycleOwner.lifecycleScope,
+            bookmarkDao = bookmarkDao,
+            existing = existing,
+            defaultFolderId = currentFolderId.value,
+            titleRes = if (existing == null) R.string.bookmarks_add_item else R.string.bookmark_dialog_edit_title,
+            isAlive = { isAdded },
+            resolveUrl = NavigationInputResolver::resolveUserInput,
+            invalidUrlMessageRes = null,
+            savedToastRes = if (existing == null) R.string.menu_bookmark_added else R.string.bookmark_updated_toast,
+            onDelete = if (existing != null) {
+                { item -> deleteRowsWithUndo(listOf(BookmarkRow.ItemRow(item))) }
+            } else {
+                null
             }
-            updateFolderLabel()
-
-            dialogBinding.bookmarkFolderRow.setOnClickListener {
-                val currentIdx = folderOptions.indexOfFirst { it.first == selectedFolderId }.coerceAtLeast(0)
-                MaterialDialogChoices.showSingleChoice(
-                    context = ctx,
-                    title = getString(R.string.bookmark_dialog_choose_folder),
-                    options = folderOptions.map { it.second },
-                    selectedIndex = currentIdx,
-                    onSelected = { idx ->
-                        selectedFolderId = folderOptions[idx].first
-                        updateFolderLabel()
-                    }
-                )
-            }
-
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle(R.string.bookmark_dialog_edit_title)
-                .setView(dialogBinding.root)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    val rawUrl = dialogBinding.bookmarkUrlInput.text?.toString()?.trim().orEmpty()
-                    if (rawUrl.isNotEmpty()) {
-                        val resolvedUrl = NavigationInputResolver.resolveUserInput(rawUrl)
-                        val title = dialogBinding.bookmarkTitleInput.text?.toString()?.trim().orEmpty().ifEmpty { resolvedUrl }
-                        val pinned = dialogBinding.bookmarkPinHomeCheckbox.isChecked
-                        val now = System.currentTimeMillis()
-                        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                            bookmarkDao.upsertItem(
-                                item.copy(
-                                    title = title,
-                                    url = resolvedUrl,
-                                    folderId = selectedFolderId,
-                                    pinnedToHome = pinned,
-                                    lastUpdatedAt = now
-                                )
-                            )
-                        }
-                        Toast.makeText(ctx, R.string.bookmark_updated_toast, Toast.LENGTH_SHORT).show()
-                    }
-                }
-                .setNeutralButton(R.string.bookmark_dialog_delete) { _, _ ->
-                    deleteRowsWithUndo(listOf(BookmarkRow.ItemRow(item)))
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
+        )
     }
 
     private fun showMoveBookmarkFolderPicker(item: BookmarkItemEntity) {
@@ -514,72 +473,6 @@ class BookmarksFragment : Fragment() {
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
-    }
-
-    private fun showAddBookmarkDialog() {
-        val ctx = requireContext()
-        viewLifecycleOwner.lifecycleScope.launch {
-            val folderOptions = buildFolderOptions()
-            if (!isAdded) return@launch
-            var selectedFolderId: String? = currentFolderId.value
-            val dialogBinding = DialogBookmarkEditorBinding.inflate(layoutInflater)
-            dialogBinding.bookmarkPinHomeCheckbox.isChecked = false
-
-            fun updateFolderLabel() {
-                val label = folderOptions.firstOrNull { it.first == selectedFolderId }?.second?.trim()?.removePrefix("└ ")
-                    ?: getString(R.string.bookmarks_root_folder)
-                dialogBinding.bookmarkFolderText.text = label
-            }
-            updateFolderLabel()
-
-            dialogBinding.bookmarkFolderRow.setOnClickListener {
-                val currentIdx = folderOptions.indexOfFirst { it.first == selectedFolderId }.coerceAtLeast(0)
-                MaterialDialogChoices.showSingleChoice(
-                    context = ctx,
-                    title = getString(R.string.bookmark_dialog_choose_folder),
-                    options = folderOptions.map { it.second },
-                    selectedIndex = currentIdx,
-                    onSelected = { idx ->
-                        selectedFolderId = folderOptions[idx].first
-                        updateFolderLabel()
-                    }
-                )
-            }
-
-            MaterialAlertDialogBuilder(ctx)
-                .setTitle(R.string.bookmarks_add_item)
-                .setView(dialogBinding.root)
-                .setPositiveButton(android.R.string.ok) { _, _ ->
-                    val rawUrl = dialogBinding.bookmarkUrlInput.text?.toString()?.trim().orEmpty()
-                    if (rawUrl.isNotEmpty()) {
-                        val resolvedUrl = NavigationInputResolver.resolveUserInput(rawUrl)
-                        val title = dialogBinding.bookmarkTitleInput.text?.toString()?.trim().orEmpty().ifEmpty { resolvedUrl }
-                        val pinnedToHome = dialogBinding.bookmarkPinHomeCheckbox.isChecked
-                        val now = System.currentTimeMillis()
-                        viewLifecycleOwner.lifecycleScope.launch(Dispatchers.IO) {
-                            bookmarkDao.upsertItem(
-                                BookmarkItemEntity(
-                                    id = "bm-${UUID.randomUUID()}",
-                                    url = resolvedUrl,
-                                    title = title,
-                                    folderId = selectedFolderId,
-                                    createdAt = now,
-                                    lastUpdatedAt = now,
-                                    pinnedToHome = pinnedToHome
-                                )
-                            )
-                        }
-                    }
-                }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
-        }
-    }
-
-    private fun wrapDialogPadding(view: View): View = LinearLayout(requireContext()).apply {
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        setPadding(pad, pad / 2, pad, 0)
-        addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
     private inner class BookmarkRowAdapter(

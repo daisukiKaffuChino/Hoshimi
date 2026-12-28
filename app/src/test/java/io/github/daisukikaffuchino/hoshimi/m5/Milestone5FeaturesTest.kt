@@ -122,4 +122,17 @@ class Milestone5FeaturesTest {
             AiRepository.normalizeChatEndpoint("https://api.openai.com/v1/")
         )
     }
+
+    @Test
+    fun aiSseParserHandlesNullContentAndEmbeddedJsonKeys() {
+        val nullContentLine = """data: {"id":"1","choices":[{"delta":{"content":null}}]}"""
+        assertEquals(null, AiSseParser.parseLine(nullContentLine))
+
+        val nestedKeyLine =
+            """data: {"id":"2","choices":[{"delta":{"content":"example \"reasoning\":\"fake\",\"content\":\"nested\""}}]}"""
+        val nestedDelta = AiSseParser.parseLine(nestedKeyLine)
+        assertNotNull(nestedDelta)
+        assertEquals("""example "reasoning":"fake","content":"nested"""", nestedDelta!!.content)
+        assertEquals("", nestedDelta.reasoning)
+    }
 }

@@ -433,11 +433,36 @@ object NipponThemeColors {
     fun isNightMode(context: Context): Boolean =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES
+
+    /**
+     * Accent color for icon+text menu/toolbox toggles without background pills.
+     * The 3 Washi Ink brand themes (`青黛`/`純炭`/`松煙`) use a restrained blue so active toggles
+     * stay clearly distinguishable from monochrome ink icons; the 12 traditional colors follow
+     * their own theme primary.
+     */
+    fun toggleAccentColor(color: NipponColor, isNight: Boolean): Int =
+        if (color.isBrandInk) {
+            if (isNight) INK_TOGGLE_ACCENT_DARK else INK_TOGGLE_ACCENT_LIGHT
+        } else {
+            color.swatchForNightMode(isNight)
+        }
+
+    const val INK_TOGGLE_ACCENT_LIGHT: Int = 0xFF1E5AA8.toInt()
+    const val INK_TOGGLE_ACCENT_DARK: Int = 0xFFBACBFF.toInt()
 }
 
 object ThemeAttrColors {
     fun primary(context: Context): Int =
         resolveColor(context, androidx.appcompat.R.attr.colorPrimary, R.color.md_theme_primary)
+
+    fun toggleAccent(context: Context): Int {
+        val color = NipponThemeColors.byId(NipponThemeColors.getCachedId(context))
+        return if (color.isBrandInk) {
+            NipponThemeColors.toggleAccentColor(color, NipponThemeColors.isNightMode(context))
+        } else {
+            primary(context)
+        }
+    }
 
     fun primaryContainer(context: Context): Int =
         resolveColor(context, MaterialR.attr.colorPrimaryContainer, R.color.md_theme_primaryContainer)

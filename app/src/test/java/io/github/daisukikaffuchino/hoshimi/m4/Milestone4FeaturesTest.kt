@@ -6,7 +6,6 @@ import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudTextSplitter
 import io.github.daisukikaffuchino.hoshimi.scanner.QrFrameAnalyzer
 import io.github.daisukikaffuchino.hoshimi.tools.ImageSearchEngine
-import io.github.daisukikaffuchino.hoshimi.tools.PageToolsController
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -44,7 +43,7 @@ class Milestone4FeaturesTest {
     @Test
     fun googleTranslateResponseParserConcatenatesSegments() {
         val raw = """[[["你好世界","Hello world",null,null,10],["，欢迎使用星见浏览器。"," Welcome to Hoshimi.",null,null,10]],null,"en"]"""
-        assertEquals("你好世界，欢迎使用星见浏览器。", PageToolsController.parseGoogleTranslateResponse(raw))
+        assertEquals("你好世界，欢迎使用星见浏览器。", WebPageTranslator.parseGoogleTranslateResponse(raw))
     }
 
     @Test

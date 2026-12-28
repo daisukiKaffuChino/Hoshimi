@@ -16,6 +16,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.entity.BookmarkItemEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SiteConfEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
+import io.github.daisukikaffuchino.hoshimi.library.BookmarkUrlNormalizer
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptStorage
 import kotlinx.coroutines.Dispatchers
@@ -280,6 +281,8 @@ class ZipBackupManager @Inject constructor(
                     foldersRestored++
                 }
 
+                val existingCanonical = bookmarkDao.getAllItems()
+                    .mapTo(HashSet()) { BookmarkUrlNormalizer.canonicalKey(it.url) }
                 val itemsArr = obj.optJSONArray("items") ?: JSONArray()
                 for (i in 0 until itemsArr.length()) {
                     val item = itemsArr.optJSONObject(i) ?: continue
@@ -288,9 +291,10 @@ class ZipBackupManager @Inject constructor(
                         skipped++
                         continue
                     }
-                    val existing = bookmarkDao.findByUrl(url)
-                    if (existing != null && existing.id != item.optString("id")) {
+                    val canonical = BookmarkUrlNormalizer.canonicalKey(url)
+                    if (canonical.isNotEmpty() && !existingCanonical.add(canonical)) {
                         conflicts++
+                        continue
                     }
                     val rawFolderId = item.optString("folderId").takeIf { !item.isNull("folderId") && it.isNotBlank() }
                     bookmarkDao.upsertItem(
@@ -398,11 +402,12 @@ class ZipBackupManager @Inject constructor(
             prefsRestored = true
         }
 
-        // 5. Restore custom ad-block rules
+        // 5. Restore custom ad-block rules (batch insert + single reload)
         entries[ENTRY_ADBLOCK_RULES]?.let { raw ->
             val arr = JSONArray(raw)
             val existingRules = settingRecordDao.getByType(AdBlockManager.TYPE_ADBLOCK_CUSTOM_RULE)
                 .mapTo(HashSet()) { it.content.trim() }
+            val toInsert = ArrayList<Pair<String, String>>()
             for (i in 0 until arr.length()) {
                 val r = arr.optJSONObject(i) ?: continue
                 val ruleText = r.optString("content").ifEmpty { r.optString("value") }.trim()
@@ -410,15 +415,16 @@ class ZipBackupManager @Inject constructor(
                 if (ruleText in existingRules) {
                     conflicts++
                 } else {
-                    adBlockManager.addCustomRule(ruleText, label = r.optString("title", r.optString("name", "")))
+                    toInsert += ruleText to r.optString("title", r.optString("name", ""))
                     existingRules += ruleText
-                    customAdRulesRestored++
                 }
+            }
+            if (toInsert.isNotEmpty()) {
+                customAdRulesRestored = adBlockManager.addCustomRules(toInsert)
             }
         }
 
         if (scriptsRestored > 0) userScriptManager.reloadAllEnabled()
-        if (customAdRulesRestored > 0) adBlockManager.reloadRules()
 
         RestoreResult(
             bookmarksRestored = bookmarksRestored,

@@ -13,6 +13,8 @@ import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -61,7 +63,6 @@ class AiAssistantActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityAiAssistantBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -81,8 +82,12 @@ class AiAssistantActivity : FragmentActivity() {
         }
         binding.aiMessagesRecyclerView.adapter = messageAdapter
 
-        setupInsets()
-        syncSystemBars()
+        enableEdgeToEdgeAndSyncBars()
+        binding.aiRoot.applySystemBarInsets(
+            headerView = binding.aiHeader,
+            contentView = binding.aiInputBar,
+            includeIme = true
+        )
         setupControls()
         observeData()
 
@@ -95,40 +100,6 @@ class AiAssistantActivity : FragmentActivity() {
         aiRepository.cancelActiveStream()
         streamingJob?.cancel()
         super.onDestroy()
-    }
-
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
-    }
-
-    private fun setupInsets() {
-        val baseTop = binding.aiHeader.paddingTop
-        val baseBottom = binding.aiInputBar.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.aiRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            binding.aiHeader.setPadding(
-                binding.aiHeader.paddingLeft,
-                baseTop + bars.top,
-                binding.aiHeader.paddingRight,
-                binding.aiHeader.paddingBottom
-            )
-            binding.aiInputBar.setPadding(
-                binding.aiInputBar.paddingLeft,
-                binding.aiInputBar.paddingTop,
-                binding.aiInputBar.paddingRight,
-                baseBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.aiRoot)
     }
 
     private fun setupControls() {

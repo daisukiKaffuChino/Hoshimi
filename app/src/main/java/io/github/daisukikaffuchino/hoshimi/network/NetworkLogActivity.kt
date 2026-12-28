@@ -36,6 +36,7 @@ import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -74,15 +75,9 @@ class NetworkLogActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityNetworkLogBinding.inflate(layoutInflater)
         setContentView(binding.root)
-
-        val isNight = NipponThemeColors.isNightMode(this)
-        WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = !isNight
-            isAppearanceLightNavigationBars = !isNight
-        }
+        enableEdgeToEdgeAndSyncBars()
 
         tabId = intent.getStringExtra(EXTRA_TAB_ID).orEmpty()
         pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()

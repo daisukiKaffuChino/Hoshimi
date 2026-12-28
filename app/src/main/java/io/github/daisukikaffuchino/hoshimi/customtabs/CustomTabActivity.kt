@@ -22,6 +22,10 @@ import androidx.activity.OnBackPressedCallback
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
+import io.github.daisukikaffuchino.hoshimi.ui.isNightModeActive
+import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import dagger.hilt.android.AndroidEntryPoint
@@ -51,13 +55,19 @@ class CustomTabActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityCustomTabBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
         applyToolbarColorFromIntent(intent)
-        setupInsets()
-        syncSystemBars()
+        enableEdgeToEdgeAndSyncBars(
+            lightStatusBars = resolveLightStatusBars(),
+            lightNavigationBars = !isNightModeActive()
+        )
+        binding.customTabRoot.applySystemBarInsets(
+            headerView = binding.customTabToolbar,
+            contentView = binding.customTabWebContainer,
+            includeIme = true
+        )
         setupControls()
         setupBackHandler()
         mountWebView()
@@ -104,21 +114,15 @@ class CustomTabActivity : FragmentActivity() {
         super.onDestroy()
     }
 
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+    private fun resolveLightStatusBars(): Boolean {
         if (intent?.hasExtra(CustomTabsIntent.EXTRA_TOOLBAR_COLOR) == true) {
             val bg = intent.getIntExtra(CustomTabsIntent.EXTRA_TOOLBAR_COLOR, Color.TRANSPARENT)
             if (bg != Color.TRANSPARENT) {
                 val luminance = (0.299 * Color.red(bg) + 0.587 * Color.green(bg) + 0.114 * Color.blue(bg)) / 255.0
-                controller.isAppearanceLightStatusBars = luminance > 0.55
-                controller.isAppearanceLightNavigationBars = !isDark
-                return
+                return luminance > 0.55
             }
         }
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
+        return !isNightModeActive()
     }
 
     private fun applyToolbarColorFromIntent(incoming: Intent?) {
@@ -134,30 +138,12 @@ class CustomTabActivity : FragmentActivity() {
                 binding.customTabCloseButton.imageTintList = fgTint
                 binding.customTabShareButton.imageTintList = fgTint
                 binding.customTabOpenBrowserButton.imageTintList = fgTint
-                WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars =
-                    luminance > 0.55
+                syncEdgeToEdgeSystemBars(
+                    lightStatusBars = luminance > 0.55,
+                    lightNavigationBars = !isNightModeActive()
+                )
             }
         }
-    }
-
-    private fun setupInsets() {
-        val baseTop = binding.customTabToolbar.paddingTop
-        ViewCompat.setOnApplyWindowInsetsListener(binding.customTabRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            binding.customTabToolbar.setPadding(
-                binding.customTabToolbar.paddingLeft,
-                baseTop + bars.top,
-                binding.customTabToolbar.paddingRight,
-                binding.customTabToolbar.paddingBottom
-            )
-            binding.customTabWebContainer.setPadding(bars.left, 0, bars.right, bars.bottom)
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.customTabRoot)
     }
 
     private fun setupControls() {

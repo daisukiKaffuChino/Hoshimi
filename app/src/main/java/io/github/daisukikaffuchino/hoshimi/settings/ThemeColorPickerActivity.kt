@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
@@ -188,9 +189,10 @@ class ThemeColorPickerActivity : FragmentActivity() {
         val trackBg = ColorUtils.setAlphaComponent(fg, 58)
         val density = resources.displayMetrics.density
 
-        val insetsController = WindowCompat.getInsetsController(window, window.decorView)
-        insetsController.isAppearanceLightStatusBars = !isDarkHero
-        insetsController.isAppearanceLightNavigationBars = !isNight
+        syncEdgeToEdgeSystemBars(
+            lightStatusBars = !isDarkHero,
+            lightNavigationBars = !isNight
+        )
 
         // Animate hero backdrop & apply button tint
         heroAnimator?.cancel()
@@ -301,16 +303,21 @@ class ThemeColorPickerActivity : FragmentActivity() {
                 isApplied -> 1.5f
                 else -> 1f
             } * density).toInt().coerceAtLeast(1)
+            val baseSurface = ContextCompat.getColor(this, R.color.md_theme_surfaceContainerLowest)
             item.specimenCard.setCardBackgroundColor(
                 if (isSelected) {
-                    if (isNight) cardColor.darkContainer else cardColor.lightContainer
+                    if (isNight) {
+                        ColorUtils.blendARGB(baseSurface, cardColor.darkPrimary, 0.14f)
+                    } else {
+                        cardColor.lightContainer
+                    }
                 } else {
-                    ContextCompat.getColor(this, R.color.md_theme_surfaceContainerLowest)
+                    baseSurface
                 }
             )
             item.specimenKanji.setTextColor(
-                if (isSelected) {
-                    if (isNight) cardColor.darkOnContainer else cardColor.lightOnContainer
+                if (isSelected && !isNight) {
+                    cardColor.lightOnContainer
                 } else {
                     ContextCompat.getColor(this, R.color.md_theme_onSurface)
                 }

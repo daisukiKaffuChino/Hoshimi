@@ -35,6 +35,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 
 /**
  * Built-in zero-.so PDF reader powered by Android's native [PdfRenderer].
@@ -60,12 +62,14 @@ class PdfViewerActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivityPdfViewerBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        enableEdgeToEdgeAndSyncBars()
 
-        setupInsets()
-        syncSystemBars()
+        binding.pdfRoot.applySystemBarInsets(
+            headerView = binding.pdfHeader,
+            contentView = binding.pdfRecyclerView
+        )
         binding.pdfBackButton.setOnClickListener { finish() }
 
         val uri = resolveSafePdfUri()
@@ -134,40 +138,6 @@ class PdfViewerActivity : FragmentActivity() {
             }
         }
         return rawUri
-    }
-
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
-    }
-
-    private fun setupInsets() {
-        val baseTop = binding.pdfHeader.paddingTop
-        val baseLeft = binding.pdfRecyclerView.paddingLeft
-        val baseRight = binding.pdfRecyclerView.paddingRight
-        val baseBottom = binding.pdfRecyclerView.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.pdfRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
-            )
-            binding.pdfHeader.setPadding(
-                binding.pdfHeader.paddingLeft,
-                baseTop + bars.top,
-                binding.pdfHeader.paddingRight,
-                binding.pdfHeader.paddingBottom
-            )
-            binding.pdfRecyclerView.setPadding(
-                baseLeft + bars.left,
-                binding.pdfRecyclerView.paddingTop,
-                baseRight + bars.right,
-                baseBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.pdfRoot)
     }
 
     private fun openPdf(uri: Uri): Boolean {

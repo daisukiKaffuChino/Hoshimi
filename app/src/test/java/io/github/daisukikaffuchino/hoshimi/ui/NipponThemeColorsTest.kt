@@ -47,4 +47,22 @@ class NipponThemeColorsTest {
         assertEquals("御\n召\n御\n納\n戸", NipponThemeColors.byId("omeshionando").verticalKanji())
         assertEquals("櫨\n染", NipponThemeColors.byId("hajizome").verticalKanji())
     }
+
+    @Test
+    fun brandInkThemesUseBlueToggleAccentWhileTraditionalColorsFollowPrimary() {
+        NipponThemeColors.brandInks.forEach { ink ->
+            assertEquals(
+                NipponThemeColors.INK_TOGGLE_ACCENT_LIGHT,
+                NipponThemeColors.toggleAccentColor(ink, isNight = false)
+            )
+            assertEquals(
+                NipponThemeColors.INK_TOGGLE_ACCENT_DARK,
+                NipponThemeColors.toggleAccentColor(ink, isNight = true)
+            )
+        }
+        NipponThemeColors.traditionalColors.forEach { color ->
+            assertEquals(color.lightPrimary, NipponThemeColors.toggleAccentColor(color, isNight = false))
+            assertEquals(color.darkPrimary, NipponThemeColors.toggleAccentColor(color, isNight = true))
+        }
+    }
 }

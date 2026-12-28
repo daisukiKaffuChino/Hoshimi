@@ -19,6 +19,8 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
@@ -129,9 +131,9 @@ class SettingsActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        enableEdgeToEdgeAndSyncBars()
 
         currentCategory = savedInstanceState
             ?.getString(STATE_CATEGORY)
@@ -147,8 +149,11 @@ class SettingsActivity : FragmentActivity() {
         updateHeaderTitle()
         setupBackDispatcher()
         setupSearchLocator()
-        setupInsets()
-        syncSystemBars()
+        binding.settingsRoot.applySystemBarInsets(
+            headerView = binding.settingsHeader,
+            contentView = binding.settingsRecyclerView,
+            includeIme = true
+        )
         observeSettings()
 
         intent?.getStringExtra(EXTRA_HIGHLIGHT_ROW_ID)?.takeIf { it.isNotBlank() }?.let { rowId ->
@@ -184,14 +189,6 @@ class SettingsActivity : FragmentActivity() {
                 }
             }
         )
-    }
-
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
     }
 
     private fun setupSearchLocator() {
@@ -286,32 +283,6 @@ class SettingsActivity : FragmentActivity() {
         } else {
             adapter.submitList(visible)
         }
-    }
-
-    private fun setupInsets() {
-        val baseHeaderTop = binding.settingsHeader.paddingTop
-        val baseListBottom = binding.settingsRecyclerView.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.settingsRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            binding.settingsHeader.setPadding(
-                binding.settingsHeader.paddingLeft,
-                baseHeaderTop + bars.top,
-                binding.settingsHeader.paddingRight,
-                binding.settingsHeader.paddingBottom
-            )
-            binding.settingsRecyclerView.setPadding(
-                bars.left,
-                0,
-                bars.right,
-                baseListBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.settingsRoot)
     }
 
     private fun observeSettings() {

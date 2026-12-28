@@ -9,6 +9,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONObject
 import org.json.JSONTokener
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -78,7 +79,7 @@ class WebPageTranslator @Inject constructor(
                         .build()
                     probeClient.newCall(req).execute().use { resp ->
                         resp.isSuccessful &&
-                            PageToolsController.parseGoogleTranslateResponse(resp.body.string())
+                            parseGoogleTranslateResponse(resp.body.string())
                                 ?.isNotBlank() == true
                     }
                 }
@@ -137,7 +138,7 @@ class WebPageTranslator @Inject constructor(
                     val req = Request.Builder().url(url).get().build()
                     translateClient.newCall(req).execute().use { resp ->
                         if (!resp.isSuccessful) return@use null
-                        val parsed = PageToolsController.parseGoogleTranslateResponse(resp.body.string())
+                        val parsed = parseGoogleTranslateResponse(resp.body.string())
                             ?: return@use null
                         val parts = parsed.split(GOOGLE_SEP_REGEX)
                         if (parts.size == texts.size) parts else null
@@ -316,108 +317,34 @@ class WebPageTranslator @Inject constructor(
         }
 
         /**
-         * Pure-Kotlin parser for Caiyun LingoCloud response:
+         * Parses Google Translate `single` JSON response:
+         * `[[["translated segment","original",null,null,10], ...], null, "en"]`.
+         */
+        fun parseGoogleTranslateResponse(rawJson: String): String? = runCatching {
+            val sentences = JSONArray(rawJson).optJSONArray(0) ?: return@runCatching null
+            val out = StringBuilder()
+            for (i in 0 until sentences.length()) {
+                val tuple = sentences.optJSONArray(i) ?: continue
+                if (!tuple.isNull(0)) {
+                    out.append(tuple.optString(0, ""))
+                }
+            }
+            out.toString().takeIf { it.isNotEmpty() }
+        }.getOrNull()
+
+        /**
+         * Parses Caiyun LingoCloud response:
          * `{"target":["你好","设置"],"rc":0,...}`
          */
-        fun parseCaiyunTranslateResponse(rawJson: String): List<String> {
-            val s = rawJson.trim()
-            if (!s.startsWith("{")) return emptyList()
-            var i = 0
-            fun skipWs() {
-                while (i < s.length && s[i].isWhitespace()) i++
+        fun parseCaiyunTranslateResponse(rawJson: String): List<String> = runCatching {
+            val target = JSONObject(rawJson).optJSONArray("target") ?: return@runCatching emptyList<String>()
+            val out = ArrayList<String>(target.length())
+            for (i in 0 until target.length()) {
+                if (target.isNull(i)) return@runCatching emptyList<String>()
+                out.add(target.optString(i, ""))
             }
-            fun readJsonString(): String? {
-                skipWs()
-                if (i >= s.length || s[i] != '"') return null
-                i++
-                val sb = StringBuilder()
-                while (i < s.length) {
-                    val ch = s[i++]
-                    when (ch) {
-                        '"' -> return sb.toString()
-                        '\\' -> {
-                            if (i >= s.length) return null
-                            when (val esc = s[i++]) {
-                                '"', '\\', '/' -> sb.append(esc)
-                                'b' -> sb.append('\b')
-                                'f' -> sb.append('\u000C')
-                                'n' -> sb.append('\n')
-                                'r' -> sb.append('\r')
-                                't' -> sb.append('\t')
-                                'u' -> {
-                                    if (i + 4 > s.length) return null
-                                    val code = s.substring(i, i + 4).toIntOrNull(16) ?: return null
-                                    sb.append(code.toChar())
-                                    i += 4
-                                }
-                                else -> sb.append(esc)
-                            }
-                        }
-                        else -> sb.append(ch)
-                    }
-                }
-                return null
-            }
-            fun skipValue() {
-                skipWs()
-                if (i >= s.length) return
-                when (s[i]) {
-                    '"' -> readJsonString()
-                    '{' -> {
-                        var depth = 0
-                        while (i < s.length) {
-                            when (s[i]) {
-                                '"' -> readJsonString()
-                                '{' -> { depth++; i++ }
-                                '}' -> { depth--; i++; if (depth == 0) return }
-                                else -> i++
-                            }
-                        }
-                    }
-                    '[' -> {
-                        var depth = 0
-                        while (i < s.length) {
-                            when (s[i]) {
-                                '"' -> readJsonString()
-                                '[' -> { depth++; i++ }
-                                ']' -> { depth--; i++; if (depth == 0) return }
-                                else -> i++
-                            }
-                        }
-                    }
-                    else -> while (i < s.length && s[i] !in ",}]") i++
-                }
-            }
-
-            i++ // skip '{'
-            while (i < s.length) {
-                skipWs()
-                if (i >= s.length) break
-                if (s[i] == '}') break
-                if (s[i] == ',') { i++; continue }
-                val key = readJsonString() ?: return emptyList()
-                skipWs()
-                if (i >= s.length || s[i] != ':') return emptyList()
-                i++
-                skipWs()
-                if (key == "target" && i < s.length && s[i] == '[') {
-                    i++
-                    val out = mutableListOf<String>()
-                    while (i < s.length) {
-                        skipWs()
-                        if (i >= s.length) break
-                        if (s[i] == ']') return out
-                        if (s[i] == ',') { i++; continue }
-                        val item = readJsonString() ?: return emptyList()
-                        out += item
-                    }
-                    return emptyList()
-                } else {
-                    skipValue()
-                }
-            }
-            return emptyList()
-        }
+            out
+        }.getOrDefault(emptyList())
 
         val SUPPORTED_LANGUAGES: List<TranslateLanguage> = listOf(
             TranslateLanguage("zh-CN", "简体中文", "zh-Hans", "zh-CN"),
@@ -439,149 +366,20 @@ class WebPageTranslator @Inject constructor(
                 ?: SUPPORTED_LANGUAGES.first()
 
         /**
-         * Pure-Kotlin parser for Microsoft Edge translate JSON response:
+         * Parses Microsoft Edge translate JSON response:
          * `[{"detectedLanguage":{...},"translations":[{"text":"你好","to":"zh-Hans",...}]}, ...]`
-         * Avoids Android `org.json` runtime stubs in pure-JVM unit tests.
          */
-        fun parseEdgeTranslateResponse(rawJson: String): List<String> {
-            val s = rawJson.trim()
-            if (!s.startsWith("[")) return emptyList()
-            var i = 0
-            fun skipWs() {
-                while (i < s.length && s[i].isWhitespace()) i++
+        fun parseEdgeTranslateResponse(rawJson: String): List<String> = runCatching {
+            val root = JSONArray(rawJson)
+            val out = ArrayList<String>(root.length())
+            for (i in 0 until root.length()) {
+                val item = root.optJSONObject(i) ?: return@runCatching emptyList<String>()
+                val translations = item.optJSONArray("translations") ?: return@runCatching emptyList<String>()
+                val first = translations.optJSONObject(0) ?: return@runCatching emptyList<String>()
+                if (first.isNull("text")) return@runCatching emptyList<String>()
+                out.add(first.optString("text", ""))
             }
-            fun readJsonString(): String? {
-                skipWs()
-                if (i >= s.length || s[i] != '"') return null
-                i++
-                val sb = StringBuilder()
-                while (i < s.length) {
-                    val ch = s[i++]
-                    when (ch) {
-                        '"' -> return sb.toString()
-                        '\\' -> {
-                            if (i >= s.length) return null
-                            when (val esc = s[i++]) {
-                                '"', '\\', '/' -> sb.append(esc)
-                                'b' -> sb.append('\b')
-                                'f' -> sb.append('\u000C')
-                                'n' -> sb.append('\n')
-                                'r' -> sb.append('\r')
-                                't' -> sb.append('\t')
-                                'u' -> {
-                                    if (i + 4 > s.length) return null
-                                    val code = s.substring(i, i + 4).toIntOrNull(16) ?: return null
-                                    sb.append(code.toChar())
-                                    i += 4
-                                }
-                                else -> sb.append(esc)
-                            }
-                        }
-                        else -> sb.append(ch)
-                    }
-                }
-                return null
-            }
-            fun skipValue() {
-                skipWs()
-                if (i >= s.length) return
-                when (s[i]) {
-                    '"' -> readJsonString()
-                    '{' -> {
-                        var depth = 0
-                        while (i < s.length) {
-                            when (s[i]) {
-                                '"' -> readJsonString()
-                                '{' -> { depth++; i++ }
-                                '}' -> { depth--; i++; if (depth == 0) return }
-                                else -> i++
-                            }
-                        }
-                    }
-                    '[' -> {
-                        var depth = 0
-                        while (i < s.length) {
-                            when (s[i]) {
-                                '"' -> readJsonString()
-                                '[' -> { depth++; i++ }
-                                ']' -> { depth--; i++; if (depth == 0) return }
-                                else -> i++
-                            }
-                        }
-                    }
-                    else -> {
-                        while (i < s.length && s[i] !in ",}]") i++
-                    }
-                }
-            }
-            fun readFirstTranslationTextFromObject(): String? {
-                skipWs()
-                if (i >= s.length || s[i] != '{') return null
-                i++
-                var found: String? = null
-                while (i < s.length) {
-                    skipWs()
-                    if (i >= s.length) break
-                    if (s[i] == '}') { i++; break }
-                    if (s[i] == ',') { i++; continue }
-                    val key = readJsonString() ?: break
-                    skipWs()
-                    if (i >= s.length || s[i] != ':') break
-                    i++
-                    skipWs()
-                    if (key == "translations" && i < s.length && s[i] == '[') {
-                        i++
-                        while (i < s.length) {
-                            skipWs()
-                            if (i >= s.length) break
-                            if (s[i] == ']') { i++; break }
-                            if (s[i] == ',') { i++; continue }
-                            if (s[i] == '{' && found == null) {
-                                i++
-                                while (i < s.length) {
-                                    skipWs()
-                                    if (i >= s.length) break
-                                    if (s[i] == '}') { i++; break }
-                                    if (s[i] == ',') { i++; continue }
-                                    val tk = readJsonString() ?: break
-                                    skipWs()
-                                    if (i >= s.length || s[i] != ':') break
-                                    i++
-                                    skipWs()
-                                    if (tk == "text" && i < s.length && s[i] == '"') {
-                                        found = readJsonString()
-                                    } else {
-                                        skipValue()
-                                    }
-                                }
-                            } else {
-                                skipValue()
-                            }
-                        }
-                    } else {
-                        skipValue()
-                    }
-                }
-                return found
-            }
-
-            skipWs()
-            if (i >= s.length || s[i] != '[') return emptyList()
-            i++
-            val results = mutableListOf<String>()
-            while (i < s.length) {
-                skipWs()
-                if (i >= s.length) break
-                if (s[i] == ']') break
-                if (s[i] == ',') { i++; continue }
-                if (s[i] == '{') {
-                    val text = readFirstTranslationTextFromObject() ?: return emptyList()
-                    results += text
-                } else {
-                    return emptyList()
-                }
-            }
-            return results
-        }
+            out
+        }.getOrDefault(emptyList())
     }
 }

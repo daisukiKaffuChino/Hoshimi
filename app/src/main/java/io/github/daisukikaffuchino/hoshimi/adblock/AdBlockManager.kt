@@ -236,6 +236,30 @@ class AdBlockManager @Inject constructor(
         return id
     }
 
+    suspend fun addCustomRules(rules: List<Pair<String, String>>): Int {
+        val cleaned = rules.mapNotNull { (rule, label) ->
+            val trimmed = rule.trim()
+            if (trimmed.isEmpty()) null else trimmed to label.ifBlank { trimmed.take(48) }
+        }
+        if (cleaned.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        withContext(Dispatchers.IO) {
+            cleaned.forEach { (rule, label) ->
+                settingRecordDao.upsert(
+                    SettingRecordEntity(
+                        title = label,
+                        content = rule,
+                        type = TYPE_ADBLOCK_CUSTOM_RULE,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+        reloadRules()
+        return cleaned.size
+    }
+
     suspend fun deleteRuleOrSubscription(id: Long, isSubscription: Boolean) {
         withContext(Dispatchers.IO) {
             settingRecordDao.deleteById(id)

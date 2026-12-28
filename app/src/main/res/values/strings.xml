@@ -610,12 +610,6 @@
     <string name="renderer_crash_reload">重新加载</string>
     <string name="renderer_crash_home">返回主页</string>
 
-    <string name="spike_title">Hoshimi M0 Architecture Spikes</string>
-    <string name="spike_run_all">Run All Spikes</string>
-    <string name="spike_biometric_title">Hoshimi Biometric Spike</string>
-    <string name="spike_biometric_subtitle">Verify BiometricPrompt without AppCompat</string>
-    <string name="spike_biometric_cancel">Cancel</string>
-
     <string name="script_editor_title">新建脚本</string>
     <string name="script_editor_edit_title">编辑脚本</string>
     <string name="script_editor_edit_action">编辑源码</string>
@@ -787,4 +781,5 @@
     <string name="bookmarks_folder_subtitle_empty">文件夹（空）</string>
     <string name="bookmarks_folder_subtitle_count">文件夹（%1$d个网址）</string>
     <string name="bookmarks_folder_duplicate_toast">已存在同名文件夹</string>
+    <string name="bookmark_duplicate_toast">该网址已在书签中</string>
 </resources>

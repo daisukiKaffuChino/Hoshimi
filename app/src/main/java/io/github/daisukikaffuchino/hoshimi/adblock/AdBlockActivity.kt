@@ -9,6 +9,8 @@ import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -47,52 +49,21 @@ class AdBlockActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        enableEdgeToEdgeAndSyncBars()
 
         binding.settingsTitle.text = getString(R.string.adblock_title)
         binding.settingsBackButton.setOnClickListener { finish() }
         binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.settingsRecyclerView.adapter = adapter
 
-        setupInsets()
-        syncSystemBars()
+        binding.settingsRoot.applySystemBarInsets(
+            headerView = binding.settingsHeader,
+            contentView = binding.settingsRecyclerView,
+            includeIme = true
+        )
         observeAdBlockState()
-    }
-
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
-    }
-
-    private fun setupInsets() {
-        val baseHeaderTop = binding.settingsHeader.paddingTop
-        val baseListBottom = binding.settingsRecyclerView.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.settingsRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            binding.settingsHeader.setPadding(
-                binding.settingsHeader.paddingLeft,
-                baseHeaderTop + bars.top,
-                binding.settingsHeader.paddingRight,
-                binding.settingsHeader.paddingBottom
-            )
-            binding.settingsRecyclerView.setPadding(
-                bars.left,
-                0,
-                bars.right,
-                baseListBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.settingsRoot)
     }
 
     private fun observeAdBlockState() {
