@@ -18,10 +18,6 @@ class InternalPageRoutesTest {
             InternalPageRoutes.resolveVirtualToAssetUrl("about:home")
         )
         assertEquals(
-            InternalPageRoutes.BOOKMARKS_ASSET_URL,
-            InternalPageRoutes.resolveVirtualToAssetUrl("hoshimi://bookmarks")
-        )
-        assertEquals(
             "https://example.com",
             InternalPageRoutes.resolveVirtualToAssetUrl("https://example.com")
         )
@@ -30,10 +26,6 @@ class InternalPageRoutesTest {
     @Test
     fun mapsInternalUrlsToFriendlyAddressBarDisplayStrings() {
         assertEquals("", InternalPageRoutes.toDisplayUrl(InternalPageRoutes.HOME_ASSET_URL))
-        assertEquals(
-            "hoshimi://bookmarks",
-            InternalPageRoutes.toDisplayUrl(InternalPageRoutes.BOOKMARKS_ASSET_URL)
-        )
 
         val errUrl = InternalPageRoutes.buildErrorPageUrl(
             failedUrl = "https://offline.example.com/path?a=1&b=2",

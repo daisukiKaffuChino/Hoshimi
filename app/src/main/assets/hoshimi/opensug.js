@@ -112,11 +112,7 @@
         card.addEventListener('click', () => {
           const b = getBridge();
           if (b) {
-            b.send('bookmarks.openNative', {}).catch(() => {
-              window.location.href = '/hoshimi/bookmarks.html';
-            });
-          } else {
-            window.location.href = '/hoshimi/bookmarks.html';
+            b.send('bookmarks.openNative', {}).catch(() => {});
           }
         });
       } else if (item.kind === 'add') {

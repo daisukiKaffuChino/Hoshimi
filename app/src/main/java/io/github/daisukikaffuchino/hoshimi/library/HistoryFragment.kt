@@ -28,7 +28,6 @@ import io.github.daisukikaffuchino.hoshimi.databinding.ItemLibraryRowBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingHeaderBinding
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
-import io.github.daisukikaffuchino.hoshimi.ui.SwipeToDeleteHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -84,18 +83,6 @@ class HistoryFragment : Fragment() {
         )
         binding.historyRecyclerView.layoutManager = LinearLayoutManager(requireContext())
         binding.historyRecyclerView.adapter = adapter
-
-        SwipeToDeleteHelper.attach(
-            recyclerView = binding.historyRecyclerView,
-            isEnabled = { !selectionModeActive },
-            canSwipePosition = { pos -> adapter.currentList.getOrNull(pos) is HistoryListItem.Entry },
-            onSwiped = { pos ->
-                val item = (adapter.currentList.getOrNull(pos) as? HistoryListItem.Entry)?.entity
-                if (item != null) {
-                    deleteItemsWithUndo(listOf(item))
-                }
-            }
-        )
 
         binding.historySearchClearButton.setOnClickListener {
             binding.historySearchInput.setText("")
@@ -168,8 +155,13 @@ class HistoryFragment : Fragment() {
                         }
                     }
                 }.collect { filtered ->
-                    adapter.submitList(HistoryTimeBucketer.group(filtered))
-                    binding.emptyHistoryView.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+                    val items = HistoryTimeBucketer.group(filtered)
+                    adapter.submitList(items) {
+                        val b = _binding ?: return@submitList
+                        val isEmpty = items.isEmpty()
+                        b.emptyHistoryView.visibility = if (isEmpty) View.VISIBLE else View.GONE
+                        b.historyRecyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+                    }
                 }
             }
         }

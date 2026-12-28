@@ -143,7 +143,6 @@ class ZipBackupManager @Inject constructor(
                 put("defaultSearchEngineUrl", prefs.defaultSearchEngineUrl)
                 put("customProxySpec", prefs.customProxySpec)
                 put("readAloudSpeed", prefs.readAloudSpeed.toDouble())
-                put("fabAction", prefs.fabAction)
             }
             writeZipText(zip, ENTRY_PREFERENCES, prefsJson.toString(2))
 
@@ -252,39 +251,33 @@ class ZipBackupManager @Inject constructor(
         var conflicts = 0
 
         database.withTransaction {
-            // 1. Restore bookmarks tree (parents before children using topological order)
+            // 1. Restore bookmarks (flat single-level folders with duplicate-name guard)
             entries[ENTRY_BOOKMARKS]?.let { raw ->
                 val obj = JSONObject(raw)
                 val foldersArr = obj.optJSONArray("folders") ?: JSONArray()
-                val folderList = ArrayList<BookmarkFolderEntity>(foldersArr.length())
+                val insertedIds = HashSet<String>()
+                val usedTitles = HashSet<String>()
                 for (i in 0 until foldersArr.length()) {
                     val f = foldersArr.optJSONObject(i) ?: continue
-                    folderList += BookmarkFolderEntity(
-                        id = f.optString("id"),
-                        title = f.optString("title", f.optString("name")),
-                        parentFolderId = f.optString("parentFolderId").takeIf { !f.isNull("parentFolderId") && it.isNotBlank() },
-                        ordering = f.optInt("ordering", i),
-                        createdAt = f.optLong("createdAt", System.currentTimeMillis()),
-                        lastUpdatedAt = f.optLong("lastUpdatedAt", System.currentTimeMillis())
-                    )
-                }
-                val insertedIds = HashSet<String>()
-                var remaining = folderList.toList()
-                var guard = 0
-                while (remaining.isNotEmpty() && guard < 16) {
-                    val nextRound = ArrayList<BookmarkFolderEntity>()
-                    for (folder in remaining) {
-                        val pid = folder.parentFolderId
-                        if (pid == null || pid in insertedIds || folderList.none { it.id == pid }) {
-                            bookmarkDao.upsertFolder(folder.copy(parentFolderId = if (pid in insertedIds) pid else null))
-                            insertedIds += folder.id
-                            foldersRestored++
-                        } else {
-                            nextRound += folder
-                        }
+                    val id = f.optString("id").trim()
+                    val title = f.optString("title", f.optString("name")).trim()
+                    if (id.isEmpty() || title.isEmpty()) continue
+                    if (!usedTitles.add(title.lowercase())) {
+                        conflicts++
+                        continue
                     }
-                    remaining = nextRound
-                    guard++
+                    bookmarkDao.upsertFolder(
+                        BookmarkFolderEntity(
+                            id = id,
+                            title = title,
+                            parentFolderId = null,
+                            ordering = f.optInt("ordering", i),
+                            createdAt = f.optLong("createdAt", System.currentTimeMillis()),
+                            lastUpdatedAt = f.optLong("lastUpdatedAt", System.currentTimeMillis())
+                        )
+                    )
+                    insertedIds += id
+                    foldersRestored++
                 }
 
                 val itemsArr = obj.optJSONArray("items") ?: JSONArray()
@@ -402,7 +395,6 @@ class ZipBackupManager @Inject constructor(
             }
             preferences.setCustomProxySpec(p.optString("customProxySpec", ""))
             preferences.setReadAloudSpeed(p.optDouble("readAloudSpeed", 1.0).toFloat())
-            preferences.setFabAction(p.optString("fabAction", "none"))
             prefsRestored = true
         }
 

@@ -25,7 +25,6 @@ data class BrowserSettingsSnapshot(
     val customProxySpec: String = "",
     val downloadTreeUri: String = "",
     val readAloudSpeed: Float = 1.0f,
-    val fabAction: String = FAB_ACTION_NONE,
     val cleanExitMarker: Boolean = true,
     val userAgentMode: String = UA_DEFAULT,
     val customUserAgent: String = "",
@@ -56,14 +55,6 @@ data class BrowserSettingsSnapshot(
 ) {
     companion object {
         const val DEFAULT_SEARCH_ENGINE_URL = "https://www.bing.com/search?q=%s"
-
-        const val FAB_ACTION_NONE = "none"
-        const val FAB_ACTION_SCROLL_TOP = "scroll_top"
-        const val FAB_ACTION_NEW_TAB = "new_tab"
-        const val FAB_ACTION_READ_MODE = "read_mode"
-        const val FAB_ACTION_AI = "ai_assistant"
-        const val FAB_ACTION_SCAN = "scan_qr"
-        const val FAB_ACTION_FIND = "find_in_page"
 
         const val UA_DEFAULT = "default"
         const val UA_ANDROID = "android"
@@ -150,7 +141,6 @@ class BrowserPreferences @Inject constructor(
             customProxySpec = prefs[KEY_CUSTOM_PROXY_SPEC] ?: "",
             downloadTreeUri = prefs[KEY_DOWNLOAD_TREE_URI] ?: "",
             readAloudSpeed = prefs[KEY_READ_ALOUD_SPEED] ?: 1.0f,
-            fabAction = prefs[KEY_FAB_ACTION] ?: BrowserSettingsSnapshot.FAB_ACTION_NONE,
             cleanExitMarker = prefs[KEY_CLEAN_EXIT_MARKER] ?: true,
             userAgentMode = prefs[KEY_UA_MODE] ?: BrowserSettingsSnapshot.UA_DEFAULT,
             customUserAgent = prefs[KEY_CUSTOM_UA] ?: "",
@@ -241,10 +231,6 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun setReadAloudSpeed(speed: Float) {
         dataStore.edit { it[KEY_READ_ALOUD_SPEED] = speed.coerceIn(0.5f, 2.5f) }
-    }
-
-    suspend fun setFabAction(action: String) {
-        dataStore.edit { it[KEY_FAB_ACTION] = action }
     }
 
     suspend fun setCleanExitMarker(clean: Boolean) {
@@ -375,7 +361,6 @@ class BrowserPreferences @Inject constructor(
         private val KEY_CUSTOM_PROXY_SPEC = stringPreferencesKey("custom_proxy_spec")
         private val KEY_DOWNLOAD_TREE_URI = stringPreferencesKey("download_tree_uri")
         private val KEY_READ_ALOUD_SPEED = floatPreferencesKey("readaloudspeed")
-        private val KEY_FAB_ACTION = stringPreferencesKey("fab_action")
         private val KEY_CLEAN_EXIT_MARKER = booleanPreferencesKey("clean_exit_marker")
         private val KEY_UA_MODE = stringPreferencesKey("ua_mode")
         private val KEY_CUSTOM_UA = stringPreferencesKey("custom_ua")

@@ -257,6 +257,13 @@ class AdBlockManager @Inject constructor(
     suspend fun addSubscription(title: String, url: String): Long {
         val cleanUrl = url.trim()
         if (cleanUrl.isEmpty()) return -1L
+        val normalized = normalizeSubscriptionUrl(cleanUrl)
+        val duplicate = withContext(Dispatchers.IO) {
+            settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION).any { existing ->
+                normalizeSubscriptionUrl(existing.content) == normalized
+            }
+        }
+        if (duplicate) return RESULT_DUPLICATE
         val now = System.currentTimeMillis()
         val id = withContext(Dispatchers.IO) {
             settingRecordDao.upsert(
@@ -273,6 +280,17 @@ class AdBlockManager @Inject constructor(
         }
         syncSubscriptionById(id)
         return id
+    }
+
+    suspend fun syncSubscriptionNow(record: SettingRecordEntity): Boolean {
+        val outcome = withContext(Dispatchers.IO) {
+            val result = syncSingleSubscription(record)
+            if (result == SyncOutcome.UPDATED) {
+                reloadRules()
+            }
+            result
+        }
+        return outcome != SyncOutcome.FAILED
     }
 
     suspend fun toggleSubscriptionEnabled(record: SettingRecordEntity) {
@@ -382,12 +400,36 @@ class AdBlockManager @Inject constructor(
 
     companion object {
         private const val MAX_SUB_BYTES = 16 * 1024 * 1024
+        const val RESULT_DUPLICATE = -2L
         const val TYPE_ADBLOCK_SUBSCRIPTION = 10
         const val TYPE_ADBLOCK_CUSTOM_RULE = 11
         const val FLAG_DISABLED = 1 shl 0
 
         const val BASELINE_ASSET_PATH = "hoshimi/adblock_baseline.txt"
         const val ADMARKING_ASSET_PATH = "hoshimi/admarking.js"
+
+        fun normalizeSubscriptionUrl(raw: String): String {
+            val trimmed = raw.trim().substringBefore('#')
+            if (trimmed.isEmpty()) return ""
+            val schemeIdx = trimmed.indexOf("://")
+            if (schemeIdx < 0) return trimmed.lowercase().trimEnd('/')
+            val scheme = trimmed.substring(0, schemeIdx).lowercase()
+            val rest = trimmed.substring(schemeIdx + 3)
+            val queryIdx = rest.indexOf('?')
+            val pathAndHost = if (queryIdx >= 0) rest.substring(0, queryIdx) else rest
+            val query = if (queryIdx >= 0) rest.substring(queryIdx) else ""
+            val slashIdx = pathAndHost.indexOf('/')
+            val authorityRaw = if (slashIdx >= 0) pathAndHost.substring(0, slashIdx) else pathAndHost
+            val pathRaw = if (slashIdx >= 0) pathAndHost.substring(slashIdx) else ""
+            var authority = authorityRaw.lowercase()
+            if (scheme == "https" && authority.endsWith(":443")) {
+                authority = authority.removeSuffix(":443")
+            } else if (scheme == "http" && authority.endsWith(":80")) {
+                authority = authority.removeSuffix(":80")
+            }
+            val cleanPath = if (pathRaw == "/") "" else pathRaw.trimEnd('/')
+            return "$scheme://$authority$cleanPath$query"
+        }
 
         val PRESET_SUBSCRIPTIONS = listOf(
             "EasyList" to "https://easylist.to/easylist/easylist.txt",

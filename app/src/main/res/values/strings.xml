@@ -25,7 +25,6 @@
     <string name="cd_find_prev">上一个匹配项</string>
     <string name="cd_find_next">下一个匹配项</string>
     <string name="cd_find_close">关闭页内查找</string>
-    <string name="cd_quick_fab">悬浮快捷操作</string>
     <string name="security_https_desc">HTTPS 安全连接</string>
     <string name="security_http_desc">不安全的 HTTP 连接</string>
     <string name="security_internal_desc">星见浏览器内部页面</string>
@@ -459,14 +458,6 @@
     <string name="settings_cleared_toast">已清除</string>
     <string name="settings_search_button">搜索</string>
     <string name="settings_search_hint">搜索设置…</string>
-    <string name="settings_fab_action">悬浮快捷按钮</string>
-    <string name="settings_fab_none">关闭</string>
-    <string name="settings_fab_scroll_top">返回顶部</string>
-    <string name="settings_fab_new_tab">新建标签</string>
-    <string name="settings_fab_read_mode">阅读模式</string>
-    <string name="settings_fab_ai">AI 助手</string>
-    <string name="settings_fab_scan">扫一扫</string>
-    <string name="settings_fab_find">页内查找</string>
     <string name="settings_backup_manage">备份与导入导出</string>
     <string name="settings_backup_manage_desc">本地备份恢复，以及书签和密码导入导出</string>
     <string name="settings_ai_manage">AI 助手</string>
@@ -644,7 +635,6 @@
     <string name="snackbar_tab_closed">已关闭标签页：%1$s</string>
     <string name="sniff_quick_button_label">媒体 (%1$d)</string>
 
-    <string name="settings_cat_customize">定制</string>
     <string name="settings_cat_advanced">高级</string>
     <string name="settings_cat_scripts">脚本</string>
 
@@ -741,7 +731,6 @@
     <string name="settings_general_group_browsing">浏览与标识</string>
     <string name="settings_general_group_data">拦截与数据</string>
     <string name="settings_general_group_startup">标签与启动</string>
-    <string name="settings_customize_group_ui">界面与快捷操作</string>
     <string name="settings_customize_group_video">视频播放</string>
     <string name="settings_video_gestures">视频播放器手势</string>
     <string name="settings_video_orientation">全屏视频方向</string>
@@ -772,4 +761,30 @@
     <string name="color_picker_group_nippon">传统色</string>
     <string name="color_picker_apply_format">应用 · %1$s</string>
     <string name="color_picker_apply_current">当前已使用 · %1$s</string>
+
+    <string name="download_field_filename">文件名</string>
+    <string name="download_field_size">文件大小：%1$s</string>
+    <string name="download_field_size_unknown">未知</string>
+    <string name="download_field_url">下载链接</string>
+    <string name="download_field_downloader">下载器</string>
+    <string name="download_action_start">下载</string>
+    <string name="download_link_copied_toast">已复制链接</string>
+    <string name="cd_download_copy_url">复制下载链接</string>
+
+    <string name="adblock_status_enabled">已启用</string>
+    <string name="adblock_status_disabled">已禁用</string>
+    <string name="adblock_sub_duplicate_toast">该订阅链接已存在</string>
+    <string name="adblock_sub_added_badge">（已添加）</string>
+    <string name="adblock_sync_now">立即更新</string>
+
+    <string name="menu_scan_short">扫一扫</string>
+
+    <string name="cd_more_actions">更多操作</string>
+    <string name="bookmark_action_edit">编辑书签</string>
+    <string name="bookmark_action_move">移动到文件夹</string>
+    <string name="bookmark_action_rename_folder">重命名文件夹</string>
+    <string name="bookmark_moved_toast">已移动到「%1$s」</string>
+    <string name="bookmarks_folder_subtitle_empty">文件夹（空）</string>
+    <string name="bookmarks_folder_subtitle_count">文件夹（%1$d个网址）</string>
+    <string name="bookmarks_folder_duplicate_toast">已存在同名文件夹</string>
 </resources>

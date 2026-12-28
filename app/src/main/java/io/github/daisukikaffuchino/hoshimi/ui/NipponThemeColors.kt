@@ -376,41 +376,45 @@ object NipponThemeColors {
             darkOnContainerCss = "#FFE0C2"
         ),
         NipponColor(
-            id = "kuchinashi",
-            kanji = "梔子",
-            romaji = "KUCHINASHI",
-            desc = "初夏花染 · 栀子黄",
-            hexLabel = "#F6C555",
+            id = "hajizome",
+            kanji = "櫨染",
+            romaji = "HAJIZOME",
+            desc = "秋木染金 · 栌染黄",
+            hexLabel = "#DDA52D",
             isBrandInk = false,
-            c = 0, m = 20, y = 65, k = 4,
-            overlayRes = R.style.ThemeOverlay_Hoshimi_Kuchinashi,
-            lightPrimary = 0xFF8E6600.toInt(),
-            specimenLight = 0xFFF6C555.toInt(),
-            lightContainer = 0xFFFFECB8.toInt(),
-            lightOnContainer = 0xFF2C1E00.toInt(),
-            darkPrimary = 0xFFF8CE6E.toInt(),
-            darkContainer = 0xFF6C4D00.toInt(),
-            darkOnContainer = 0xFFFFECB8.toInt(),
-            lightPrimaryCss = "#8E6600",
-            darkPrimaryCss = "#F8CE6E",
-            lightContainerCss = "#FFECB8",
-            darkContainerCss = "#6C4D00",
-            lightOnContainerCss = "#2C1E00",
-            darkOnContainerCss = "#FFECB8"
+            c = 0, m = 25, y = 80, k = 13,
+            overlayRes = R.style.ThemeOverlay_Hoshimi_Hajizome,
+            lightPrimary = 0xFF8B6200.toInt(),
+            specimenLight = 0xFFDDA52D.toInt(),
+            lightContainer = 0xFFFFE7B0.toInt(),
+            lightOnContainer = 0xFF2B1D00.toInt(),
+            darkPrimary = 0xFFF2C15A.toInt(),
+            darkContainer = 0xFF674800.toInt(),
+            darkOnContainer = 0xFFFFE7B0.toInt(),
+            lightPrimaryCss = "#8B6200",
+            darkPrimaryCss = "#F2C15A",
+            lightContainerCss = "#FFE7B0",
+            darkContainerCss = "#674800",
+            lightOnContainerCss = "#2B1D00",
+            darkOnContainerCss = "#FFE7B0"
         )
     )
 
     val brandInks: List<NipponColor> get() = entries.filter { it.isBrandInk }
     val traditionalColors: List<NipponColor> get() = entries.filter { !it.isBrandInk }
 
-    fun byId(id: String?): NipponColor =
-        entries.firstOrNull { it.id == id } ?: entries.first()
+    fun byId(id: String?): NipponColor {
+        val mapped = if (id == "kuchinashi") "hajizome" else id
+        return entries.firstOrNull { it.id == mapped } ?: entries.first()
+    }
 
-    fun getCachedId(context: Context): String =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    fun getCachedId(context: Context): String {
+        val raw = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .getString(KEY_THEME_COLOR_ID, DEFAULT_ID)
-            ?.takeIf { candidate -> entries.any { it.id == candidate } }
+        val mapped = if (raw == "kuchinashi") "hajizome" else raw
+        return mapped?.takeIf { candidate -> entries.any { it.id == candidate } }
             ?: DEFAULT_ID
+    }
 
     fun saveCachedId(context: Context, id: String) {
         val normalized = byId(id).id

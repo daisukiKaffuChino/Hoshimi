@@ -43,6 +43,7 @@ class AdBlockActivity : FragmentActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private val adapter = SettingListAdapter()
+    private var latestSubscriptions: List<SettingRecordEntity> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,6 +104,7 @@ class AdBlockActivity : FragmentActivity() {
                     adBlockManager.observeSubscriptions(),
                     adBlockManager.observeCustomRules()
                 ) { stats, blockedCount, subs, customRules ->
+                    latestSubscriptions = subs
                     buildRows(stats, blockedCount, subs, customRules)
                 }.collect { rows ->
                     adapter.submitList(rows)
@@ -209,12 +211,24 @@ class AdBlockActivity : FragmentActivity() {
         )
         subscriptions.forEach { sub ->
             val enabled = (sub.flag and AdBlockManager.FLAG_DISABLED) == 0
-            val stateLabel = if (enabled) getString(R.string.adblock_enable) else getString(R.string.adblock_disable)
-            rows += SettingRow.ActionRow(
+            val stateLabel = getString(
+                if (enabled) R.string.adblock_status_enabled else R.string.adblock_status_disabled
+            )
+            rows += SettingRow.SwitchRow(
                 id = "sub_${sub.id}",
                 title = sub.title,
-                summary = "${sub.content} · $stateLabel",
-                onClick = { showSubscriptionActions(sub, enabled) }
+                summary = "$stateLabel · ${sub.content}",
+                checked = enabled,
+                onToggle = { isChecked ->
+                    if (isChecked != enabled) {
+                        lifecycleScope.launch {
+                            adBlockManager.toggleSubscriptionEnabled(sub)
+                            eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                        }
+                    }
+                },
+                onRowClick = { showSubscriptionActions(sub, enabled) },
+                onLongClick = { showSubscriptionActions(sub, enabled) }
             )
         }
 
@@ -240,15 +254,30 @@ class AdBlockActivity : FragmentActivity() {
 
     private fun showPresetSubscriptionDialog() {
         val presets = AdBlockManager.PRESET_SUBSCRIPTIONS
-        val labels = presets.map { "${it.first}\n${it.second}" }.toTypedArray()
+        val existingUrls = latestSubscriptions.mapTo(HashSet()) {
+            AdBlockManager.normalizeSubscriptionUrl(it.content)
+        }
+        val labels = presets.map { (name, url) ->
+            val isAdded = AdBlockManager.normalizeSubscriptionUrl(url) in existingUrls
+            val displayName = if (isAdded) "$name ${getString(R.string.adblock_sub_added_badge)}" else name
+            "$displayName\n$url"
+        }.toTypedArray()
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.adblock_add_preset)
             .setItems(labels) { _, which ->
                 val (name, url) = presets[which]
+                if (AdBlockManager.normalizeSubscriptionUrl(url) in existingUrls) {
+                    Toast.makeText(this@AdBlockActivity, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show()
+                    return@setItems
+                }
                 lifecycleScope.launch {
-                    Toast.makeText(this@AdBlockActivity, R.string.adblock_syncing_toast, Toast.LENGTH_SHORT).show()
-                    adBlockManager.addSubscription(name, url)
-                    Toast.makeText(this@AdBlockActivity, getString(R.string.adblock_sub_added_toast, name), Toast.LENGTH_SHORT).show()
+                    val id = adBlockManager.addSubscription(name, url)
+                    if (id == AdBlockManager.RESULT_DUPLICATE) {
+                        Toast.makeText(this@AdBlockActivity, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show()
+                    } else if (id > 0L) {
+                        Toast.makeText(this@AdBlockActivity, getString(R.string.adblock_sub_added_toast, name), Toast.LENGTH_SHORT).show()
+                        eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                    }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -275,8 +304,13 @@ class AdBlockActivity : FragmentActivity() {
                 val title = nameInput.text?.toString()?.trim().orEmpty().ifBlank { url }
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     lifecycleScope.launch {
-                        adBlockManager.addSubscription(title, url)
-                        Toast.makeText(this@AdBlockActivity, getString(R.string.adblock_sub_added_toast, title), Toast.LENGTH_SHORT).show()
+                        val id = adBlockManager.addSubscription(title, url)
+                        if (id == AdBlockManager.RESULT_DUPLICATE) {
+                            Toast.makeText(this@AdBlockActivity, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show()
+                        } else if (id > 0L) {
+                            Toast.makeText(this@AdBlockActivity, getString(R.string.adblock_sub_added_toast, title), Toast.LENGTH_SHORT).show()
+                            eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                        }
                     }
                 }
             }
@@ -288,14 +322,29 @@ class AdBlockActivity : FragmentActivity() {
         val toggleLabel = if (enabled) getString(R.string.adblock_disable) else getString(R.string.adblock_enable)
         MaterialAlertDialogBuilder(this)
             .setTitle(sub.title)
-            .setItems(arrayOf(toggleLabel, getString(R.string.download_action_delete))) { _, which ->
+            .setItems(
+                arrayOf(
+                    getString(R.string.adblock_sync_now),
+                    toggleLabel,
+                    getString(R.string.download_action_delete)
+                )
+            ) { _, which ->
                 lifecycleScope.launch {
-                    if (which == 0) {
-                        adBlockManager.toggleSubscriptionEnabled(sub)
-                    } else {
-                        adBlockManager.deleteRuleOrSubscription(sub.id, isSubscription = true)
+                    when (which) {
+                        0 -> {
+                            Toast.makeText(this@AdBlockActivity, R.string.adblock_syncing_toast, Toast.LENGTH_SHORT).show()
+                            adBlockManager.syncSubscriptionNow(sub)
+                            eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                        }
+                        1 -> {
+                            adBlockManager.toggleSubscriptionEnabled(sub)
+                            eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                        }
+                        else -> {
+                            adBlockManager.deleteRuleOrSubscription(sub.id, isSubscription = true)
+                            eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                        }
                     }
-                    eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                 }
             }
             .show()

@@ -51,17 +51,6 @@
                     android:layout_width="0dp"
                     android:layout_height="1dp"
                     android:layout_weight="1" />
-
-                <ImageButton
-                    android:id="@+id/homeScanButton"
-                    android:layout_width="@dimen/touch_target_min"
-                    android:layout_height="@dimen/touch_target_min"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/cd_omnibox_scan"
-                    android:padding="@dimen/space_md"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_sym_qr_code_scanner"
-                    android:tint="@color/md_theme_onSurfaceVariant" />
             </LinearLayout>
 
             <LinearLayout
@@ -125,18 +114,6 @@
                     android:padding="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_close"
-                    android:tint="@color/md_theme_onSurfaceVariant"
-                    android:visibility="gone" />
-
-                <ImageButton
-                    android:id="@+id/addressScanButton"
-                    android:layout_width="@dimen/touch_target_min"
-                    android:layout_height="@dimen/touch_target_min"
-                    android:background="?attr/selectableItemBackgroundBorderless"
-                    android:contentDescription="@string/cd_omnibox_scan"
-                    android:padding="@dimen/space_md"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_sym_qr_code_scanner"
                     android:tint="@color/md_theme_onSurfaceVariant"
                     android:visibility="gone" />
 
@@ -782,21 +759,6 @@
         app:iconSize="@dimen/icon_size_sm"
         app:iconTint="?attr/colorOnPrimaryContainer" />
 
-    <!-- Customizable Material 3 Floating Quick-Action Button -->
-    <com.google.android.material.floatingactionbutton.FloatingActionButton
-        android:id="@+id/quickFabButton"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_gravity="bottom|end"
-        android:layout_marginEnd="@dimen/space_lg"
-        android:layout_marginBottom="72dp"
-        android:contentDescription="@string/cd_quick_fab"
-        android:src="@drawable/ic_sym_arrow_upward"
-        android:visibility="gone"
-        app:backgroundTint="?attr/colorPrimaryContainer"
-        app:shapeAppearanceOverlay="@style/ShapeAppearance.Hoshimi.LargeComponent"
-        app:tint="?attr/colorOnPrimaryContainer" />
-
     <!-- 4-Column Icon Grid Menu Bottom Sheet (Option 1A) -->
     <FrameLayout
         android:id="@+id/menuOverlay"
@@ -956,7 +918,7 @@
                         </LinearLayout>
                     </LinearLayout>
 
-                    <!-- Row 2: Desktop / Mark Ad / AdBlock / Tools -->
+                    <!-- Row 2: Desktop / Scan / AdBlock / Tools -->
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -989,27 +951,25 @@
                         </LinearLayout>
 
                         <LinearLayout
-                            android:id="@+id/menuMarkAdTile"
+                            android:id="@+id/menuScanTile"
                             style="@style/Widget.Hoshimi.MenuGridTile">
 
                             <ImageView
-                                android:id="@+id/menuMarkAdIcon"
                                 android:layout_width="@dimen/icon_size_md"
                                 android:layout_height="@dimen/icon_size_md"
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
-                                android:src="@drawable/ic_sym_block"
+                                android:src="@drawable/ic_sym_qr_code_scanner"
                                 android:tint="@color/md_theme_onSurface" />
 
                             <TextView
-                                android:id="@+id/menuMarkAdLabel"
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:layout_marginTop="6dp"
                                 android:ellipsize="end"
                                 android:gravity="center"
                                 android:maxLines="2"
-                                android:text="@string/menu_mark_ad"
+                                android:text="@string/menu_scan_short"
                                 android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
                                 android:textColor="@color/md_theme_onSurface" />
                         </LinearLayout>
@@ -1697,6 +1657,54 @@
                                 android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
                                 android:textColor="@color/md_theme_onSurface" />
                         </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Row 5: Mark Ad (+ 3 empty slots to align 4-column grid) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="horizontal">
+
+                        <LinearLayout
+                            android:id="@+id/toolMarkAdTile"
+                            style="@style/Widget.Hoshimi.MenuGridTile">
+
+                            <ImageView
+                                android:id="@+id/toolMarkAdIcon"
+                                android:layout_width="@dimen/icon_size_md"
+                                android:layout_height="@dimen/icon_size_md"
+                                android:contentDescription="@null"
+                                android:importantForAccessibility="no"
+                                android:src="@drawable/ic_sym_block"
+                                android:tint="@color/md_theme_onSurface" />
+
+                            <TextView
+                                android:id="@+id/toolMarkAdLabel"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content"
+                                android:layout_marginTop="6dp"
+                                android:ellipsize="end"
+                                android:gravity="center"
+                                android:maxLines="2"
+                                android:text="@string/menu_mark_ad"
+                                android:textAppearance="@style/TextAppearance.Hoshimi.LabelMedium"
+                                android:textColor="@color/md_theme_onSurface" />
+                        </LinearLayout>
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
+
+                        <View
+                            android:layout_width="0dp"
+                            android:layout_height="1dp"
+                            android:layout_weight="1" />
                     </LinearLayout>
                 </LinearLayout>
                 </ScrollView>

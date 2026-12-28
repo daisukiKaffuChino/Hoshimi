@@ -181,11 +181,11 @@
         <item name="colorOnPrimaryContainer">#FF331900</item>
         <item name="colorPrimaryInverse">#FFF4BD84</item>
     </style>
-    <style name="ThemeOverlay.Hoshimi.Kuchinashi" parent="">
-        <item name="colorPrimary">#FF8E6600</item>
+    <style name="ThemeOverlay.Hoshimi.Hajizome" parent="">
+        <item name="colorPrimary">#FF8B6200</item>
         <item name="colorOnPrimary">#FFFFFFFF</item>
-        <item name="colorPrimaryContainer">#FFFFECB8</item>
-        <item name="colorOnPrimaryContainer">#FF2C1E00</item>
-        <item name="colorPrimaryInverse">#FFF8CE6E</item>
+        <item name="colorPrimaryContainer">#FFFFE7B0</item>
+        <item name="colorOnPrimaryContainer">#FF2B1D00</item>
+        <item name="colorPrimaryInverse">#FFF2C15A</item>
     </style>
 </resources>

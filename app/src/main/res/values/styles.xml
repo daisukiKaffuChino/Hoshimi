@@ -102,6 +102,6 @@
     </style>
 
     <style name="Widget.Hoshimi.SnackbarButton" parent="Widget.Material3.Button.TextButton.Snackbar">
-        <item name="android:textColor">@color/hoshimi_snackbar_action</item>
+        <item name="android:textColor">?attr/colorPrimaryInverse</item>
     </style>
 </resources>

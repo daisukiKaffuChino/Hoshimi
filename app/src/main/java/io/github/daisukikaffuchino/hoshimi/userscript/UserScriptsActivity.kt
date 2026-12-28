@@ -2,13 +2,19 @@ package io.github.daisukikaffuchino.hoshimi.userscript
 
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
 import android.widget.PopupMenu
+import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -22,13 +28,14 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
-import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.ActivityUserScriptsBinding
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
+import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -37,14 +44,19 @@ import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 
 /**
- * Clean UserScripts manager screen aligned with compact single-row layout:
- * - Master toggle (`启用脚本`)
- * - Top `+` popup menu (`新建脚本` / `下载脚本` / `导入脚本`)
- * - Single row per script: tap row opens [UserScriptDetailActivity], toggle switch enables/disables,
- *   long-press offers delete confirmation.
+ * Single-Activity UserScripts workspace hosting three views:
+ * - [Page.LIST]: master toggle, built-in/user scripts list, and add/download/import menu.
+ * - [Page.DETAIL]: per-script run-at override, match/exclude rules, reset, and jump to source.
+ * - [Page.EDITOR]: local script creator/editor (or read-only viewer for built-in scripts).
  */
 @AndroidEntryPoint
 class UserScriptsActivity : FragmentActivity() {
+
+    enum class Page {
+        LIST,
+        DETAIL,
+        EDITOR
+    }
 
     @Inject
     lateinit var userScriptManager: UserScriptManager
@@ -55,8 +67,20 @@ class UserScriptsActivity : FragmentActivity() {
     @Inject
     lateinit var eventBus: BrowserEventBus
 
-    private lateinit var binding: ActivitySettingsBinding
+    private lateinit var binding: ActivityUserScriptsBinding
     private val adapter = SettingListAdapter()
+
+    private var currentPage: Page = Page.LIST
+    private var selectedScriptId: String? = null
+    private var editingScriptId: String? = null
+    private var editorDefaultDomain: String? = null
+    private var editorFromDetail: Boolean = false
+    private var directEntry: Boolean = false
+    private var initialEditorContent: String = ""
+    private var isEditorReadOnly: Boolean = false
+
+    private var latestScripts: List<UserScriptEntity> = emptyList()
+    private var latestMasterEnabled: Boolean = true
 
     private val importScriptLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
@@ -69,23 +93,332 @@ class UserScriptsActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        binding = ActivitySettingsBinding.inflate(layoutInflater)
+        binding = ActivityUserScriptsBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
-        binding.settingsTitle.text = getString(R.string.userscripts_title)
-        binding.settingsBackButton.setOnClickListener { finish() }
-        binding.settingsAddButton.visibility = View.VISIBLE
-        binding.settingsAddButton.setOnClickListener { anchor ->
-            showAddScriptMenu(anchor)
-        }
-        binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
-        binding.settingsRecyclerView.adapter = adapter
+        binding.scriptsRecyclerView.layoutManager = LinearLayoutManager(this)
+        binding.scriptsRecyclerView.adapter = adapter
+        binding.scriptsBackButton.setOnClickListener { handleBackNavigation() }
+        binding.scriptsAddButton.setOnClickListener { anchor -> showAddScriptMenu(anchor) }
+        binding.scriptsHelpButton.setOnClickListener { showHelpDialog() }
+        binding.scriptsSaveButton.setOnClickListener { attemptSave() }
 
         setupInsets()
         syncSystemBars()
+        setupBackDispatcher()
         observeScripts()
+
+        if (savedInstanceState != null) {
+            currentPage = savedInstanceState.getString(STATE_PAGE)
+                ?.let { runCatching { Page.valueOf(it) }.getOrNull() }
+                ?: Page.LIST
+            selectedScriptId = savedInstanceState.getString(STATE_SELECTED_SCRIPT_ID)
+            editingScriptId = savedInstanceState.getString(STATE_EDITING_SCRIPT_ID)
+            editorDefaultDomain = savedInstanceState.getString(STATE_EDITOR_DEFAULT_DOMAIN)
+            editorFromDetail = savedInstanceState.getBoolean(STATE_EDITOR_FROM_DETAIL, false)
+            directEntry = savedInstanceState.getBoolean(STATE_DIRECT_ENTRY, false)
+            initialEditorContent = savedInstanceState.getString(STATE_INITIAL_EDITOR_CONTENT).orEmpty()
+            isEditorReadOnly = editingScriptId != null && BuiltInUserScripts.isBuiltIn(editingScriptId!!)
+            applyPageChrome()
+            if (currentPage == Page.EDITOR) {
+                configureEditorReadOnlyUi()
+            }
+        } else {
+            val startPageName = intent.getStringExtra(EXTRA_START_PAGE)
+            when (startPageName) {
+                Page.DETAIL.name -> {
+                    val sid = intent.getStringExtra(EXTRA_SCRIPT_ID)?.trim().orEmpty()
+                    if (sid.isEmpty()) {
+                        finish()
+                        return
+                    }
+                    directEntry = true
+                    openDetailPage(sid)
+                }
+                Page.EDITOR.name -> {
+                    directEntry = true
+                    val editId = intent.getStringExtra(EXTRA_EDIT_SCRIPT_ID)?.trim()?.takeIf { it.isNotEmpty() }
+                    val domain = intent.getStringExtra(EXTRA_DEFAULT_DOMAIN)?.trim()?.takeIf { it.isNotEmpty() }
+                    openEditorPage(editId = editId, defaultDomain = domain, fromDetail = false)
+                }
+                else -> {
+                    currentPage = Page.LIST
+                    applyPageChrome()
+                }
+            }
+        }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_PAGE, currentPage.name)
+        outState.putString(STATE_SELECTED_SCRIPT_ID, selectedScriptId)
+        outState.putString(STATE_EDITING_SCRIPT_ID, editingScriptId)
+        outState.putString(STATE_EDITOR_DEFAULT_DOMAIN, editorDefaultDomain)
+        outState.putBoolean(STATE_EDITOR_FROM_DETAIL, editorFromDetail)
+        outState.putBoolean(STATE_DIRECT_ENTRY, directEntry)
+        outState.putString(STATE_INITIAL_EDITOR_CONTENT, initialEditorContent)
+    }
+
+    private fun syncSystemBars() {
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDark
+        controller.isAppearanceLightNavigationBars = !isDark
+    }
+
+    private fun setupInsets() {
+        val baseHeaderTop = binding.scriptsHeader.paddingTop
+        val baseListBottom = binding.scriptsRecyclerView.paddingBottom
+        val baseEditorBottom = binding.editorScrollView.paddingBottom
+        ViewCompat.setOnApplyWindowInsetsListener(binding.scriptsRoot) { _, insets ->
+            val bars = insets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or
+                    WindowInsetsCompat.Type.displayCutout() or
+                    WindowInsetsCompat.Type.ime()
+            )
+            binding.scriptsHeader.setPadding(
+                binding.scriptsHeader.paddingLeft,
+                baseHeaderTop + bars.top,
+                binding.scriptsHeader.paddingRight,
+                binding.scriptsHeader.paddingBottom
+            )
+            binding.scriptsRecyclerView.setPadding(
+                bars.left,
+                0,
+                bars.right,
+                baseListBottom + bars.bottom
+            )
+            binding.editorScrollView.setPadding(
+                bars.left,
+                0,
+                bars.right,
+                baseEditorBottom + bars.bottom
+            )
+            insets
+        }
+        ViewCompat.requestApplyInsets(binding.scriptsRoot)
+    }
+
+    private fun setupBackDispatcher() {
+        onBackPressedDispatcher.addCallback(
+            this,
+            object : OnBackPressedCallback(true) {
+                override fun handleOnBackPressed() {
+                    handleBackNavigation()
+                }
+            }
+        )
+    }
+
+    private fun handleBackNavigation() {
+        when (currentPage) {
+            Page.EDITOR -> handleEditorExitAttempt()
+            Page.DETAIL -> {
+                if (directEntry) {
+                    finish()
+                } else {
+                    openListPage()
+                }
+            }
+            Page.LIST -> finish()
+        }
+    }
+
+    private fun hideIme() {
+        WindowCompat.getInsetsController(window, binding.editorCodeInput)
+            .hide(WindowInsetsCompat.Type.ime())
+    }
+
+    private fun openListPage() {
+        hideIme()
+        currentPage = Page.LIST
+        selectedScriptId = null
+        editingScriptId = null
+        editorFromDetail = false
+        applyPageChrome()
+        renderCurrentListOrDetail()
+        binding.scriptsRecyclerView.scrollToPosition(0)
+    }
+
+    private fun openDetailPage(scriptId: String) {
+        hideIme()
+        currentPage = Page.DETAIL
+        selectedScriptId = scriptId
+        editingScriptId = null
+        editorFromDetail = false
+        applyPageChrome()
+        renderCurrentListOrDetail()
+        binding.scriptsRecyclerView.scrollToPosition(0)
+    }
+
+    private fun openEditorPage(editId: String?, defaultDomain: String?, fromDetail: Boolean) {
+        currentPage = Page.EDITOR
+        editingScriptId = editId
+        editorDefaultDomain = defaultDomain
+        editorFromDetail = fromDetail
+        isEditorReadOnly = editId != null && BuiltInUserScripts.isBuiltIn(editId)
+        applyPageChrome()
+        configureEditorReadOnlyUi()
+
+        if (editId != null) {
+            binding.editorCodeInput.setText("")
+            lifecycleScope.launch {
+                val loaded = userScriptManager.readScriptSourceById(editId)
+                if (loaded == null) {
+                    Toast.makeText(
+                        this@UserScriptsActivity,
+                        R.string.userscripts_fetch_failed_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    exitEditorImmediately()
+                    return@launch
+                }
+                initialEditorContent = loaded.second
+                if (currentPage == Page.EDITOR && editingScriptId == editId) {
+                    binding.editorCodeInput.setText(initialEditorContent)
+                }
+            }
+        } else {
+            initialEditorContent = buildDefaultTemplate(defaultDomain)
+            binding.editorCodeInput.setText(initialEditorContent)
+            val cursorAnchor = initialEditorContent.indexOf("'use strict';")
+            if (cursorAnchor >= 0) {
+                val target = (cursorAnchor + "'use strict';\n    ".length)
+                    .coerceAtMost(initialEditorContent.length)
+                binding.editorCodeInput.setSelection(target)
+            }
+        }
+    }
+
+    private fun exitEditorImmediately() {
+        hideIme()
+        binding.editorCodeInput.clearFocus()
+        when {
+            editorFromDetail && !selectedScriptId.isNullOrBlank() -> openDetailPage(selectedScriptId!!)
+            directEntry -> finish()
+            else -> openListPage()
+        }
+    }
+
+    private fun applyPageChrome() {
+        when (currentPage) {
+            Page.LIST -> {
+                binding.scriptsTitle.setText(R.string.userscripts_title)
+                binding.scriptsSubtitle.visibility = View.GONE
+                binding.scriptsAddButton.visibility = View.VISIBLE
+                binding.scriptsHelpButton.visibility = View.GONE
+                binding.scriptsSaveButton.visibility = View.GONE
+                binding.scriptsRecyclerView.visibility = View.VISIBLE
+                binding.editorScrollView.visibility = View.GONE
+            }
+            Page.DETAIL -> {
+                binding.scriptsTitle.setText(R.string.script_detail_title)
+                binding.scriptsSubtitle.visibility = View.GONE
+                binding.scriptsAddButton.visibility = View.GONE
+                binding.scriptsHelpButton.visibility = View.GONE
+                binding.scriptsSaveButton.visibility = View.GONE
+                binding.scriptsRecyclerView.visibility = View.VISIBLE
+                binding.editorScrollView.visibility = View.GONE
+            }
+            Page.EDITOR -> {
+                binding.scriptsTitle.setText(
+                    when {
+                        isEditorReadOnly -> R.string.script_editor_view_title
+                        editingScriptId != null -> R.string.script_editor_edit_title
+                        else -> R.string.script_editor_title
+                    }
+                )
+                if (isEditorReadOnly) {
+                    binding.scriptsSubtitle.setText(R.string.script_editor_builtin_readonly)
+                    binding.scriptsSubtitle.visibility = View.VISIBLE
+                } else {
+                    binding.scriptsSubtitle.visibility = View.GONE
+                }
+                binding.scriptsAddButton.visibility = View.GONE
+                binding.scriptsHelpButton.visibility = View.VISIBLE
+                binding.scriptsSaveButton.visibility = View.VISIBLE
+                binding.scriptsRecyclerView.visibility = View.GONE
+                binding.editorScrollView.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun configureEditorReadOnlyUi() {
+        if (isEditorReadOnly) {
+            binding.scriptsSaveButton.apply {
+                isEnabled = false
+                isClickable = false
+                isFocusable = false
+                alpha = 0.38f
+                background = null
+                imageTintList = ColorStateList.valueOf(
+                    ContextCompat.getColor(this@UserScriptsActivity, R.color.md_theme_onSurfaceVariant)
+                )
+            }
+            binding.editorCodeInput.apply {
+                setTextIsSelectable(true)
+                keyListener = null
+                isCursorVisible = false
+                showSoftInputOnFocus = false
+            }
+        } else {
+            val outValue = android.util.TypedValue()
+            if (theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true)) {
+                binding.scriptsSaveButton.setBackgroundResource(outValue.resourceId)
+            }
+            binding.scriptsSaveButton.apply {
+                isEnabled = true
+                isClickable = true
+                isFocusable = true
+                alpha = 1.0f
+                imageTintList = ColorStateList.valueOf(ThemeAttrColors.primary(this@UserScriptsActivity))
+            }
+            binding.editorCodeInput.apply {
+                keyListener = android.text.method.TextKeyListener.getInstance()
+                isCursorVisible = true
+                showSoftInputOnFocus = true
+            }
+        }
+    }
+
+    private fun observeScripts() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                combine(
+                    userScriptManager.observeAllScripts(),
+                    preferences.settingsFlow
+                ) { scripts, snapshot ->
+                    scripts to snapshot.userScriptsEnabled
+                }.collect { (scripts, masterEnabled) ->
+                    latestScripts = scripts
+                    latestMasterEnabled = masterEnabled
+                    renderCurrentListOrDetail()
+                }
+            }
+        }
+    }
+
+    private fun renderCurrentListOrDetail() {
+        when (currentPage) {
+            Page.LIST -> adapter.submitList(buildListRows(latestScripts, latestMasterEnabled))
+            Page.DETAIL -> {
+                val sid = selectedScriptId
+                val entity = sid?.let { id -> latestScripts.firstOrNull { it.scriptId == id } }
+                if (entity == null) {
+                    if (latestScripts.isNotEmpty() || sid.isNullOrBlank()) {
+                        if (directEntry) finish() else openListPage()
+                    }
+                    return
+                }
+                adapter.submitList(buildDetailRows(entity))
+            }
+            Page.EDITOR -> Unit
+        }
+    }
+
+    // region List Page
     private fun showAddScriptMenu(anchor: View) {
         PopupMenu(this, anchor).apply {
             menu.add(0, MENU_NEW_SCRIPT, 0, R.string.userscripts_add_new)
@@ -94,7 +427,7 @@ class UserScriptsActivity : FragmentActivity() {
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     MENU_NEW_SCRIPT -> {
-                        startActivity(UserScriptEditorActivity.createIntent(this@UserScriptsActivity))
+                        openEditorPage(editId = null, defaultDomain = null, fromDetail = false)
                         true
                     }
                     MENU_DOWNLOAD_SCRIPT -> {
@@ -115,56 +448,7 @@ class UserScriptsActivity : FragmentActivity() {
         }
     }
 
-    private fun syncSystemBars() {
-        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
-            Configuration.UI_MODE_NIGHT_YES
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
-    }
-
-    private fun setupInsets() {
-        val baseHeaderTop = binding.settingsHeader.paddingTop
-        val baseListBottom = binding.settingsRecyclerView.paddingBottom
-        ViewCompat.setOnApplyWindowInsetsListener(binding.settingsRoot) { _, insets ->
-            val bars = insets.getInsets(
-                WindowInsetsCompat.Type.systemBars() or
-                    WindowInsetsCompat.Type.displayCutout() or
-                    WindowInsetsCompat.Type.ime()
-            )
-            binding.settingsHeader.setPadding(
-                binding.settingsHeader.paddingLeft,
-                baseHeaderTop + bars.top,
-                binding.settingsHeader.paddingRight,
-                binding.settingsHeader.paddingBottom
-            )
-            binding.settingsRecyclerView.setPadding(
-                bars.left,
-                0,
-                bars.right,
-                baseListBottom + bars.bottom
-            )
-            insets
-        }
-        ViewCompat.requestApplyInsets(binding.settingsRoot)
-    }
-
-    private fun observeScripts() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                combine(
-                    userScriptManager.observeAllScripts(),
-                    preferences.settingsFlow
-                ) { scripts, snapshot ->
-                    scripts to snapshot.userScriptsEnabled
-                }.collect { (scripts, masterEnabled) ->
-                    adapter.submitList(buildRows(scripts, masterEnabled))
-                }
-            }
-        }
-    }
-
-    private fun buildRows(scripts: List<UserScriptEntity>, masterEnabled: Boolean): List<SettingRow> {
+    private fun buildListRows(scripts: List<UserScriptEntity>, masterEnabled: Boolean): List<SettingRow> {
         val rows = ArrayList<SettingRow>()
         rows += SettingRow.SwitchRow(
             id = "us_master_enabled",
@@ -199,9 +483,7 @@ class UserScriptsActivity : FragmentActivity() {
                             userScriptManager.setScriptEnabled(script.scriptId, checked)
                         }
                     },
-                    onRowClick = {
-                        startActivity(UserScriptDetailActivity.createIntent(this, script.scriptId))
-                    }
+                    onRowClick = { openDetailPage(script.scriptId) }
                 )
             }
         }
@@ -229,12 +511,8 @@ class UserScriptsActivity : FragmentActivity() {
                             userScriptManager.setScriptEnabled(script.scriptId, checked)
                         }
                     },
-                    onRowClick = {
-                        startActivity(UserScriptDetailActivity.createIntent(this, script.scriptId))
-                    },
-                    onLongClick = {
-                        showDeleteScriptDialog(script)
-                    }
+                    onRowClick = { openDetailPage(script.scriptId) },
+                    onLongClick = { showDeleteScriptDialog(script) }
                 )
             }
         }
@@ -347,6 +625,309 @@ class UserScriptsActivity : FragmentActivity() {
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
+    // endregion
+
+    // region Detail Page
+    private fun buildDetailRows(script: UserScriptEntity): List<SettingRow> {
+        val scriptId = script.scriptId
+        val isBuiltIn = BuiltInUserScripts.isBuiltIn(scriptId)
+        val overrides = UserScriptOverrides.fromJson(script.userOverrides)
+        val versionLabel = script.version?.takeIf { it.isNotBlank() } ?: "1.0"
+        val defaultRunAtLabel = getString(
+            R.string.script_detail_run_at_default,
+            ScriptRunAt.label(script.runAt)
+        )
+        val runAtOptions = listOf(
+            defaultRunAtLabel,
+            getString(R.string.script_detail_run_at_start),
+            getString(R.string.script_detail_run_at_end),
+            getString(R.string.script_detail_run_at_idle)
+        )
+        val runAtIndex = when (overrides.runAtOverride) {
+            null -> 0
+            ScriptRunAt.DOCUMENT_START -> 1
+            ScriptRunAt.DOCUMENT_END -> 2
+            else -> 3
+        }
+
+        val matches = overrides.matchesOverride ?: userScriptManager.decodeMatches(script)
+        val excludes = overrides.excludesOverride ?: userScriptManager.decodeExcludes(script)
+
+        val rows = ArrayList<SettingRow>()
+        rows += SettingRow.ActionRow(
+            id = "sd_info",
+            title = script.name,
+            summary = versionLabel,
+            onClick = {},
+            clickable = false
+        )
+        rows += SettingRow.SingleChoiceRow(
+            id = "sd_run_at",
+            title = getString(R.string.script_detail_run_at),
+            currentLabel = runAtOptions[runAtIndex],
+            options = runAtOptions,
+            selectedIndex = runAtIndex,
+            onSelected = { idx ->
+                val newRunAt = when (idx) {
+                    0 -> null
+                    1 -> ScriptRunAt.DOCUMENT_START
+                    2 -> ScriptRunAt.DOCUMENT_END
+                    else -> ScriptRunAt.DOCUMENT_IDLE
+                }
+                lifecycleScope.launch {
+                    userScriptManager.updateScriptOverrides(
+                        scriptId,
+                        overrides.copy(runAtOverride = newRunAt)
+                    )
+                }
+            }
+        )
+
+        rows += SettingRow.Header("sd_h_match", getString(R.string.script_detail_group_match))
+        matches.forEachIndexed { idx, rule ->
+            rows += SettingRow.ActionRow(
+                id = "sd_match_$idx",
+                title = rule,
+                onClick = { showEditRuleDialog(scriptId, false, idx, rule, matches, overrides) }
+            )
+        }
+        rows += SettingRow.ActionRow(
+            id = "sd_add_match",
+            title = getString(R.string.script_detail_add_match),
+            iconRes = R.drawable.ic_sym_add,
+            onClick = { showAddRuleDialog(scriptId, false, matches, overrides) }
+        )
+
+        rows += SettingRow.Header("sd_h_exclude", getString(R.string.script_detail_group_exclude))
+        excludes.forEachIndexed { idx, rule ->
+            rows += SettingRow.ActionRow(
+                id = "sd_exclude_$idx",
+                title = rule,
+                onClick = { showEditRuleDialog(scriptId, true, idx, rule, excludes, overrides) }
+            )
+        }
+        rows += SettingRow.ActionRow(
+            id = "sd_add_exclude",
+            title = getString(R.string.script_detail_add_exclude),
+            iconRes = R.drawable.ic_sym_add,
+            onClick = { showAddRuleDialog(scriptId, true, excludes, overrides) }
+        )
+
+        rows += SettingRow.Header("sd_h_advanced", getString(R.string.script_detail_group_advanced))
+        rows += SettingRow.ActionRow(
+            id = "sd_edit_source",
+            title = getString(if (isBuiltIn) R.string.script_detail_view_source else R.string.script_detail_edit_source),
+            onClick = { openEditorPage(editId = scriptId, defaultDomain = null, fromDetail = true) }
+        )
+        rows += SettingRow.ActionRow(
+            id = "sd_reset",
+            title = getString(R.string.script_detail_reset),
+            onClick = { showResetConfirmDialog(scriptId) }
+        )
+        return rows
+    }
+
+    private fun showAddRuleDialog(
+        scriptId: String,
+        isExclude: Boolean,
+        currentList: List<String>,
+        overrides: UserScriptOverrides
+    ) {
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.script_detail_rule_hint)
+        )
+        val titleRes = if (isExclude) R.string.script_detail_add_exclude else R.string.script_detail_add_match
+        MaterialAlertDialogBuilder(this)
+            .setTitle(titleRes)
+            .setView(MaterialDialogInputs.createContainer(this, field))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val value = input.text?.toString()?.trim().orEmpty()
+                if (value.isNotEmpty()) {
+                    val next = currentList + value
+                    val updated = if (isExclude) {
+                        overrides.copy(excludesOverride = next)
+                    } else {
+                        overrides.copy(matchesOverride = next)
+                    }
+                    lifecycleScope.launch {
+                        userScriptManager.updateScriptOverrides(scriptId, updated)
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showEditRuleDialog(
+        scriptId: String,
+        isExclude: Boolean,
+        index: Int,
+        currentRule: String,
+        currentList: List<String>,
+        overrides: UserScriptOverrides
+    ) {
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.script_detail_rule_hint),
+            initialValue = currentRule
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.script_detail_rule_edit_title)
+            .setView(MaterialDialogInputs.createContainer(this, field))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val value = input.text?.toString()?.trim().orEmpty()
+                val next = currentList.toMutableList()
+                if (value.isEmpty()) {
+                    if (index in next.indices) next.removeAt(index)
+                } else {
+                    if (index in next.indices) next[index] = value
+                }
+                val updated = if (isExclude) {
+                    overrides.copy(excludesOverride = next)
+                } else {
+                    overrides.copy(matchesOverride = next)
+                }
+                lifecycleScope.launch {
+                    userScriptManager.updateScriptOverrides(scriptId, updated)
+                }
+            }
+            .setNeutralButton(R.string.download_action_delete) { _, _ ->
+                val next = currentList.toMutableList().apply {
+                    if (index in indices) removeAt(index)
+                }
+                val updated = if (isExclude) {
+                    overrides.copy(excludesOverride = next)
+                } else {
+                    overrides.copy(matchesOverride = next)
+                }
+                lifecycleScope.launch {
+                    userScriptManager.updateScriptOverrides(scriptId, updated)
+                }
+            }
+            .show()
+    }
+
+    private fun showResetConfirmDialog(scriptId: String) {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.script_detail_reset)
+            .setMessage(R.string.script_detail_reset_confirm)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                lifecycleScope.launch {
+                    userScriptManager.resetScriptOverrides(scriptId)
+                    Toast.makeText(
+                        this@UserScriptsActivity,
+                        R.string.script_detail_reset_done,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+    // endregion
+
+    // region Editor Page
+    private fun handleEditorExitAttempt() {
+        if (isEditorReadOnly) {
+            exitEditorImmediately()
+            return
+        }
+        val current = binding.editorCodeInput.text?.toString().orEmpty()
+        if (current == initialEditorContent || current.isBlank()) {
+            exitEditorImmediately()
+            return
+        }
+        MaterialAlertDialogBuilder(this)
+            .setMessage(R.string.script_editor_unsaved_message)
+            .setPositiveButton(R.string.script_editor_save) { _, _ -> attemptSave() }
+            .setNegativeButton(R.string.script_editor_discard) { _, _ -> exitEditorImmediately() }
+            .setNeutralButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun attemptSave() {
+        if (isEditorReadOnly) return
+        val source = binding.editorCodeInput.text?.toString().orEmpty()
+        if (source.isBlank()) {
+            Toast.makeText(this, R.string.script_editor_empty_toast, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val parsed = UserScriptHeaderParser.parse(source)
+        if (parsed == null) {
+            MaterialAlertDialogBuilder(this)
+                .setTitle(R.string.script_editor_no_meta_title)
+                .setMessage(R.string.script_editor_no_meta_message)
+                .setPositiveButton(R.string.script_editor_no_meta_add) { _, _ ->
+                    val merged = buildMetadataBlock(editorDefaultDomain) + "\n\n" + source
+                    binding.editorCodeInput.setText(merged)
+                    binding.editorCodeInput.setSelection(merged.length)
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
+            return
+        }
+        val targetId = editingScriptId
+        lifecycleScope.launch {
+            val saved = userScriptManager.saveEditedScript(parsed, targetId)
+            Toast.makeText(
+                this@UserScriptsActivity,
+                getString(
+                    if (targetId != null) R.string.script_editor_saved_toast
+                    else R.string.userscripts_installed_toast,
+                    saved.name
+                ),
+                Toast.LENGTH_SHORT
+            ).show()
+            exitEditorImmediately()
+        }
+    }
+
+    private fun showHelpDialog() {
+        val padH = (24 * resources.displayMetrics.density).toInt()
+        val padV = (12 * resources.displayMetrics.density).toInt()
+        val content = HtmlCompat.fromHtml(
+            getString(R.string.script_editor_help_html),
+            HtmlCompat.FROM_HTML_MODE_LEGACY
+        )
+        val scroll = ScrollView(this).apply {
+            addView(
+                TextView(this@UserScriptsActivity).apply {
+                    text = content
+                    setTextIsSelectable(true)
+                    setTextAppearance(R.style.TextAppearance_Hoshimi_BodyMedium)
+                    setLineSpacing(0f, 1.3f)
+                    setPadding(padH, padV, padH, padV)
+                }
+            )
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.script_editor_help)
+            .setView(scroll)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun buildMetadataBlock(domain: String?): String {
+        val matchPattern = if (!domain.isNullOrBlank()) "*://$domain/*" else "*://*/*"
+        return buildString {
+            append("// ==UserScript==\n")
+            append("// @name         ").append(getString(R.string.script_editor_title)).append('\n')
+            append("// @namespace    https://hoshimi.local/\n")
+            append("// @version      0.1\n")
+            append("// @description  \n")
+            append("// @author       \n")
+            append("// @match        ").append(matchPattern).append('\n')
+            append("// @run-at       document-end\n")
+            append("// @grant        none\n")
+            append("// ==/UserScript==")
+        }
+    }
+
+    private fun buildDefaultTemplate(domain: String?): String {
+        return buildMetadataBlock(domain) + "\n\n(function() {\n    'use strict';\n    \n})();"
+    }
+    // endregion
 
     companion object {
         private const val MENU_NEW_SCRIPT = 1
@@ -354,6 +935,40 @@ class UserScriptsActivity : FragmentActivity() {
         private const val MENU_IMPORT_SCRIPT = 3
         private const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
 
-        fun createIntent(context: Context): Intent = Intent(context, UserScriptsActivity::class.java)
+        private const val EXTRA_START_PAGE = "extra_start_page"
+        private const val EXTRA_SCRIPT_ID = "extra_script_id"
+        private const val EXTRA_DEFAULT_DOMAIN = "extra_default_domain"
+        private const val EXTRA_EDIT_SCRIPT_ID = "extra_edit_script_id"
+
+        private const val STATE_PAGE = "state_page"
+        private const val STATE_SELECTED_SCRIPT_ID = "state_selected_script_id"
+        private const val STATE_EDITING_SCRIPT_ID = "state_editing_script_id"
+        private const val STATE_EDITOR_DEFAULT_DOMAIN = "state_editor_default_domain"
+        private const val STATE_EDITOR_FROM_DETAIL = "state_editor_from_detail"
+        private const val STATE_DIRECT_ENTRY = "state_direct_entry"
+        private const val STATE_INITIAL_EDITOR_CONTENT = "state_initial_editor_content"
+
+        fun createIntent(context: Context): Intent =
+            Intent(context, UserScriptsActivity::class.java)
+
+        fun createDetailIntent(context: Context, scriptId: String): Intent =
+            Intent(context, UserScriptsActivity::class.java).apply {
+                putExtra(EXTRA_START_PAGE, Page.DETAIL.name)
+                putExtra(EXTRA_SCRIPT_ID, scriptId)
+            }
+
+        fun createEditorIntent(
+            context: Context,
+            defaultDomain: String? = null,
+            editScriptId: String? = null
+        ): Intent = Intent(context, UserScriptsActivity::class.java).apply {
+            putExtra(EXTRA_START_PAGE, Page.EDITOR.name)
+            if (!defaultDomain.isNullOrBlank()) {
+                putExtra(EXTRA_DEFAULT_DOMAIN, defaultDomain)
+            }
+            if (!editScriptId.isNullOrBlank()) {
+                putExtra(EXTRA_EDIT_SCRIPT_ID, editScriptId)
+            }
+        }
     }
 }

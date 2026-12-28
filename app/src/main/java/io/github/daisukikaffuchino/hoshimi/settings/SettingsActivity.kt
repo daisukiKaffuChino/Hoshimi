@@ -69,7 +69,6 @@ class SettingsActivity : FragmentActivity() {
         SEARCH_SETTINGS,
         TRANSLATION_SETTINGS,
         SITE_SETTINGS_LIST,
-        CUSTOMIZE,
         PRIVACY,
         ADVANCED,
         ABOUT,
@@ -250,7 +249,6 @@ class SettingsActivity : FragmentActivity() {
             SettingsCategory.SEARCH_SETTINGS -> getString(R.string.settings_search_subpage)
             SettingsCategory.TRANSLATION_SETTINGS -> getString(R.string.settings_translation_subpage)
             SettingsCategory.SITE_SETTINGS_LIST -> getString(R.string.settings_site_settings_list)
-            SettingsCategory.CUSTOMIZE -> getString(R.string.settings_cat_customize)
             SettingsCategory.PRIVACY -> getString(R.string.settings_cat_privacy)
             SettingsCategory.ADVANCED -> getString(R.string.settings_cat_advanced)
             SettingsCategory.ABOUT -> getString(R.string.settings_cat_about)
@@ -341,7 +339,6 @@ class SettingsActivity : FragmentActivity() {
         val searchRows = buildSearchRows(snapshot)
         val translationRows = buildTranslationRows(snapshot)
         val siteListRows = buildSiteSettingsListRows()
-        val customizeRows = buildCustomizeRows(snapshot)
         val privacyRows = buildPrivacyRows(snapshot)
         val advancedRows = buildAdvancedRows(snapshot)
         val aboutRows = buildAboutRows()
@@ -354,7 +351,6 @@ class SettingsActivity : FragmentActivity() {
             SettingsCategory.SEARCH_SETTINGS -> searchRows
             SettingsCategory.TRANSLATION_SETTINGS -> translationRows
             SettingsCategory.SITE_SETTINGS_LIST -> siteListRows
-            SettingsCategory.CUSTOMIZE -> customizeRows
             SettingsCategory.PRIVACY -> privacyRows
             SettingsCategory.ADVANCED -> advancedRows
             SettingsCategory.ABOUT -> aboutRows
@@ -374,7 +370,6 @@ class SettingsActivity : FragmentActivity() {
         register(SettingsCategory.GENERAL, generalRows)
         register(SettingsCategory.SEARCH_SETTINGS, searchRows)
         register(SettingsCategory.TRANSLATION_SETTINGS, translationRows)
-        register(SettingsCategory.CUSTOMIZE, customizeRows)
         register(SettingsCategory.PRIVACY, privacyRows)
         register(SettingsCategory.ADVANCED, advancedRows)
         register(SettingsCategory.ABOUT, aboutRows.filterNot { it is SettingRow.BrandHeroRow })
@@ -402,13 +397,6 @@ class SettingsActivity : FragmentActivity() {
             title = getString(R.string.settings_cat_general),
             onClick = { openCategory(SettingsCategory.GENERAL) },
             iconRes = R.drawable.ic_sym_tune,
-            showChevron = true
-        ),
-        SettingRow.ActionRow(
-            id = "cat_customize",
-            title = getString(R.string.settings_cat_customize),
-            onClick = { openCategory(SettingsCategory.CUSTOMIZE) },
-            iconRes = R.drawable.ic_sym_auto_awesome,
             showChevron = true
         ),
         SettingRow.ActionRow(
@@ -497,8 +485,7 @@ class SettingsActivity : FragmentActivity() {
                         kotlinx.coroutines.withContext(Dispatchers.IO) {
                             preferences.setNightMode(mode)
                         }
-                        AppNightModeHelper.apply(applicationContext, mode)
-                        recreate()
+                        AppNightModeHelper.applyAndRecreateIfNeeded(this@SettingsActivity, mode)
                     }
                 }
             ),
@@ -699,61 +686,6 @@ class SettingsActivity : FragmentActivity() {
                 showChevron = true
             )
         }
-    }
-
-    private fun buildCustomizeRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
-        val fabOptions = listOf(
-            BrowserSettingsSnapshot.FAB_ACTION_NONE to getString(R.string.settings_fab_none),
-            BrowserSettingsSnapshot.FAB_ACTION_SCROLL_TOP to getString(R.string.settings_fab_scroll_top),
-            BrowserSettingsSnapshot.FAB_ACTION_NEW_TAB to getString(R.string.settings_fab_new_tab),
-            BrowserSettingsSnapshot.FAB_ACTION_READ_MODE to getString(R.string.settings_fab_read_mode),
-            BrowserSettingsSnapshot.FAB_ACTION_AI to getString(R.string.settings_fab_ai),
-            BrowserSettingsSnapshot.FAB_ACTION_SCAN to getString(R.string.settings_fab_scan),
-            BrowserSettingsSnapshot.FAB_ACTION_FIND to getString(R.string.settings_fab_find)
-        )
-        val selectedFabIdx = fabOptions.indexOfFirst { it.first == snapshot.fabAction }.takeIf { it >= 0 } ?: 0
-
-        val videoOrientOptions = listOf(
-            BrowserSettingsSnapshot.VIDEO_ORIENT_AUTO to getString(R.string.video_orientation_auto),
-            BrowserSettingsSnapshot.VIDEO_ORIENT_LANDSCAPE to getString(R.string.video_orientation_landscape),
-            BrowserSettingsSnapshot.VIDEO_ORIENT_PORTRAIT to getString(R.string.video_orientation_portrait)
-        )
-        val selectedVideoOrientIdx = videoOrientOptions
-            .indexOfFirst { it.first == snapshot.videoFullscreenOrientation }
-            .coerceAtLeast(0)
-
-        return listOf(
-            SettingRow.Header("h_cust_ui", getString(R.string.settings_customize_group_ui)),
-            SettingRow.SingleChoiceRow(
-                id = "fab_action",
-                title = getString(R.string.settings_fab_action),
-                currentLabel = fabOptions[selectedFabIdx].second,
-                options = fabOptions.map { it.second },
-                selectedIndex = selectedFabIdx,
-                onSelected = { idx ->
-                    val chosen = fabOptions[idx].first
-                    updatePref { preferences.setFabAction(chosen) }
-                }
-            ),
-            SettingRow.Header("h_cust_video", getString(R.string.settings_customize_group_video)),
-            SettingRow.ActionRow(
-                id = "video_gestures",
-                title = getString(R.string.settings_video_gestures),
-                summary = describeVideoGesturesMask(snapshot.videoGestureMask),
-                onClick = { showVideoGesturesDialog(snapshot.videoGestureMask) }
-            ),
-            SettingRow.SingleChoiceRow(
-                id = "video_orientation",
-                title = getString(R.string.settings_video_orientation),
-                currentLabel = videoOrientOptions[selectedVideoOrientIdx].second,
-                options = videoOrientOptions.map { it.second },
-                selectedIndex = selectedVideoOrientIdx,
-                onSelected = { idx ->
-                    val chosen = videoOrientOptions[idx].first
-                    updatePref { preferences.setVideoFullscreenOrientation(chosen) }
-                }
-            )
-        )
     }
 
     private fun buildPrivacyRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> = listOf(

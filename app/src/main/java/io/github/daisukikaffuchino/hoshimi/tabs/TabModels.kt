@@ -32,7 +32,8 @@ data class TabManagerUiState(
     val tabs: List<TabRecord> = emptyList(),
     val activeTabId: String? = null,
     val liveWebViewCount: Int = 0,
-    val incognitoMultiProfileSupported: Boolean = true
+    val incognitoMultiProfileSupported: Boolean = true,
+    val thumbnailVersions: Map<String, Long> = emptyMap()
 ) {
     val activeTab: TabRecord?
         get() = tabs.firstOrNull { it.id == activeTabId }

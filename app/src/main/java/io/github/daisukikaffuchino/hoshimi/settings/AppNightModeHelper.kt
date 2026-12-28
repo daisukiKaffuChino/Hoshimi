@@ -1,5 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.settings
 
+import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
@@ -45,6 +46,17 @@ object AppNightModeHelper {
                 else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             }
             runCatching { AppCompatDelegate.setDefaultNightMode(target) }
+        }
+    }
+
+    /**
+     * Applies the chosen night mode and avoids a double-recreate race on Android 12+
+     * where `UiModeManager.setApplicationNightMode()` triggers configuration recreation itself.
+     */
+    fun applyAndRecreateIfNeeded(activity: Activity, mode: Int) {
+        apply(activity.applicationContext, mode)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+            activity.recreate()
         }
     }
 }

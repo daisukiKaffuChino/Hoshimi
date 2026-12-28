@@ -139,6 +139,8 @@ import io.github.daisukikaffuchino.hoshimi.settings.SiteSettingsActivity
 import io.github.daisukikaffuchino.hoshimi.shortcut.WebShortcutHelper
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
+import io.github.daisukikaffuchino.hoshimi.databinding.DialogDownloadConfirmBinding
+import io.github.daisukikaffuchino.hoshimi.tabs.IncognitoSessionTransfer
 import io.github.daisukikaffuchino.hoshimi.tabs.TabListAdapter
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManagerUiState
@@ -154,8 +156,6 @@ import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridgeListener
 import io.github.daisukikaffuchino.hoshimi.userscript.ParsedUserScript
 import io.github.daisukikaffuchino.hoshimi.userscript.RegisteredMenuCommand
 import io.github.daisukikaffuchino.hoshimi.userscript.ScriptRunAt
-import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptDetailActivity
-import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptEditorActivity
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptHeaderParser
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
@@ -405,13 +405,18 @@ class ShellActivity : FragmentActivity(),
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        val isIncognito = tabManager.activeTab()?.isIncognito == true
+        val activeTab = tabManager.activeTab()
+        val isIncognito = activeTab?.isIncognito == true
         val activeUrl = currentPageUrl()
         if (!isIncognito && activeUrl.isNotBlank()) {
             outState.putString(STATE_ACTIVE_URL, activeUrl)
         }
+        outState.putString(STATE_ACTIVE_TAB_ID, activeTab?.id)
         outState.putBoolean(STATE_ACTIVE_INCOGNITO, isIncognito)
         outState.putBoolean(STATE_BROWSER_FULLSCREEN, isBrowserFullscreen)
+        if (!isFinishing) {
+            IncognitoSessionTransfer.stash(tabManager.exportSessionForConfigChange())
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -423,26 +428,47 @@ class ShellActivity : FragmentActivity(),
 
     private fun restoreAfterConfigurationChange(savedInstanceState: Bundle) {
         val fallbackUrl = savedInstanceState.getString(STATE_ACTIVE_URL).orEmpty().trim()
-        val wasIncognito = savedInstanceState.getBoolean(STATE_ACTIVE_INCOGNITO, false)
+        val savedActiveTabId = savedInstanceState.getString(STATE_ACTIVE_TAB_ID)
+        val transfer = IncognitoSessionTransfer.consume()
         lifecycleScope.launch {
-            val savedTabs = withContext(Dispatchers.IO) { tabDao.getAll() }
-            if (savedTabs.isNotEmpty()) {
-                tabManager.restorePersistedTabs(savedTabs)
+            if (transfer != null && (transfer.normalTabs.isNotEmpty() || transfer.incognitoTabs.isNotEmpty())) {
+                tabManager.restoreSessionFromConfigChange(transfer)
+            } else {
+                val savedTabs = withContext(Dispatchers.IO) { tabDao.getAll() }
+                if (savedTabs.isNotEmpty()) {
+                    tabManager.restorePersistedTabs(savedTabs, activateTab = false)
+                }
             }
-            if (wasIncognito && fallbackUrl.isNotEmpty()) {
-                tabManager.openNewTab(
-                    InternalPageRoutes.resolveVirtualToAssetUrl(fallbackUrl),
-                    isIncognito = true,
-                    activate = true
-                )
-            } else if (savedTabs.isEmpty()) {
-                val target = fallbackUrl.ifEmpty { InternalPageRoutes.HOME_ASSET_URL }
-                tabManager.openNewTab(
-                    InternalPageRoutes.resolveVirtualToAssetUrl(target),
-                    isIncognito = false,
-                    activate = true
-                )
+            val targetActiveId = transfer?.activeTabId ?: savedActiveTabId
+            val allTabs = tabManager.uiState.value.tabs
+            when {
+                !targetActiveId.isNullOrBlank() && tabManager.hasTab(targetActiveId) -> {
+                    tabManager.activateTab(targetActiveId)
+                }
+                allTabs.isNotEmpty() -> {
+                    val candidate = allTabs.maxByOrNull { it.lastVisitedAt }?.id ?: allTabs.last().id
+                    tabManager.activateTab(candidate)
+                }
+                transfer != null -> {
+                    val fallbackTab = (transfer.normalTabs + transfer.incognitoTabs.map {
+                        io.github.daisukikaffuchino.hoshimi.tabs.TabRecord(id = it.id, url = it.url, isIncognito = true, lastVisitedAt = it.lastVisitedAt)
+                    }).maxByOrNull { it.lastVisitedAt }
+                    if (fallbackTab != null && tabManager.hasTab(fallbackTab.id)) {
+                        tabManager.activateTab(fallbackTab.id)
+                    } else {
+                        tabManager.openNewTab(InternalPageRoutes.HOME_ASSET_URL, isIncognito = false, activate = true)
+                    }
+                }
+                else -> {
+                    val target = fallbackUrl.ifEmpty { InternalPageRoutes.HOME_ASSET_URL }
+                    tabManager.openNewTab(
+                        InternalPageRoutes.resolveVirtualToAssetUrl(target),
+                        isIncognito = false,
+                        activate = true
+                    )
+                }
             }
+            renderTabState(tabManager.uiState.value)
             syncActiveTabChrome()
         }
     }
@@ -503,7 +529,6 @@ class ShellActivity : FragmentActivity(),
             binding.loadProgressBar.visibility = View.GONE
             binding.crashBanner.visibility = View.GONE
             binding.sessionRecoveryBanner.visibility = View.GONE
-            binding.quickFabButton.visibility = View.GONE
             exitInteractiveAdMarking()
             closeFindBar()
             clearAddressBarFocus()
@@ -512,7 +537,6 @@ class ShellActivity : FragmentActivity(),
             hideMenuOverlay()
         } else {
             updateTopBarMode(currentPageUrl())
-            renderQuickFab(globalSettings.fabAction)
         }
     }
 
@@ -542,6 +566,9 @@ class ShellActivity : FragmentActivity(),
         activeGmXhrCalls.clear()
         blobDownloadController.abortAllSessions(bridgeTokenRegistry)
         exitFullscreenIfActive()
+        if (isFinishing) {
+            IncognitoSessionTransfer.clear()
+        }
         tabManager.destroy()
         bridgeTokenRegistry.revokeAll()
         gmTokenRegistry.revokeAll()
@@ -771,9 +798,6 @@ class ShellActivity : FragmentActivity(),
             updateNavButtons()
         }
 
-        binding.homeScanButton.setOnClickListener {
-            startActivity(ScannerActivity.createIntent(this))
-        }
         binding.homeIncognitoButton.setOnClickListener {
             promptExitIncognitoMode()
         }
@@ -801,10 +825,6 @@ class ShellActivity : FragmentActivity(),
             binding.addressClearButton.visibility = View.GONE
             refreshOmniboxSuggestions("")
         }
-        binding.addressScanButton.setOnClickListener {
-            clearAddressBarFocus()
-            startActivity(ScannerActivity.createIntent(this))
-        }
         binding.addressGoButton.setOnClickListener {
             submitAddressBar()
         }
@@ -831,6 +851,7 @@ class ShellActivity : FragmentActivity(),
         }
 
         binding.addressInput.setOnFocusChangeListener { _, hasFocus ->
+            MotionTokens.animateTopBarTransition(binding.topBar, enteringEdit = hasFocus)
             if (hasFocus) {
                 hidePageInfoPanel()
                 val editableUrl = InternalPageRoutes.toDisplayUrl(currentPageUrl())
@@ -887,7 +908,12 @@ class ShellActivity : FragmentActivity(),
             true
         }
 
-        binding.menuMarkAdTile.setOnClickListener {
+        binding.menuScanTile.setOnClickListener {
+            hideMenuOverlay()
+            startActivity(ScannerActivity.createIntent(this))
+        }
+
+        binding.toolMarkAdTile.setOnClickListener {
             hideMenuOverlay()
             startInteractiveAdMarking()
         }
@@ -1176,53 +1202,6 @@ class ShellActivity : FragmentActivity(),
                 }
             )
         )
-        binding.quickFabButton.setOnClickListener {
-            executeQuickFabAction(globalSettings.fabAction)
-        }
-    }
-
-    private fun renderQuickFab(fabAction: String) {
-        if (isInPictureInPictureMode || fabAction == BrowserSettingsSnapshot.FAB_ACTION_NONE) {
-            binding.quickFabButton.visibility = View.GONE
-            return
-        }
-        binding.quickFabButton.visibility = View.VISIBLE
-        val iconRes = when (fabAction) {
-            BrowserSettingsSnapshot.FAB_ACTION_SCROLL_TOP -> R.drawable.ic_sym_arrow_upward
-            BrowserSettingsSnapshot.FAB_ACTION_NEW_TAB -> R.drawable.ic_sym_add
-            BrowserSettingsSnapshot.FAB_ACTION_READ_MODE -> R.drawable.ic_sym_menu_book
-            BrowserSettingsSnapshot.FAB_ACTION_AI -> R.drawable.ic_sym_auto_awesome
-            BrowserSettingsSnapshot.FAB_ACTION_SCAN -> R.drawable.ic_sym_qr_code_scanner
-            BrowserSettingsSnapshot.FAB_ACTION_FIND -> R.drawable.ic_sym_find_in_page
-            else -> R.drawable.ic_sym_arrow_upward
-        }
-        binding.quickFabButton.setImageResource(iconRes)
-        binding.quickFabButton.contentDescription = when (fabAction) {
-            BrowserSettingsSnapshot.FAB_ACTION_SCROLL_TOP -> getString(R.string.settings_fab_scroll_top)
-            BrowserSettingsSnapshot.FAB_ACTION_NEW_TAB -> getString(R.string.settings_fab_new_tab)
-            BrowserSettingsSnapshot.FAB_ACTION_READ_MODE -> getString(R.string.settings_fab_read_mode)
-            BrowserSettingsSnapshot.FAB_ACTION_AI -> getString(R.string.settings_fab_ai)
-            BrowserSettingsSnapshot.FAB_ACTION_SCAN -> getString(R.string.settings_fab_scan)
-            BrowserSettingsSnapshot.FAB_ACTION_FIND -> getString(R.string.settings_fab_find)
-            else -> getString(R.string.cd_quick_fab)
-        }
-    }
-
-    private fun executeQuickFabAction(fabAction: String) {
-        when (fabAction) {
-            BrowserSettingsSnapshot.FAB_ACTION_SCROLL_TOP -> {
-                tabManager.activeWebView()?.evaluateJavascript("window.scrollTo({top:0,behavior:'smooth'});", null)
-            }
-            BrowserSettingsSnapshot.FAB_ACTION_NEW_TAB -> {
-                val isIncognito = tabManager.activeTab()?.isIncognito == true
-                tabManager.openNewTab(resolvedHomeUrl(), isIncognito = isIncognito, activate = true)
-                syncActiveTabChrome()
-            }
-            BrowserSettingsSnapshot.FAB_ACTION_READ_MODE -> toggleReadMode()
-            BrowserSettingsSnapshot.FAB_ACTION_AI -> openAiAssistantWithPageContext()
-            BrowserSettingsSnapshot.FAB_ACTION_SCAN -> startActivity(ScannerActivity.createIntent(this))
-            BrowserSettingsSnapshot.FAB_ACTION_FIND -> openFindBar()
-        }
     }
 
     private fun openAiAssistantWithPageContext() {
@@ -1313,7 +1292,6 @@ class ShellActivity : FragmentActivity(),
                 launch {
                     preferences.settingsFlow.collect { snapshot ->
                         globalSettings = snapshot
-                        renderQuickFab(snapshot.fabAction)
                         renderSniffQuickButton()
                         if (customFullscreenOverlay == null) {
                             applyConfiguredScreenOrientation(snapshot.screenOrientationMode)
@@ -1543,7 +1521,6 @@ class ShellActivity : FragmentActivity(),
         )
         binding.addressActionButton.imageTintList = actionTint
         binding.addressClearButton.imageTintList = actionTint
-        binding.addressScanButton.imageTintList = actionTint
         binding.addressGoButton.imageTintList = actionTint
         applyIncognitoChromeTheme(isIncognito)
         updateAddressBarIcons(currentPageUrl())
@@ -1554,7 +1531,13 @@ class ShellActivity : FragmentActivity(),
             if (state.incognitoCount > 0) View.VISIBLE else View.GONE
 
         tabListAdapter.submitList(
-            state.tabs.map { tab -> TabRowItem(record = tab, isActive = tab.id == state.activeTabId) }
+            state.tabs.map { tab ->
+                TabRowItem(
+                    record = tab,
+                    isActive = tab.id == state.activeTabId,
+                    thumbnailVersion = state.thumbnailVersions[tab.id] ?: 0L
+                )
+            }
         )
     }
 
@@ -1946,6 +1929,15 @@ class ShellActivity : FragmentActivity(),
             setColor(sheetBgColor)
             cornerRadii = sheetRadii
         }
+        binding.tabSheetTitle.setTextColor(fgColor)
+        binding.closeAllIncognitoButton.setTextColor(mutedColor)
+        val newTabBg = ContextCompat.getColor(
+            this,
+            if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_secondaryContainer
+        )
+        binding.newNormalTabButton.backgroundTintList = ColorStateList.valueOf(newTabBg)
+        binding.newNormalTabButton.setTextColor(fgColor)
+        binding.newNormalTabButton.iconTint = fgTint
         binding.menuDragHandle.backgroundTintList =
             if (isIncognito) ColorStateList.valueOf(outlineColor) else null
         binding.menuDivider.setBackgroundColor(outlineColor)
@@ -2020,27 +2012,36 @@ class ShellActivity : FragmentActivity(),
         } else {
             ThemeAttrColors.primary(this)
         }
+        val containerColor = if (isIncognitoChromeActive) {
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_surface_container)
+        } else {
+            ThemeAttrColors.primaryContainer(this)
+        }
         val onSurfaceColor = ContextCompat.getColor(
             this,
             if (isIncognitoChromeActive) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
         )
 
-        binding.menuDesktopLabel.setText(
-            if (effective.desktopMode) R.string.menu_desktop_on else R.string.menu_desktop_short
-        )
-        binding.menuDesktopIcon.imageTintList = ColorStateList.valueOf(
-            if (effective.desktopMode) primaryColor else onSurfaceColor
-        )
-        binding.menuDesktopLabel.setTextColor(
-            if (effective.desktopMode) primaryColor else onSurfaceColor
+        binding.menuDesktopLabel.setText(R.string.menu_desktop_short)
+        applyMenuTileActiveState(
+            tile = binding.menuDesktopTile,
+            icon = binding.menuDesktopIcon,
+            label = binding.menuDesktopLabel,
+            isActive = effective.desktopMode,
+            primaryColor = primaryColor,
+            containerColor = containerColor,
+            onSurfaceColor = onSurfaceColor
         )
 
         val isNightActive = NipponThemeColors.isNightMode(this)
-        binding.menuNightModeIcon.imageTintList = ColorStateList.valueOf(
-            if (isNightActive) primaryColor else onSurfaceColor
-        )
-        binding.menuNightModeLabel.setTextColor(
-            if (isNightActive) primaryColor else onSurfaceColor
+        applyMenuTileActiveState(
+            tile = binding.menuNightModeTile,
+            icon = binding.menuNightModeIcon,
+            label = binding.menuNightModeLabel,
+            isActive = isNightActive,
+            primaryColor = primaryColor,
+            containerColor = containerColor,
+            onSurfaceColor = onSurfaceColor
         )
 
         val activeTabId = tabManager.activeTab()?.id
@@ -2048,19 +2049,6 @@ class ShellActivity : FragmentActivity(),
         val markedDomainCount = adBlockManager.customRuleCountForDomain(domain)
         val combinedAdCount = networkBlockedCount + markedDomainCount
         binding.menuAdBlockLabel.text = getString(R.string.menu_adblock_short, combinedAdCount)
-        if (isAdMarkModeOpen) {
-            binding.menuMarkAdTile.isEnabled = true
-            binding.menuMarkAdTile.alpha = 1.0f
-            binding.menuMarkAdLabel.setText(R.string.menu_mark_ad_exit)
-            binding.menuMarkAdIcon.imageTintList = ColorStateList.valueOf(primaryColor)
-            binding.menuMarkAdLabel.setTextColor(primaryColor)
-        } else {
-            binding.menuMarkAdTile.isEnabled = domain != null
-            binding.menuMarkAdTile.alpha = if (domain != null) 1.0f else 0.42f
-            binding.menuMarkAdLabel.setText(R.string.menu_mark_ad)
-            binding.menuMarkAdIcon.imageTintList = ColorStateList.valueOf(onSurfaceColor)
-            binding.menuMarkAdLabel.setTextColor(onSurfaceColor)
-        }
 
         val scriptCommandsCount = activeTabId?.let { userScriptManager.getMenuCommandsForTab(it).size } ?: 0
         if (scriptCommandsCount > 0) {
@@ -2090,17 +2078,34 @@ class ShellActivity : FragmentActivity(),
         binding.menuBookmarkTile.alpha = if (bookmarkable) 1.0f else 0.42f
         binding.menuShareTile.isEnabled = bookmarkable
         binding.menuShareTile.alpha = if (bookmarkable) 1.0f else 0.42f
+        binding.menuBookmarkIcon.setImageResource(R.drawable.ic_sym_bookmark_add)
+        binding.menuBookmarkLabel.setText(R.string.menu_bookmark_short)
+        applyMenuTileActiveState(
+            tile = binding.menuBookmarkTile,
+            icon = binding.menuBookmarkIcon,
+            label = binding.menuBookmarkLabel,
+            isActive = false,
+            primaryColor = primaryColor,
+            containerColor = containerColor,
+            onSurfaceColor = onSurfaceColor
+        )
         lifecycleScope.launch {
             val existing = if (bookmarkable) withContext(Dispatchers.IO) { bookmarkDao.findByUrl(currentUrl) } else null
             val saved = existing != null
             binding.menuBookmarkIcon.setImageResource(
                 if (saved) R.drawable.ic_sym_bookmark else R.drawable.ic_sym_bookmark_add
             )
-            binding.menuBookmarkIcon.imageTintList = ColorStateList.valueOf(
-                if (saved) primaryColor else onSurfaceColor
-            )
             binding.menuBookmarkLabel.setText(
                 if (saved) R.string.menu_bookmark_added_short else R.string.menu_bookmark_short
+            )
+            applyMenuTileActiveState(
+                tile = binding.menuBookmarkTile,
+                icon = binding.menuBookmarkIcon,
+                label = binding.menuBookmarkLabel,
+                isActive = saved,
+                primaryColor = primaryColor,
+                containerColor = containerColor,
+                onSurfaceColor = onSurfaceColor
             )
         }
         showMainMenuPage(animate = false)
@@ -2142,6 +2147,11 @@ class ShellActivity : FragmentActivity(),
         } else {
             ThemeAttrColors.primary(this)
         }
+        val containerColor = if (isIncognitoChromeActive) {
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_surface_container)
+        } else {
+            ThemeAttrColors.primaryContainer(this)
+        }
         val onSurfaceColor = ContextCompat.getColor(
             this,
             if (isIncognitoChromeActive) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
@@ -2168,12 +2178,24 @@ class ShellActivity : FragmentActivity(),
         binding.toolOpenOtherAppTile.isEnabled = canViewSource
         binding.toolOpenOtherAppTile.alpha = if (canViewSource) 1.0f else 0.42f
 
-        binding.toolReadModeIcon.imageTintList =
-            ColorStateList.valueOf(if (readActive) primaryColor else onSurfaceColor)
-        binding.toolReadModeLabel.setTextColor(if (readActive) primaryColor else onSurfaceColor)
-        binding.toolTranslateIcon.imageTintList =
-            ColorStateList.valueOf(if (translatedActive) primaryColor else onSurfaceColor)
-        binding.toolTranslateLabel.setTextColor(if (translatedActive) primaryColor else onSurfaceColor)
+        applyMenuTileActiveState(
+            tile = binding.toolReadModeTile,
+            icon = binding.toolReadModeIcon,
+            label = binding.toolReadModeLabel,
+            isActive = readActive,
+            primaryColor = primaryColor,
+            containerColor = containerColor,
+            onSurfaceColor = onSurfaceColor
+        )
+        applyMenuTileActiveState(
+            tile = binding.toolTranslateTile,
+            icon = binding.toolTranslateIcon,
+            label = binding.toolTranslateLabel,
+            isActive = translatedActive,
+            primaryColor = primaryColor,
+            containerColor = containerColor,
+            onSurfaceColor = onSurfaceColor
+        )
 
         binding.toolFullscreenIcon.setImageResource(
             if (isBrowserFullscreen) R.drawable.ic_sym_fullscreen_exit else R.drawable.ic_sym_fullscreen
@@ -2181,9 +2203,15 @@ class ShellActivity : FragmentActivity(),
         binding.toolFullscreenLabel.setText(
             if (isBrowserFullscreen) R.string.toolbox_exit_fullscreen else R.string.toolbox_fullscreen
         )
-        binding.toolFullscreenIcon.imageTintList =
-            ColorStateList.valueOf(if (isBrowserFullscreen) primaryColor else onSurfaceColor)
-        binding.toolFullscreenLabel.setTextColor(if (isBrowserFullscreen) primaryColor else onSurfaceColor)
+        applyMenuTileActiveState(
+            tile = binding.toolFullscreenTile,
+            icon = binding.toolFullscreenIcon,
+            label = binding.toolFullscreenLabel,
+            isActive = isBrowserFullscreen,
+            primaryColor = primaryColor,
+            containerColor = containerColor,
+            onSurfaceColor = onSurfaceColor
+        )
 
         val imageMode = globalSettings.imageLoadMode
         val imageHighlighted = imageMode != BrowserSettingsSnapshot.IMAGE_MODE_ALL
@@ -2197,9 +2225,44 @@ class ShellActivity : FragmentActivity(),
                 else -> R.string.image_mode_all
             }
         )
-        binding.toolImageModeIcon.imageTintList =
-            ColorStateList.valueOf(if (imageHighlighted) primaryColor else onSurfaceColor)
-        binding.toolImageModeLabel.setTextColor(if (imageHighlighted) primaryColor else onSurfaceColor)
+        applyMenuTileActiveState(
+            tile = binding.toolImageModeTile,
+            icon = binding.toolImageModeIcon,
+            label = binding.toolImageModeLabel,
+            isActive = imageHighlighted,
+            primaryColor = primaryColor,
+            containerColor = containerColor,
+            onSurfaceColor = onSurfaceColor
+        )
+
+        val markDomain = currentExternalDomain()
+        if (isAdMarkModeOpen) {
+            binding.toolMarkAdTile.isEnabled = true
+            binding.toolMarkAdTile.alpha = 1.0f
+            binding.toolMarkAdLabel.setText(R.string.menu_mark_ad_exit)
+            applyMenuTileActiveState(
+                tile = binding.toolMarkAdTile,
+                icon = binding.toolMarkAdIcon,
+                label = binding.toolMarkAdLabel,
+                isActive = true,
+                primaryColor = primaryColor,
+                containerColor = containerColor,
+                onSurfaceColor = onSurfaceColor
+            )
+        } else {
+            binding.toolMarkAdTile.isEnabled = markDomain != null
+            binding.toolMarkAdTile.alpha = if (markDomain != null) 1.0f else 0.42f
+            binding.toolMarkAdLabel.setText(R.string.menu_mark_ad)
+            applyMenuTileActiveState(
+                tile = binding.toolMarkAdTile,
+                icon = binding.toolMarkAdIcon,
+                label = binding.toolMarkAdLabel,
+                isActive = false,
+                primaryColor = primaryColor,
+                containerColor = containerColor,
+                onSurfaceColor = onSurfaceColor
+            )
+        }
 
         if (animate && binding.menuMainPage.visibility == View.VISIBLE) {
             MotionTokens.switchMenuPage(
@@ -2216,6 +2279,35 @@ class ShellActivity : FragmentActivity(),
             )
             binding.menuMainPage.visibility = View.GONE
             binding.menuToolboxPage.visibility = View.VISIBLE
+        }
+    }
+
+    private fun applyMenuTileActiveState(
+        tile: View,
+        icon: ImageView,
+        label: TextView,
+        isActive: Boolean,
+        primaryColor: Int,
+        containerColor: Int,
+        onSurfaceColor: Int
+    ) {
+        if (isActive) {
+            icon.imageTintList = ColorStateList.valueOf(primaryColor)
+            label.setTextColor(primaryColor)
+            tile.background = GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 12f * resources.displayMetrics.density
+                setColor(containerColor)
+            }
+        } else {
+            icon.imageTintList = ColorStateList.valueOf(onSurfaceColor)
+            label.setTextColor(onSurfaceColor)
+            val tv = android.util.TypedValue()
+            if (theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
+                tile.setBackgroundResource(tv.resourceId)
+            } else {
+                tile.background = null
+            }
         }
     }
 
@@ -2246,8 +2338,7 @@ class ShellActivity : FragmentActivity(),
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            AppNightModeHelper.apply(applicationContext, nextMode)
-            recreate()
+            AppNightModeHelper.applyAndRecreateIfNeeded(this@ShellActivity, nextMode)
         }
     }
 
@@ -2406,8 +2497,11 @@ class ShellActivity : FragmentActivity(),
         exitInteractiveAdMarking()
         hidePageInfoPanel()
         clearAddressBarFocus()
-        tabManager.captureActiveTabThumbnail()
-        tabListAdapter.notifyDataSetChanged()
+        val bgColor = ContextCompat.getColor(
+            this,
+            if (isIncognitoChromeActive) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
+        )
+        tabManager.captureActiveTabThumbnail(bgColor)
         isTabSwitcherOpen = true
         MotionTokens.showSheet(binding.tabSwitcherOverlay, binding.tabSwitcherSheet)
     }
@@ -2552,7 +2646,7 @@ class ShellActivity : FragmentActivity(),
                 if (ok) {
                     dialogBinding.translateProviderStatusButton.setImageResource(R.drawable.ic_sym_check_circle)
                     dialogBinding.translateProviderStatusButton.imageTintList =
-                        ColorStateList.valueOf(ContextCompat.getColor(this@ShellActivity, R.color.md_theme_primary))
+                        ColorStateList.valueOf(ThemeAttrColors.primary(this@ShellActivity))
                     dialogBinding.translateProviderStatusButton.contentDescription =
                         getString(R.string.translate_provider_ok)
                 } else {
@@ -2980,16 +3074,10 @@ class ShellActivity : FragmentActivity(),
                 )
             )
             binding.addressPill.visibility = View.GONE
-            binding.homeTopBar.visibility = View.VISIBLE
+            binding.homeTopBar.visibility = if (isIncognitoChromeActive) View.VISIBLE else View.GONE
             binding.homeIncognitoButton.visibility = if (isIncognitoChromeActive) View.VISIBLE else View.GONE
             binding.homeIncognitoButton.imageTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(this, R.color.hoshimi_incognito_fg)
-            )
-            binding.homeScanButton.imageTintList = ColorStateList.valueOf(
-                ContextCompat.getColor(
-                    this,
-                    if (isIncognitoChromeActive) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurfaceVariant
-                )
             )
             binding.topBarDivider.visibility = View.GONE
             binding.loadProgressBar.visibility = View.GONE
@@ -3093,12 +3181,10 @@ class ShellActivity : FragmentActivity(),
         if (isEditing) {
             val hasText = !binding.addressInput.text.isNullOrEmpty()
             binding.addressClearButton.visibility = if (hasText) View.VISIBLE else View.GONE
-            binding.addressScanButton.visibility = View.VISIBLE
             binding.addressGoButton.visibility = View.VISIBLE
             binding.addressActionButton.visibility = View.GONE
         } else {
             binding.addressClearButton.visibility = View.GONE
-            binding.addressScanButton.visibility = View.GONE
             binding.addressGoButton.visibility = View.GONE
             binding.addressActionButton.visibility = View.VISIBLE
             if (isPageLoading) {
@@ -3183,13 +3269,13 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun showOmniboxOverlay() {
-        binding.omniboxOverlay.visibility = View.VISIBLE
+        MotionTokens.showTopSheet(binding.omniboxOverlay, binding.omniboxCard)
     }
 
     private fun hideOmniboxOverlay() {
         omniboxSuggestJob?.cancel()
         omniboxSuggestJob = null
-        binding.omniboxOverlay.visibility = View.GONE
+        MotionTokens.hideTopSheet(binding.omniboxOverlay, binding.omniboxCard)
     }
 
     private fun isPageInfoVisible(): Boolean = isPageInfoOpen
@@ -3594,7 +3680,7 @@ class ShellActivity : FragmentActivity(),
                     )
                     setOnClickListener {
                         dialogRef?.dismiss()
-                        startActivity(UserScriptEditorActivity.createIntent(this@ShellActivity, defaultDomain = domain))
+                        startActivity(UserScriptsActivity.createEditorIntent(this@ShellActivity, defaultDomain = domain))
                     }
                 },
                 LinearLayout.LayoutParams(
@@ -3626,7 +3712,7 @@ class ShellActivity : FragmentActivity(),
                         setPadding(0, (10 * resources.displayMetrics.density).toInt(), 0, (10 * resources.displayMetrics.density).toInt())
                         setOnClickListener {
                             dialogRef?.dismiss()
-                            startActivity(UserScriptDetailActivity.createIntent(this@ShellActivity, script.scriptId))
+                            startActivity(UserScriptsActivity.createDetailIntent(this@ShellActivity, script.scriptId))
                         }
                     }
                     val toggle = MaterialSwitch(this@ShellActivity).apply {
@@ -3887,6 +3973,14 @@ class ShellActivity : FragmentActivity(),
                                     .setPositiveButton(android.R.string.ok) { _, _ ->
                                         val name = folderInput.text?.toString()?.trim().orEmpty()
                                         if (name.isNotEmpty()) {
+                                            if (allFolders.any { it.title.trim().equals(name, ignoreCase = true) }) {
+                                                Toast.makeText(
+                                                    this@ShellActivity,
+                                                    R.string.bookmarks_folder_duplicate_toast,
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                return@setPositiveButton
+                                            }
                                             val now = System.currentTimeMillis()
                                             val newFolder = BookmarkFolderEntity(
                                                 id = "fld-${UUID.randomUUID()}",
@@ -4593,40 +4687,84 @@ class ShellActivity : FragmentActivity(),
     ) {
         if (isFinishing || isDestroyed) return
         val externalApps = externalDownloaderDispatcher.discoverInstalled()
-        val sizeSuffix = if (contentLength > 0L) {
-            " (${Formatter.formatShortFileSize(this, contentLength)})"
-        } else {
-            ""
-        }
-        val options = mutableListOf(getString(R.string.download_dialog_builtin))
+        val downloaderLabels = mutableListOf(getString(R.string.download_dialog_builtin))
         externalApps.forEach { app ->
-            options += getString(R.string.download_dialog_external_prefix, app.displayName)
+            downloaderLabels += app.displayName
+        }
+        var selectedDownloaderIdx = 0
+
+        val dialogBinding = DialogDownloadConfirmBinding.inflate(layoutInflater)
+        dialogBinding.downloadFileNameInput.setText(fileName)
+        val dotIdx = fileName.lastIndexOf('.')
+        if (dotIdx > 0) {
+            dialogBinding.downloadFileNameInput.setSelection(0, dotIdx)
+        } else {
+            dialogBinding.downloadFileNameInput.setSelection(fileName.length)
+        }
+
+        val sizeLabel = if (contentLength > 0L) {
+            Formatter.formatShortFileSize(this, contentLength)
+        } else {
+            getString(R.string.download_field_size_unknown)
+        }
+        dialogBinding.downloadFileSizeText.text = getString(R.string.download_field_size, sizeLabel)
+        dialogBinding.downloadUrlText.text = url
+        dialogBinding.downloadCopyUrlButton.setOnClickListener {
+            val cm = getSystemService(ClipboardManager::class.java)
+            cm?.setPrimaryClip(ClipData.newPlainText("Download URL", url))
+            Toast.makeText(this, R.string.download_link_copied_toast, Toast.LENGTH_SHORT).show()
+        }
+
+        dialogBinding.downloadDownloaderValue.text = downloaderLabels[0]
+        val hasExternal = externalApps.isNotEmpty()
+        dialogBinding.downloadDownloaderRow.isClickable = hasExternal
+        dialogBinding.downloadDownloaderRow.isFocusable = hasExternal
+        dialogBinding.downloadDownloaderChevron.visibility = if (hasExternal) View.VISIBLE else View.GONE
+        if (hasExternal) {
+            dialogBinding.downloadDownloaderRow.setOnClickListener {
+                MaterialDialogChoices.showSingleChoice(
+                    context = this,
+                    title = getString(R.string.download_field_downloader),
+                    options = downloaderLabels,
+                    selectedIndex = selectedDownloaderIdx,
+                    onSelected = { idx ->
+                        selectedDownloaderIdx = idx
+                        dialogBinding.downloadDownloaderValue.text = downloaderLabels[idx]
+                    }
+                )
+            }
         }
 
         MaterialAlertDialogBuilder(this)
-            .setTitle("${getString(R.string.download_dialog_title)}: $fileName$sizeSuffix")
-            .setItems(options.toTypedArray()) { _, which ->
-                if (which == 0) {
+            .setTitle(R.string.download_dialog_title)
+            .setView(dialogBinding.root)
+            .setPositiveButton(R.string.download_action_start) { _, _ ->
+                val chosenName = dialogBinding.downloadFileNameInput.text
+                    ?.toString()
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: fileName
+                if (selectedDownloaderIdx == 0) {
                     lifecycleScope.launch {
                         downloadCoordinator.enqueue(
                             url = url,
-                            suggestedName = fileName,
+                            suggestedName = chosenName,
                             mimeType = mimeType.ifBlank { null },
                             headers = headers
                         )
                         Toast.makeText(
                             this@ShellActivity,
-                            getString(R.string.download_enqueued_toast, fileName),
+                            getString(R.string.download_enqueued_toast, chosenName),
                             Toast.LENGTH_SHORT
                         ).show()
                     }
                 } else {
-                    val chosenApp = externalApps[which - 1]
+                    val chosenApp = externalApps[selectedDownloaderIdx - 1]
                     externalDownloaderDispatcher.dispatch(
                         activityContext = this,
                         targetPackage = chosenApp.packageName,
                         url = url,
-                        fileName = fileName,
+                        fileName = chosenName,
                         mimeType = mimeType.ifBlank { null },
                         headers = headers
                     )
@@ -4722,6 +4860,7 @@ class ShellActivity : FragmentActivity(),
         updateAddressText(url)
         updateAddressBarIcons(url)
         updateNavButtons()
+        scheduleActiveThumbnailCapture(view)
         val tabId = tabManager.findTabIdForWebView(view)
         if (tabId != null && !InternalPageRoutes.isInternalUrl(url) && translatedTabUrls[tabId] != url) {
             val effective = siteConfigRepository.resolveForUrl(url, globalSettings)
@@ -4959,8 +5098,33 @@ class ShellActivity : FragmentActivity(),
         applyBrowserFullscreenState()
     }
 
+    private fun scheduleActiveThumbnailCapture(view: HoshimiWebView) {
+        val bgColor = ContextCompat.getColor(
+            this,
+            if (isIncognitoChromeActive) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
+        )
+        val captureIfActive = {
+            if (!isDestroyed && !isFinishing && tabManager.isActiveWebView(view) && !view.isDestroyedSafely) {
+                tabManager.captureActiveTabThumbnail(bgColor)
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.VISUAL_STATE_CALLBACK)) {
+            WebViewCompat.postVisualStateCallback(
+                view,
+                System.nanoTime(),
+                object : WebViewCompat.VisualStateCallback {
+                    override fun onComplete(requestId: Long) {
+                        view.post { captureIfActive() }
+                    }
+                }
+            )
+        }
+        view.postDelayed({ captureIfActive() }, 180L)
+    }
+
     companion object {
         private const val STATE_ACTIVE_URL = "state_active_url"
+        private const val STATE_ACTIVE_TAB_ID = "state_active_tab_id"
         private const val STATE_ACTIVE_INCOGNITO = "state_active_incognito"
         private const val STATE_BROWSER_FULLSCREEN = "state_browser_fullscreen"
         private const val MAX_GM_XHR_BYTES = 16 * 1024 * 1024

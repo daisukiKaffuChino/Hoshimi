@@ -20,7 +20,8 @@ import kotlinx.coroutines.launch
 
 data class TabRowItem(
     val record: TabRecord,
-    val isActive: Boolean
+    val isActive: Boolean,
+    val thumbnailVersion: Long = 0L
 )
 
 class TabListAdapter(

@@ -20,7 +20,7 @@ class TabThumbnailCache(
     fun get(tabId: String): Bitmap? =
         cache.get(tabId)?.takeIf { !it.isRecycled }
 
-    fun capture(tabId: String, webView: WebView): Bitmap? {
+    fun capture(tabId: String, webView: WebView, backgroundColor: Int? = null): Bitmap? {
         val w = webView.width
         val h = webView.height
         if (w <= 0 || h <= 0) return null
@@ -32,6 +32,9 @@ class TabThumbnailCache(
         return runCatching {
             val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
             val canvas = Canvas(bitmap)
+            if (backgroundColor != null) {
+                canvas.drawColor(backgroundColor)
+            }
             canvas.scale(scale, scale)
             canvas.translate(-webView.scrollX.toFloat(), -webView.scrollY.toFloat())
             webView.draw(canvas)

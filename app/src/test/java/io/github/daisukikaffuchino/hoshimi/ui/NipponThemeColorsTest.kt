@@ -40,9 +40,11 @@ class NipponThemeColorsTest {
         assertEquals("hiwacha", NipponThemeColors.byId("hiwacha").id)
         assertEquals("kokimurasaki", NipponThemeColors.byId("kokimurasaki").id)
         assertEquals("ichigo", NipponThemeColors.byId("ichigo").id)
-        assertEquals("kuchinashi", NipponThemeColors.byId("kuchinashi").id)
+        assertEquals("hajizome", NipponThemeColors.byId("hajizome").id)
+        assertEquals("hajizome", NipponThemeColors.byId("kuchinashi").id)
         assertEquals("benikaba", NipponThemeColors.byId("benikaba").id)
         assertEquals("青\n黛", NipponThemeColors.byId("seitai").verticalKanji())
         assertEquals("御\n召\n御\n納\n戸", NipponThemeColors.byId("omeshionando").verticalKanji())
+        assertEquals("櫨\n染", NipponThemeColors.byId("hajizome").verticalKanji())
     }
 }

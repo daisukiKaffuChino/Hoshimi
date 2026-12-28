@@ -60,9 +60,19 @@ class TrampolineActivity : ComponentActivity() {
                 val dataString = incoming.dataString.orEmpty().trim()
                 when {
                     isHttpOrHttps(dataString) -> dataString
-                    dataString.equals(InternalPageRoutes.VIRTUAL_HOME, ignoreCase = true) ||
-                        dataString.equals(InternalPageRoutes.VIRTUAL_BOOKMARKS, ignoreCase = true) ->
+                    dataString.equals(InternalPageRoutes.VIRTUAL_HOME, ignoreCase = true) ->
                         InternalPageRoutes.resolveVirtualToAssetUrl(dataString)
+                    dataString.equals(InternalPageRoutes.VIRTUAL_BOOKMARKS, ignoreCase = true) -> {
+                        startActivity(
+                            io.github.daisukikaffuchino.hoshimi.library.LibraryActivity.createIntent(
+                                this,
+                                io.github.daisukikaffuchino.hoshimi.library.LibraryActivity.PAGE_BOOKMARKS
+                            )
+                        )
+                        finish()
+                        overridePendingTransition(0, 0)
+                        return
+                    }
                     isAllowedExternalContent -> dataString
                     else -> ""
                 }

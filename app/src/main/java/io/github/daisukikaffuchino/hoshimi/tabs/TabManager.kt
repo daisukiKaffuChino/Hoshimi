@@ -105,6 +105,7 @@ class TabManager(
 
     private val freezePool = TabFreezePool(maxLiveWebViews)
     private val thumbnailCache = TabThumbnailCache()
+    private val thumbnailVersions = HashMap<String, Long>()
     private val records = mutableListOf<TabRecord>()
     private val liveEntries = LinkedHashMap<String, LiveTabEntry>()
     // Incognito freeze bundles live strictly in RAM (never written to disk).
@@ -182,7 +183,7 @@ class TabManager(
      * Restores persisted normal tabs from Room `tabs`. Background tabs remain frozen metadata
      * (zero WebView allocated) until selected; only the most recently visited tab is mounted live.
      */
-    fun restorePersistedTabs(savedEntities: List<TabEntity>): Boolean {
+    fun restorePersistedTabs(savedEntities: List<TabEntity>, activateTab: Boolean = true): Boolean {
         if (savedEntities.isEmpty()) return false
         clearNormalTabsInMemory()
 
@@ -201,17 +202,95 @@ class TabManager(
             )
         }
 
-        val target = records.maxByOrNull { it.lastVisitedAt } ?: records.last()
-        activateTab(target.id)
+        if (activateTab) {
+            val target = records.maxByOrNull { it.lastVisitedAt } ?: records.last()
+            activateTab(target.id)
+        }
         return true
     }
 
+    /**
+     * Exports all live and frozen incognito tabs strictly into RAM so they survive
+     * configuration changes / night-mode `recreate()` without ever touching disk.
+     */
+    fun exportSessionForConfigChange(): SessionTransferSnapshot {
+        val normalRecords = records.filter { !it.isIncognito }.map { it.copy(isFrozen = true) }
+        val incognitoSnapshots = records.filter { it.isIncognito }.mapIndexed { idx, rec ->
+            val bundle = liveEntries[rec.id]?.webView
+                ?.takeIf { !it.isDestroyedSafely }
+                ?.let { wv ->
+                    val b = Bundle()
+                    if (runCatching { wv.saveState(b) }.getOrNull() != null && !b.isEmpty) b else null
+                }
+                ?: incognitoFrozenBundles[rec.id]?.let { Bundle(it) }
+            IncognitoTabSnapshot(
+                id = rec.id,
+                url = rec.url.ifBlank { InternalPageRoutes.HOME_ASSET_URL },
+                title = rec.title,
+                ordering = rec.ordering.takeIf { it >= 0 } ?: idx,
+                lastVisitedAt = rec.lastVisitedAt,
+                webViewBundle = bundle
+            )
+        }
+        val active = activeTab()
+        return SessionTransferSnapshot(
+            activeTabId = active?.id,
+            activeWasIncognito = active?.isIncognito == true,
+            normalTabs = normalRecords,
+            incognitoTabs = incognitoSnapshots
+        )
+    }
+
+    /**
+     * Restores exact in-memory tab list (both normal and incognito) across `recreate()`
+     * without resurrecting stale un-restored Room rows from an earlier session.
+     */
+    fun restoreSessionFromConfigChange(snapshot: SessionTransferSnapshot) {
+        records.clear()
+        snapshot.normalTabs.forEach { rec ->
+            records += rec.copy(isFrozen = true)
+        }
+        restoreIncognitoTabs(snapshot.incognitoTabs)
+        records.sortBy { it.ordering }
+        reindexOrderings()
+    }
+
+    /**
+     * Restores RAM-only incognito tabs exported by [exportSessionForConfigChange].
+     * Leaves tabs frozen in memory until activated so only the active tab allocates a WebView.
+     */
+    fun restoreIncognitoTabs(snapshots: List<IncognitoTabSnapshot>) {
+        if (snapshots.isEmpty()) return
+        snapshots.forEach { snap ->
+            if (records.any { it.id == snap.id }) return@forEach
+            val rec = TabRecord(
+                id = snap.id,
+                url = snap.url.ifBlank { InternalPageRoutes.HOME_ASSET_URL },
+                title = snap.title,
+                isIncognito = true,
+                isFrozen = true,
+                ordering = records.size,
+                lastVisitedAt = snap.lastVisitedAt
+            )
+            records += rec
+            if (snap.webViewBundle != null && !snap.webViewBundle.isEmpty) {
+                incognitoFrozenBundles[snap.id] = Bundle(snap.webViewBundle)
+            }
+        }
+        reindexOrderings()
+    }
+
+    fun hasTab(tabId: String): Boolean = records.any { it.id == tabId }
+
     fun getThumbnail(tabId: String): android.graphics.Bitmap? = thumbnailCache.get(tabId)
 
-    fun captureActiveTabThumbnail() {
-        val id = activeTabId ?: return
-        val wv = liveEntries[id]?.webView?.takeIf { !it.isDestroyedSafely } ?: return
-        thumbnailCache.capture(id, wv)
+    fun captureActiveTabThumbnail(fallbackBgColor: Int? = null): Boolean {
+        val id = activeTabId ?: return false
+        val wv = liveEntries[id]?.webView?.takeIf { !it.isDestroyedSafely } ?: return false
+        val captured = thumbnailCache.capture(id, wv, fallbackBgColor) ?: return false
+        thumbnailVersions[id] = (thumbnailVersions[id] ?: 0L) + 1L
+        publishState()
+        return captured.width > 0
     }
 
     fun activateTab(tabId: String, initialUrlOverride: String? = null) {
@@ -292,6 +371,7 @@ class TabManager(
 
         teardownLiveEntry(tabId)
         thumbnailCache.remove(tabId)
+        thumbnailVersions.remove(tabId)
         onTabCleared(tabId)
         stateStorage.deleteState(removed.stateFilePath)
 
@@ -331,6 +411,7 @@ class TabManager(
             val rec = records.firstOrNull { it.id == id }
             teardownLiveEntry(id)
             thumbnailCache.remove(id)
+            thumbnailVersions.remove(id)
             incognitoFrozenBundles.remove(id)
             stateStorage.deleteState(rec?.stateFilePath)
             records.removeAll { it.id == id }
@@ -1097,7 +1178,8 @@ class TabManager(
             tabs = records.toList(),
             activeTabId = activeTabId,
             liveWebViewCount = freezePool.liveCount(),
-            incognitoMultiProfileSupported = incognitoProfileManager.isMultiProfileSupported
+            incognitoMultiProfileSupported = incognitoProfileManager.isMultiProfileSupported,
+            thumbnailVersions = thumbnailVersions.toMap()
         )
     }
 

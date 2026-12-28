@@ -9,6 +9,7 @@ import android.view.View
 import androidx.core.content.ContextCompat
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
+import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 
 /**
  * Lightweight custom viewfinder overlay with semi-transparent mask, corner brackets, and scan line.
@@ -20,18 +21,19 @@ class ViewfinderView @JvmOverloads constructor(
 ) : View(context, attrs) {
 
     private val density = resources.displayMetrics.density
+    private val accentColor = NipponThemeColors.byId(NipponThemeColors.getCachedId(context)).darkPrimary
     private val maskPaint = Paint().apply {
         color = ContextCompat.getColor(context, R.color.hoshimi_scanner_scrim)
         style = Paint.Style.FILL
     }
     private val cornerPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.hoshimi_scanner_accent)
+        color = accentColor
         style = Paint.Style.STROKE
         strokeWidth = 4f * density
         strokeCap = Paint.Cap.ROUND
     }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = ContextCompat.getColor(context, R.color.hoshimi_scanner_accent)
+        color = accentColor
         alpha = 210
         style = Paint.Style.FILL
     }

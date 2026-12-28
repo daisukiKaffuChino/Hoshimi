@@ -5,6 +5,10 @@ import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.provider.Settings
+import android.transition.ChangeBounds
+import android.transition.Fade
+import android.transition.TransitionManager
+import android.transition.TransitionSet
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
@@ -298,5 +302,21 @@ object MotionTokens {
             lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
             container.layoutParams = lp
         }
+    }
+
+    /**
+     * Smoothly animates the top address bar between idle title/home mode and URL edit mode.
+     */
+    fun animateTopBarTransition(topBar: ViewGroup, enteringEdit: Boolean) {
+        TransitionManager.endTransitions(topBar)
+        if (isReducedMotionEnabled(topBar.context)) return
+        val transition = TransitionSet().apply {
+            ordering = TransitionSet.ORDERING_TOGETHER
+            duration = if (enteringEdit) 200L else 150L
+            interpolator = if (enteringEdit) enterInterpolator else exitInterpolator
+            addTransition(Fade(Fade.OUT or Fade.IN))
+            addTransition(ChangeBounds())
+        }
+        TransitionManager.beginDelayedTransition(topBar, transition)
     }
 }

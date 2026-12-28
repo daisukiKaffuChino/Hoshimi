@@ -14,7 +14,6 @@ object InternalPageRoutes {
     const val INTERNAL_URL_PREFIX = "$INTERNAL_ORIGIN$PATH_PREFIX"
 
     const val HOME_ASSET_URL = "${INTERNAL_URL_PREFIX}home.html"
-    const val BOOKMARKS_ASSET_URL = "${INTERNAL_URL_PREFIX}bookmarks.html"
     const val ERROR_ASSET_URL = "${INTERNAL_URL_PREFIX}error.html"
 
     const val VIRTUAL_HOME = "hoshimi://home"
@@ -37,7 +36,6 @@ object InternalPageRoutes {
         val lower = trimmed.lowercase()
         return when {
             lower == VIRTUAL_HOME || lower == "about:home" || lower == "hoshimi://home/" -> HOME_ASSET_URL
-            lower == VIRTUAL_BOOKMARKS || lower == "hoshimi://bookmarks/" -> BOOKMARKS_ASSET_URL
             lower == VIRTUAL_ERROR || lower == "hoshimi://error/" -> ERROR_ASSET_URL
             else -> trimmed
         }
@@ -52,7 +50,6 @@ object InternalPageRoutes {
     /**
      * Converts an internal `appassets.androidplatform.net` URL into a clean address-bar string:
      * - Home page -> empty string (displays search hint)
-     * - Bookmarks page -> `hoshimi://bookmarks`
      * - Error page -> original failing URL extracted from `?url=...`
      */
     fun toDisplayUrl(actualUrl: String): String {
@@ -60,7 +57,6 @@ object InternalPageRoutes {
         val withoutQuery = actualUrl.substringBefore('?').substringBefore('#')
         return when {
             withoutQuery.equals(HOME_ASSET_URL, ignoreCase = true) -> ""
-            withoutQuery.equals(BOOKMARKS_ASSET_URL, ignoreCase = true) -> VIRTUAL_BOOKMARKS
             withoutQuery.equals(ERROR_ASSET_URL, ignoreCase = true) -> {
                 extractQueryParam(actualUrl, "url")?.takeIf { it.isNotBlank() } ?: VIRTUAL_ERROR
             }
