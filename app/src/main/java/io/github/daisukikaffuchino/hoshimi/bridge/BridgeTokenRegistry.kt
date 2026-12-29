@@ -11,6 +11,7 @@ object BridgePermissions {
     const val BLOB_DOWNLOAD: Long = 1L shl 4
     const val AD_MARKING: Long = 1L shl 5
     const val BOOKMARKS_WRITE: Long = 1L shl 6
+    const val PAGE_HELPERS: Long = 1L shl 7
 
     const val INTERNAL_PAGE_ALL: Long =
         INTERNAL_NAVIGATE or SEARCH_SUGGEST or BOOKMARKS_READ or SNAPSHOT_READ or BOOKMARKS_WRITE

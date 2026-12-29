@@ -1,10 +1,19 @@
 package io.github.daisukikaffuchino.hoshimi.shell
 
+import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.ColorStateList
+import android.graphics.Color
+import android.net.http.SslError
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextPaint
 import android.text.format.Formatter
+import android.text.method.LinkMovementMethod
+import android.text.style.ClickableSpan
 import android.view.View
+import android.webkit.SslErrorHandler
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -18,6 +27,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.entity.PasswordEntryEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.DialogDownloadConfirmBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.DialogSslWarningBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.DialogTranslatePageBinding
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
@@ -41,7 +51,10 @@ import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import io.github.daisukikaffuchino.hoshimi.webview.CertificateInfoFormatter
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
+import io.github.daisukikaffuchino.hoshimi.webview.SslErrorSessionStore
+import io.github.daisukikaffuchino.hoshimi.webview.SslErrorSessionStore.SslSessionDecision
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -64,6 +77,7 @@ class ShellDialogsCoordinator(
     private val pageToolsController: PageToolsController,
     private val webPageTranslator: WebPageTranslator,
     private val passwordVaultRepository: PasswordVaultRepository,
+    private val sslErrorSessionStore: SslErrorSessionStore,
     private val tabManagerProvider: () -> TabManager,
     private val globalSettingsProvider: () -> BrowserSettingsSnapshot,
     private val onUpdateGlobalSettings: (BrowserSettingsSnapshot) -> Unit,
@@ -73,6 +87,7 @@ class ShellDialogsCoordinator(
 ) {
     private val translatedTabUrls = HashMap<String, String>()
     private var activeTranslationJob: Job? = null
+    private val activeSslDialogs = mutableSetOf<Dialog>()
 
     fun isUrlTranslated(tabId: String?, url: String): Boolean =
         tabId != null && translatedTabUrls[tabId] == url
@@ -770,8 +785,128 @@ class ShellDialogsCoordinator(
             .show()
     }
 
+    fun handleSslError(
+        view: HoshimiWebView,
+        handler: SslErrorHandler,
+        error: SslError
+    ): Boolean {
+        if (activity.isFinishing || activity.isDestroyed) {
+            handler.cancel()
+            return true
+        }
+        val errorHost = SslErrorSessionStore.extractHost(error.url)
+        val pageHost = SslErrorSessionStore.extractHost(view.url)
+        val host = errorHost.ifEmpty { pageHost }
+
+        when (sslErrorSessionStore.getDecision(host)) {
+            SslSessionDecision.PROCEED -> {
+                handler.proceed()
+                return true
+            }
+            SslSessionDecision.CANCEL -> {
+                handler.cancel()
+                return true
+            }
+            SslSessionDecision.NONE -> Unit
+        }
+
+        if (SslErrorSessionStore.shouldSilentlyCancelSubresource(errorHost, pageHost, error.primaryError)) {
+            handler.cancel()
+            return true
+        }
+
+        val errorMask = SslErrorSessionStore.computeErrorMask(error)
+        if (sslErrorSessionStore.enqueuePending(host, errorMask, handler)) {
+            return true
+        }
+
+        val dialogBinding = DialogSslWarningBinding.inflate(activity.layoutInflater)
+        val reasonsText = SslErrorSessionStore.errorReasonResIds(error)
+            .joinToString("\n") { "- ${activity.getString(it)}" }
+        val displayHost = host.ifEmpty { activity.getString(R.string.ssl_warning_unknown_host) }
+        val fullMessage = activity.getString(R.string.ssl_warning_message, displayHost, reasonsText)
+        val cert = error.certificate
+
+        if (cert != null) {
+            val start = fullMessage.indexOf(reasonsText)
+            val spannable = SpannableString(fullMessage)
+            if (start >= 0) {
+                val end = start + reasonsText.length
+                val linkColor = ThemeAttrColors.toggleAccent(activity)
+                val clickableSpan = object : ClickableSpan() {
+                    override fun onClick(widget: View) {
+                        val certDetails = CertificateInfoFormatter.format(activity, cert)
+                        dialogBinding.sslWarningMessage.apply {
+                            movementMethod = null
+                            text = certDetails
+                            setTextIsSelectable(true)
+                            post {
+                                val maxHeight = (activity.resources.displayMetrics.heightPixels * 0.45f).toInt()
+                                if (height > maxHeight) {
+                                    dialogBinding.sslWarningMessageScroll.layoutParams =
+                                        dialogBinding.sslWarningMessageScroll.layoutParams.apply {
+                                            this.height = maxHeight
+                                        }
+                                    dialogBinding.sslWarningMessageScroll.requestLayout()
+                                }
+                            }
+                        }
+                    }
+
+                    override fun updateDrawState(ds: TextPaint) {
+                        ds.color = linkColor
+                        ds.isUnderlineText = true
+                    }
+                }
+                spannable.setSpan(clickableSpan, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            dialogBinding.sslWarningMessage.text = spannable
+            dialogBinding.sslWarningMessage.movementMethod = LinkMovementMethod.getInstance()
+            dialogBinding.sslWarningMessage.highlightColor = Color.TRANSPARENT
+        } else {
+            dialogBinding.sslWarningMessage.text = fullMessage
+        }
+
+        dialogBinding.sslWarningRememberRow.setOnClickListener {
+            dialogBinding.sslWarningRememberCheckbox.toggle()
+        }
+
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setTitle(R.string.ssl_warning_title)
+            .setView(dialogBinding.root)
+            .setCancelable(false)
+            .setNegativeButton(android.R.string.cancel) { _, _ ->
+                if (dialogBinding.sslWarningRememberCheckbox.isChecked) {
+                    sslErrorSessionStore.recordDecision(host, SslSessionDecision.CANCEL)
+                }
+                val handlers = sslErrorSessionStore.drainPending<SslErrorHandler>(host, errorMask)
+                    .ifEmpty { listOf(handler) }
+                handlers.forEach { runCatching { it.cancel() } }
+            }
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                if (dialogBinding.sslWarningRememberCheckbox.isChecked) {
+                    sslErrorSessionStore.recordDecision(host, SslSessionDecision.PROCEED)
+                }
+                val handlers = sslErrorSessionStore.drainPending<SslErrorHandler>(host, errorMask)
+                    .ifEmpty { listOf(handler) }
+                handlers.forEach { runCatching { it.proceed() } }
+            }
+            .create()
+
+        dialog.setCanceledOnTouchOutside(false)
+        activeSslDialogs.add(dialog)
+        dialog.setOnDismissListener { activeSslDialogs.remove(dialog) }
+        dialog.show()
+        return true
+    }
+
     fun destroy() {
         activeTranslationJob?.cancel()
         activeTranslationJob = null
+        val dialogsToDismiss = activeSslDialogs.toList()
+        activeSslDialogs.clear()
+        dialogsToDismiss.forEach { runCatching { it.dismiss() } }
+        sslErrorSessionStore.drainAllPending<SslErrorHandler>()
+            .forEach { runCatching { it.cancel() } }
     }
 }

@@ -110,6 +110,7 @@ import io.github.daisukikaffuchino.hoshimi.databinding.DialogTranslatePageBindin
 import io.github.daisukikaffuchino.hoshimi.download.BlobDownloadController
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
+import io.github.daisukikaffuchino.hoshimi.download.DownloadFilenameHintCache
 import io.github.daisukikaffuchino.hoshimi.download.DownloadsActivity
 import io.github.daisukikaffuchino.hoshimi.download.ExternalDownloaderDispatcher
 import io.github.daisukikaffuchino.hoshimi.download.MediaSniffer
@@ -177,6 +178,8 @@ import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebViewCallbacks
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebViewClient
 import io.github.daisukikaffuchino.hoshimi.webview.RenderRecoveryAction
+import io.github.daisukikaffuchino.hoshimi.webview.SslErrorSessionStore
+import io.github.daisukikaffuchino.hoshimi.webview.WebPageErrorPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -253,6 +256,9 @@ class ShellActivity : FragmentActivity(),
     lateinit var downloadCoordinator: DownloadCoordinator
 
     @Inject
+    lateinit var downloadFilenameHintCache: DownloadFilenameHintCache
+
+    @Inject
     lateinit var blobDownloadController: BlobDownloadController
 
     @Inject
@@ -284,6 +290,9 @@ class ShellActivity : FragmentActivity(),
 
     @Inject
     lateinit var passwordVaultRepository: PasswordVaultRepository
+
+    @Inject
+    lateinit var sslErrorSessionStore: SslErrorSessionStore
 
     private lateinit var binding: ActivityShellBinding
     private lateinit var tabManager: TabManager
@@ -325,6 +334,7 @@ class ShellActivity : FragmentActivity(),
     private var lastBackExitPromptAtMs: Long = 0L
     private var exitPromptToast: Toast? = null
     private var isExitingApp: Boolean = false
+    private var lastPagePrintTriggerAtMs: Long = 0L
 
     private val saveMhtSafLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("multipart/related")
@@ -457,6 +467,7 @@ class ShellActivity : FragmentActivity(),
             pageToolsController = pageToolsController,
             webPageTranslator = webPageTranslator,
             passwordVaultRepository = passwordVaultRepository,
+            sslErrorSessionStore = sslErrorSessionStore,
             tabManagerProvider = { tabManager },
             globalSettingsProvider = { globalSettings },
             onUpdateGlobalSettings = { globalSettings = it },
@@ -805,6 +816,7 @@ class ShellActivity : FragmentActivity(),
                 adBlockManager.clearTabCounter(tabId)
                 readModeController.clearTab(tabId)
                 dialogsCoordinator.clearTranslatedTab(tabId)
+                downloadFilenameHintCache.clearForTab(tabId)
                 blobDownloadController.abortSessionsForTab(tabId, bridgeTokenRegistry)
             },
             onImageLongPressed = { imageUrl ->
@@ -1162,14 +1174,11 @@ class ShellActivity : FragmentActivity(),
         binding.toolPrintPdfTile.setOnClickListener {
             val wv = tabManager.activeWebView()
             val pageUrl = currentPageUrl()
-            val pageTitle = wv?.title?.trim().orEmpty().ifBlank { currentExternalDomain().orEmpty() }
             hideMenuOverlay()
             if (wv == null || pageUrl.isBlank() || InternalPageRoutes.isInternalUrl(pageUrl)) {
                 Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
-            } else if (!pageToolsController.printOrSavePdf(this, wv, pageTitle)) {
-                Toast.makeText(this, R.string.pdf_fallback_saf_toast, Toast.LENGTH_SHORT).show()
-                val safeBase = pageToolsController.sanitizeFileBase(pageTitle, "page_${System.currentTimeMillis()}")
-                savePdfSafLauncher.launchSafely(this, "$safeBase.pdf")
+            } else {
+                triggerPrintOrSavePdf(wv, pageUrl)
             }
         }
         binding.toolPinShortcutTile.setOnClickListener {
@@ -2768,13 +2777,41 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
+    private fun triggerPrintOrSavePdf(wv: HoshimiWebView, pageUrl: String) {
+        if (pageUrl.isBlank() || InternalPageRoutes.isInternalUrl(pageUrl)) return
+        val pageTitle = wv.title?.trim().orEmpty().ifBlank { currentExternalDomain().orEmpty() }
+        if (!pageToolsController.printOrSavePdf(this, wv, pageTitle)) {
+            Toast.makeText(this, R.string.pdf_fallback_saf_toast, Toast.LENGTH_SHORT).show()
+            val safeBase = pageToolsController.sanitizeFileBase(pageTitle, "page_${System.currentTimeMillis()}")
+            savePdfSafLauncher.launchSafely(this, "$safeBase.pdf")
+        }
+    }
+
     override fun onBridgeNavigateHome(grant: BridgeGrant, callbackId: String) {
         runOnUiThread {
             hideCrashBanner()
-            tabManager.loadHomeInActiveTab()
-            omniboxController.updateAddressText(InternalPageRoutes.HOME_ASSET_URL)
+            val home = resolvedHomeUrl()
+            tabManager.loadUrlInActiveTab(home)
+            omniboxController.updateAddressText(home)
             tabManager.deliverBridgeCallback(grant, callbackId, true, "{\"ok\":true}")
         }
+    }
+
+    override fun onBridgePrint(grant: BridgeGrant) {
+        runOnUiThread {
+            if (grant.tabId != tabManager.activeTab()?.id) return@runOnUiThread
+            val now = SystemClock.elapsedRealtime()
+            if (now - lastPagePrintTriggerAtMs < 1500L) return@runOnUiThread
+            val wv = tabManager.activeWebView() ?: return@runOnUiThread
+            val pageUrl = currentPageUrl()
+            if (pageUrl.isBlank() || InternalPageRoutes.isInternalUrl(pageUrl)) return@runOnUiThread
+            lastPagePrintTriggerAtMs = now
+            triggerPrintOrSavePdf(wv, pageUrl)
+        }
+    }
+
+    override fun onBridgeDownloadFilenameHint(grant: BridgeGrant, url: String, fileName: String) {
+        downloadFilenameHintCache.record(grant.tabId, url, fileName)
     }
 
     override fun onBridgeReload(grant: BridgeGrant, callbackId: String) {
@@ -3004,13 +3041,15 @@ class ShellActivity : FragmentActivity(),
         contentLength: Long
     ) {
         if (url.isBlank()) return
-        val fileName = ChunkPlanner.resolveFileName(url, contentDisposition, mimeType)
+        val tabId = tabManager.findTabIdForWebView(view)
+        val hintedName = tabId?.let { downloadFilenameHintCache.consume(it, url) }
+        val fileName = hintedName ?: ChunkPlanner.resolveFileName(url, contentDisposition, mimeType)
 
         if (url.startsWith("blob:", ignoreCase = true)) {
-            val tabId = tabManager.findTabIdForWebView(view) ?: return
+            val activeTabId = tabId ?: return
             val origin = TabManager.extractOrigin(view.url.orEmpty())
             val grant = bridgeTokenRegistry.issueToken(
-                tabId = tabId,
+                tabId = activeTabId,
                 origin = origin,
                 grantMask = BridgePermissions.BLOB_DOWNLOAD
             )
@@ -3021,7 +3060,7 @@ class ShellActivity : FragmentActivity(),
                         blobUrl = url,
                         fileName = fileName,
                         mimeType = mimeType,
-                        tabId = tabId
+                        tabId = activeTabId
                     )
                     Toast.makeText(
                         this@ShellActivity,
@@ -3088,7 +3127,7 @@ class ShellActivity : FragmentActivity(),
             mediaSniffer.clearForTab(tabId)
             networkLogStore.clearForTab(tabId)
             adBlockManager.resetBlockedCountForTab(tabId)
-            readModeController.clearTab(tabId)
+            readModeController.onNavigationStarted(tabId, url)
             dialogsCoordinator.clearTranslatedTab(tabId)
             if (tabId == adMarkingController.activeTabId) {
                 adMarkingController.exit(runJsCleanup = false)
@@ -3143,6 +3182,9 @@ class ShellActivity : FragmentActivity(),
         updateNavButtons()
         scheduleActiveThumbnailCapture(view)
         val tabId = tabManager.findTabIdForWebView(view)
+        if (tabId != null && !InternalPageRoutes.isInternalUrl(url)) {
+            readModeController.tryAutoContinueOnPageFinished(tabId, view, url)
+        }
         if (tabId != null && !InternalPageRoutes.isInternalUrl(url) && !dialogsCoordinator.isUrlTranslated(tabId, url)) {
             val effective = siteConfigRepository.resolveForUrl(url, globalSettings)
             if (effective.autoTranslate) {
@@ -3170,14 +3212,16 @@ class ShellActivity : FragmentActivity(),
         binding.loadProgressBar.visibility = View.GONE
         updateNavButtons()
 
-        if (errorCode != WebViewClient.ERROR_UNKNOWN &&
-            url.isNotBlank() &&
-            !InternalPageRoutes.isInternalUrl(url) &&
-            !url.startsWith("chrome://", ignoreCase = true)
-        ) {
+        if (WebPageErrorPolicy.shouldShowCustomErrorPage(url, errorCode, description)) {
             tabManager.loadErrorInActiveTab(url, errorCode, description)
         }
     }
+
+    override fun onSslError(
+        view: HoshimiWebView,
+        handler: android.webkit.SslErrorHandler,
+        error: android.net.http.SslError
+    ): Boolean = dialogsCoordinator.handleSslError(view, handler, error)
 
     override fun onExternalSchemeRequested(uri: Uri): Boolean {
         val raw = uri.toString()

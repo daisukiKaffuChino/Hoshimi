@@ -172,14 +172,7 @@
 
       retryBtn.addEventListener('click', () => {
         if (!isSafeHttp) return;
-        const bridge = getBridge();
-        if (bridge) {
-          bridge.send('nav.open', { input: targetUrl }).catch(() => {
-            window.location.href = targetUrl;
-          });
-        } else {
-          window.location.href = targetUrl;
-        }
+        window.location.replace(targetUrl);
       });
       document.getElementById('homeBtn').addEventListener('click', () => {
         const bridge = getBridge();

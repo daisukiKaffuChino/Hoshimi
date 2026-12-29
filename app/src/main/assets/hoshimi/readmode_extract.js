@@ -4,17 +4,28 @@
 // Runs inside a closed IIFE; exits cleanly restoring the original scroll offset.
 (function () {
   const KEY = Symbol.for('hoshimi.readmode.active');
+  const AUTO_ONLY_KEY = Symbol.for('hoshimi.readmode.autoOnly');
+  const autoOnly = Boolean(window[AUTO_ONLY_KEY]);
+  delete window[AUTO_ONLY_KEY];
+
   if (window[KEY] && typeof window[KEY].exit === 'function') {
     window[KEY].exit();
-    return false;
+    return JSON.stringify({ active: false, nextUrl: '' });
   }
 
   const savedScrollY = window.scrollY || document.documentElement.scrollTop || 0;
 
+  function hasCjk(text) {
+    return /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(text || '');
+  }
+
+  const titleMinLen = hasCjk(document.title) ? 45 : 120;
+
   function scoreNode(node) {
     if (!node || !node.textContent) return 0;
     const text = node.textContent.trim();
-    if (text.length < 120) return 0;
+    const minLen = hasCjk(text) ? Math.min(titleMinLen, 45) : titleMinLen;
+    if (text.length < minLen) return 0;
     const pCount = node.querySelectorAll('p').length;
     const linkTextLen = Array.from(node.querySelectorAll('a'))
       .reduce((acc, a) => acc + (a.textContent ? a.textContent.length : 0), 0);
@@ -35,7 +46,7 @@
         best = el;
       }
     }
-    return best || document.body;
+    return { node: best || document.body, score: bestScore };
   }
 
   function findNextPageUrl() {
@@ -71,7 +82,11 @@
     return clone.innerHTML;
   }
 
-  const container = findBestContainer();
+  const bestResult = findBestContainer();
+  if (autoOnly && bestResult.score <= 0) {
+    return JSON.stringify({ active: false, nextUrl: '' });
+  }
+  const container = bestResult.node;
   const title = (document.querySelector('h1')?.textContent || document.title || location.hostname).trim();
   const contentHtml = sanitizeClone(container);
   const nextPageUrl = findNextPageUrl();
@@ -202,5 +217,5 @@
   document.documentElement.style.overflow = 'hidden';
   (document.body || document.documentElement).appendChild(host);
   window[KEY] = { exit: exit };
-  return true;
+  return JSON.stringify({ active: true, nextUrl: nextPageUrl || '' });
 })();

@@ -36,6 +36,7 @@ import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebViewClient
 import io.github.daisukikaffuchino.hoshimi.webview.RenderCrashGuard
 import io.github.daisukikaffuchino.hoshimi.webview.RenderCrashRecoveryResult
 import io.github.daisukikaffuchino.hoshimi.webview.RenderRecoveryAction
+import io.github.daisukikaffuchino.hoshimi.webview.WebPageInjectedScripts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -101,6 +102,10 @@ class TabManager(
         var activeInternalGrant: BridgeGrant? = null,
         var cosmeticScriptHandler: ScriptHandler? = null,
         var privacyAdvancedScriptHandler: ScriptHandler? = null,
+        var desktopViewportScriptHandler: ScriptHandler? = null,
+        var desktopViewportOrigin: String? = null,
+        var pageHelperScriptHandler: ScriptHandler? = null,
+        var pageHelperGrant: BridgeGrant? = null,
         var registeredPrivacyFlags: Int = -1,
         var registeredScriptsRevision: Long = -1L,
         var registeredUserScriptsEnabled: Boolean = true,
@@ -890,6 +895,7 @@ class TabManager(
             tabUserAgentSnapshot[record.id] = ua
         }
         rotateInternalBridgeSession(entry)
+        installPageHelpersScript(entry)
 
         // Enforce adaptive live WebView memory cap BEFORE mounting heavy page content.
         val victims = freezePool.markLive(record.id, activeTabId = record.id)
@@ -1048,6 +1054,8 @@ class TabManager(
         clearPersistentDocumentStartUserScripts(entry)
         clearCosmeticScriptHandler(entry)
         clearPrivacyScriptHandler(entry)
+        clearDesktopViewportScriptHandler(entry)
+        clearPageHelpersScript(entry)
         entry.webView.destroySafely()
     }
 
@@ -1060,6 +1068,7 @@ class TabManager(
         if (InternalPageRoutes.isInternalUrl(resolved)) {
             clearCosmeticScriptHandler(entry)
             rotateInternalBridgeSession(entry)
+        installPageHelpersScript(entry)
         } else {
             syncPersistentDocumentStartUserScripts(entry)
             syncPrivacyAndAdvancedScript(entry)
@@ -1164,29 +1173,73 @@ class TabManager(
 
     private fun buildPrivacyAndAdvancedScript(): String? {
         val g = globalSettingsProvider()
-        val flags = (if (g.doNotTrack) 1 else 0) or
-            (if (g.disableWebRtc) 2 else 0) or
-            (if (g.globalPrivacyControl) 4 else 0) or
-            (if (g.forceZoom) 8 else 0)
-        if (flags == 0) return null
-        return buildString {
-            append("(function(){'use strict';")
-            append("if(location.origin==='https://appassets.androidplatform.net')return;")
-            if (g.doNotTrack) {
-                append("try{Object.defineProperty(navigator,'doNotTrack',{get:function(){return '1';},configurable:true});}catch(_){}")
-            }
-            if (g.globalPrivacyControl) {
-                append("try{Object.defineProperty(navigator,'globalPrivacyControl',{get:function(){return true;},configurable:true});}catch(_){}")
-            }
-            if (g.disableWebRtc) {
-                append("['RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection','RTCDataChannel'].forEach(function(k){try{Object.defineProperty(window,k,{value:undefined,configurable:false,writable:false});}catch(_){}});")
-            }
-            if (g.forceZoom) {
-                append("function _hz(){var m=document.querySelector('meta[name=\"viewport\"]');if(m){var c=(m.getAttribute('content')||'').replace(/user-scalable\\s*=\\s*no/gi,'user-scalable=yes').replace(/maximum-scale\\s*=\\s*[0-9.]+/gi,'maximum-scale=5');if(!/user-scalable/i.test(c))c+=(c?', ':'')+'user-scalable=yes';m.setAttribute('content',c);}}")
-                append("if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',_hz,{once:true});}else{_hz();}")
-            }
-            append("})();")
+        return WebPageInjectedScripts.buildPrivacyAndAdvancedScript(
+            doNotTrack = g.doNotTrack,
+            disableWebRtc = g.disableWebRtc,
+            globalPrivacyControl = g.globalPrivacyControl,
+            forceZoom = g.forceZoom
+        )
+    }
+
+    @SuppressLint("RequiresFeature")
+    private fun installPageHelpersScript(entry: LiveTabEntry) {
+        clearPageHelpersScript(entry)
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val grant = tokenRegistry.issueToken(
+            tabId = entry.tabId,
+            origin = BridgeTokenRegistry.ORIGIN_PREDICATE_SCOPED,
+            grantMask = BridgePermissions.PAGE_HELPERS,
+            originPredicate = { it.isHttpOrHttpsUrl() }
+        )
+        val script = WebPageInjectedScripts.buildPageHelpersScript(
+            token = grant.token,
+            nativeInterfaceName = BridgeBootstrapScript.NATIVE_INTERFACE_NAME
+        )
+        runCatching {
+            WebViewCompat.addDocumentStartJavaScript(entry.webView, script, setOf("*"))
+        }.onSuccess { handler ->
+            entry.pageHelperScriptHandler = handler
+            entry.pageHelperGrant = grant
+        }.onFailure {
+            tokenRegistry.revokeToken(grant.token)
         }
+    }
+
+    private fun clearPageHelpersScript(entry: LiveTabEntry) {
+        runCatching { entry.pageHelperScriptHandler?.remove() }
+        entry.pageHelperScriptHandler = null
+        entry.pageHelperGrant?.let { tokenRegistry.revokeToken(it.token) }
+        entry.pageHelperGrant = null
+    }
+
+    @SuppressLint("RequiresFeature")
+    private fun syncDesktopViewportScript(entry: LiveTabEntry, targetUrl: String, desktopMode: Boolean) {
+        if (!desktopMode || InternalPageRoutes.isInternalUrl(targetUrl) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+        ) {
+            clearDesktopViewportScriptHandler(entry)
+            return
+        }
+        val origin = extractOrigin(targetUrl)
+        if (origin.isEmpty()) {
+            clearDesktopViewportScriptHandler(entry)
+            return
+        }
+        if (entry.desktopViewportOrigin == origin && entry.desktopViewportScriptHandler != null) {
+            return
+        }
+        clearDesktopViewportScriptHandler(entry)
+        val script = WebPageInjectedScripts.buildDesktopViewportScript()
+        entry.desktopViewportScriptHandler = runCatching {
+            WebViewCompat.addDocumentStartJavaScript(entry.webView, script, setOf(origin))
+        }.getOrNull()
+        entry.desktopViewportOrigin = if (entry.desktopViewportScriptHandler != null) origin else null
+    }
+
+    private fun clearDesktopViewportScriptHandler(entry: LiveTabEntry) {
+        runCatching { entry.desktopViewportScriptHandler?.remove() }
+        entry.desktopViewportScriptHandler = null
+        entry.desktopViewportOrigin = null
     }
 
     @SuppressLint("RequiresFeature")
@@ -1276,6 +1329,7 @@ class TabManager(
             defaultMobileUserAgent = entry.webView.defaultMobileUserAgent,
             isIncognito = entry.isIncognito
         )
+        syncDesktopViewportScript(entry, url, effective.desktopMode)
         entry.webView.settings.userAgentString?.takeIf { it.isNotBlank() }?.let { ua ->
             tabUserAgentSnapshot[entry.tabId] = ua
         }

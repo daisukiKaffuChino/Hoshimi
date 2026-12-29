@@ -46,14 +46,13 @@ import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
+import io.github.daisukikaffuchino.hoshimi.webview.CertificateInfoFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Locale
 
 /**
  * Owns the address bar display/editing modes, omnibox suggestion dropdown, and page-info panel
@@ -273,11 +272,11 @@ class ShellOmniboxController(
                 binding.securityButton.isFocusable = true
             }
             isHttp -> {
-                binding.securityButton.setImageResource(R.drawable.ic_sym_warning)
+                binding.securityButton.setImageResource(R.drawable.ic_sym_shield_question)
                 binding.securityButton.imageTintList = ColorStateList.valueOf(
                     ContextCompat.getColor(
                         activity,
-                        if (isIncognito) R.color.hoshimi_incognito_error else R.color.md_theme_error
+                        if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
                     )
                 )
                 binding.securityButton.contentDescription = activity.getString(R.string.security_http_desc)
@@ -606,33 +605,7 @@ class ShellOmniboxController(
                 .show()
             return
         }
-        val dateFormat = SimpleDateFormat("yyyy年M月d日 HH:mm", Locale.getDefault())
-        val issued = cert.validNotBeforeDate?.let { dateFormat.format(it) } ?: "-"
-        val expires = cert.validNotAfterDate?.let { dateFormat.format(it) } ?: "-"
-        val subject = cert.issuedTo
-        val issuer = cert.issuedBy
-
-        val message = buildString {
-            append(activity.getString(R.string.cert_section_subject)).append('\n')
-            append(activity.getString(R.string.cert_field_cn)).append('\n')
-            append(subject?.cName?.ifBlank { "-" } ?: "-").append('\n')
-            append(activity.getString(R.string.cert_field_o)).append('\n')
-            append(subject?.oName?.ifBlank { "-" } ?: "-").append('\n')
-            append(activity.getString(R.string.cert_field_ou)).append('\n')
-            append(subject?.uName?.ifBlank { "-" } ?: "-").append("\n\n")
-
-            append(activity.getString(R.string.cert_section_issuer)).append('\n')
-            append(activity.getString(R.string.cert_field_cn)).append('\n')
-            append(issuer?.cName?.ifBlank { "-" } ?: "-").append('\n')
-            append(activity.getString(R.string.cert_field_o)).append('\n')
-            append(issuer?.oName?.ifBlank { "-" } ?: "-").append("\n\n")
-
-            append(activity.getString(R.string.cert_section_validity)).append('\n')
-            append(activity.getString(R.string.cert_field_issued)).append('\n')
-            append(issued).append('\n')
-            append(activity.getString(R.string.cert_field_expires)).append('\n')
-            append(expires)
-        }
+        val message = CertificateInfoFormatter.format(activity, cert)
 
         val padH = (24 * activity.resources.displayMetrics.density).toInt()
         val padV = (12 * activity.resources.displayMetrics.density).toInt()

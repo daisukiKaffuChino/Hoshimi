@@ -32,6 +32,8 @@ interface HoshimiBridgeListener {
         canShrink: Boolean,
         previewing: Boolean
     ) {}
+    fun onBridgePrint(grant: BridgeGrant) {}
+    fun onBridgeDownloadFilenameHint(grant: BridgeGrant, url: String, fileName: String) {}
 }
 
 /**
@@ -151,6 +153,14 @@ class HoshimiJsBridge(
                     previewing = params.optBoolean("previewing", false)
                 )
             }
+            "page.print" -> listener.onBridgePrint(grant)
+            "page.downloadHint" -> {
+                val url = params.optString("url", "").trim()
+                val fileName = params.optString("name", "").trim()
+                if (url.isNotEmpty() && fileName.isNotEmpty()) {
+                    listener.onBridgeDownloadFilenameHint(grant, url, fileName)
+                }
+            }
         }
     }
 
@@ -161,6 +171,7 @@ class HoshimiJsBridge(
         "bookmarks.add", "bookmarks.manage" -> BridgePermissions.BOOKMARKS_WRITE
         "blob.chunk", "blob.finish", "blob.error" -> BridgePermissions.BLOB_DOWNLOAD
         "adblock.addCosmetic", "adblock.markState" -> BridgePermissions.AD_MARKING
+        "page.print", "page.downloadHint" -> BridgePermissions.PAGE_HELPERS
         else -> null
     }
 

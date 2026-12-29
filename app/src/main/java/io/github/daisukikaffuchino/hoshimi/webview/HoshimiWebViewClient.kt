@@ -25,6 +25,7 @@ interface HoshimiWebViewCallbacks {
     fun onPageCommitVisible(view: HoshimiWebView, url: String)
     fun onPageFinished(view: HoshimiWebView, url: String)
     fun onPageError(view: HoshimiWebView, url: String, errorCode: Int, description: String)
+    fun onSslError(view: HoshimiWebView, handler: SslErrorHandler, error: SslError): Boolean = false
     fun onSubresourceRequested(view: HoshimiWebView, url: String) {}
     fun onUserScriptInstallRequested(url: String) {}
     fun onExternalSchemeRequested(uri: Uri): Boolean
@@ -176,11 +177,16 @@ class HoshimiWebViewClient(
         handler: SslErrorHandler?,
         error: SslError?
     ) {
+        if (handler == null) return
         if (ignoreSslErrorsProvider()) {
-            handler?.proceed()
-        } else {
-            handler?.cancel()
+            handler.proceed()
+            return
         }
+        val hoshimiView = view as? HoshimiWebView
+        if (hoshimiView != null && error != null && callbacks.onSslError(hoshimiView, handler, error)) {
+            return
+        }
+        handler.cancel()
     }
 
     /**

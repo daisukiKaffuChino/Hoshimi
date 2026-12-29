@@ -175,4 +175,39 @@ class BridgeSecurityTest {
             )
         )
     }
+
+    @Test
+    fun pageHelpersPermissionIsScopedToExternalSitesAndExcludedFromInternalMask() {
+        assertFalse((BridgePermissions.INTERNAL_PAGE_ALL and BridgePermissions.PAGE_HELPERS) != 0L)
+
+        val registry = BridgeTokenRegistry()
+        val helperGrant = registry.issueToken(
+            tabId = "tab-ext",
+            origin = BridgeTokenRegistry.ORIGIN_PREDICATE_SCOPED,
+            grantMask = BridgePermissions.PAGE_HELPERS,
+            originPredicate = { it.startsWith("http://") || it.startsWith("https://") }
+        )
+
+        assertNotNull(
+            registry.validate(
+                token = helperGrant.token,
+                requiredPermission = BridgePermissions.PAGE_HELPERS,
+                originForTabProvider = { "https://example.com" }
+            )
+        )
+        assertNull(
+            registry.validate(
+                token = helperGrant.token,
+                requiredPermission = BridgePermissions.INTERNAL_NAVIGATE,
+                originForTabProvider = { "https://example.com" }
+            )
+        )
+        assertNull(
+            registry.validate(
+                token = helperGrant.token,
+                requiredPermission = BridgePermissions.PAGE_HELPERS,
+                originForTabProvider = { InternalPageRoutes.INTERNAL_ORIGIN }
+            )
+        )
+    }
 }
