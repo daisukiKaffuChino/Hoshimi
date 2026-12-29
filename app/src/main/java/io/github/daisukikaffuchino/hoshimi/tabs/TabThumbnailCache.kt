@@ -11,7 +11,7 @@ import android.webkit.WebView
  * tabs leave zero artifacts behind.
  */
 class TabThumbnailCache(
-    maxBytes: Int = DEFAULT_MAX_BYTES
+    private val maxBytes: Int = DEFAULT_MAX_BYTES
 ) {
     private val cache = object : LruCache<String, Bitmap>(maxBytes) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
@@ -45,6 +45,10 @@ class TabThumbnailCache(
 
     fun remove(tabId: String) {
         cache.remove(tabId)
+    }
+
+    fun trimToHalf() {
+        cache.trimToSize((maxBytes / 2).coerceAtLeast(1))
     }
 
     fun clear() {

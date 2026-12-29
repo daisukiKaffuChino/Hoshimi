@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.download
 
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -64,9 +66,7 @@ class MediaSniffer @Inject constructor() {
         )
 
         fun classifyMediaUrl(url: String): SniffedMediaItem? {
-            if (!url.startsWith("http://", ignoreCase = true) &&
-                !url.startsWith("https://", ignoreCase = true)
-            ) {
+            if (!url.isHttpOrHttpsUrl()) {
                 return null
             }
             val cleanPath = url.substringBefore('?').substringBefore('#')

@@ -45,10 +45,7 @@ class SearchActivity : ComponentActivity() {
         }.trim()
 
         val targetIntent = if (rawQuery.isNotEmpty()) {
-            val url = if (
-                rawQuery.startsWith("http://", ignoreCase = true) ||
-                rawQuery.startsWith("https://", ignoreCase = true)
-            ) {
+            val url = if (rawQuery.isHttpOrHttpsUrl()) {
                 rawQuery
             } else {
                 val template = readSearchTemplateSafely()

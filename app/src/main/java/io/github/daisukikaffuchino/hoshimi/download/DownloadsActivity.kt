@@ -67,7 +67,6 @@ class DownloadsActivity : FragmentActivity() {
     private val pendingDeletionIds = MutableStateFlow<Set<Long>>(emptySet())
     private val selectedIds = LinkedHashSet<Long>()
     private var selectionModeActive = false
-    private val commitScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val pickSafDirectory = registerForActivityResult(
         ActivityResultContracts.OpenDocumentTree()
@@ -106,13 +105,9 @@ class DownloadsActivity : FragmentActivity() {
         if (pendingDeletionTasks.isNotEmpty()) {
             val remaining = pendingDeletionTasks.values.toList()
             pendingDeletionTasks.clear()
-            val appScope = (applicationContext as? io.github.daisukikaffuchino.hoshimi.HoshimiApplication)?.appScope
-                ?: commitScope
-            appScope.launch(Dispatchers.IO) {
-                remaining.forEach { task ->
-                    coordinator.deleteTask(task.id, deleteFile = task.state != DownloadState.COMPLETED)
-                }
-            }
+            coordinator.deleteTasksAsync(
+                remaining.map { task -> task.id to (task.state != DownloadState.COMPLETED) }
+            )
         }
         super.onDestroy()
     }
@@ -245,11 +240,9 @@ class DownloadsActivity : FragmentActivity() {
                     val commitTasks = ids.mapNotNull { pendingDeletionTasks.remove(it) }
                     pendingDeletionIds.value = pendingDeletionTasks.keys.toSet()
                     if (commitTasks.isNotEmpty()) {
-                        commitScope.launch {
-                            commitTasks.forEach { task ->
-                                coordinator.deleteTask(task.id, deleteFile = task.state != DownloadState.COMPLETED)
-                            }
-                        }
+                        coordinator.deleteTasksAsync(
+                            commitTasks.map { task -> task.id to (task.state != DownloadState.COMPLETED) }
+                        )
                     }
                 }
             })

@@ -22,6 +22,7 @@ import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.userscript.GmGrantFlags
 import io.github.daisukikaffuchino.hoshimi.userscript.ParsedUserScript
@@ -63,7 +64,7 @@ class ShellGmBridgeHandler(
         val tabManager = tabManagerProvider()
         val needsCookie = !request.anonymous &&
             request.headers.keys.none { it.equals("Cookie", ignoreCase = true) } &&
-            (request.url.startsWith("http://", ignoreCase = true) || request.url.startsWith("https://", ignoreCase = true))
+            request.url.isHttpOrHttpsUrl()
 
         activity.lifecycleScope.launch(Dispatchers.IO) {
             val isIncognito = tabManager.isTabIncognito(grant.tabId)
@@ -108,9 +109,7 @@ class ShellGmBridgeHandler(
             val callKey = "${grant.token}:${request.requestId}"
             var call: Call? = null
             try {
-                if (!request.url.startsWith("http://", ignoreCase = true) &&
-                    !request.url.startsWith("https://", ignoreCase = true)
-                ) {
+                if (!request.url.isHttpOrHttpsUrl()) {
                     throw IllegalArgumentException("Unsupported GM_xmlhttpRequest URL scheme")
                 }
                 val reqBuilder = Request.Builder().url(request.url)

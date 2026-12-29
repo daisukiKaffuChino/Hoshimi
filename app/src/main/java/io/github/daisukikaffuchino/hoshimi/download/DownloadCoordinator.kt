@@ -135,6 +135,15 @@ class DownloadCoordinator @Inject constructor(
         }
     }
 
+    fun deleteTasksAsync(tasks: List<Pair<Long, Boolean>>) {
+        if (tasks.isEmpty()) return
+        scope.launch {
+            tasks.forEach { (taskId, deleteFile) ->
+                deleteTask(taskId, deleteFile)
+            }
+        }
+    }
+
     private fun startServiceForAction(action: String, taskId: Long) {
         val intent = Intent(context, DownloadService::class.java).apply {
             this.action = action

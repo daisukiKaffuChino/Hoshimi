@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
@@ -13,7 +14,6 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
-import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.slider.Slider
@@ -27,15 +27,62 @@ import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingSwitchBinding
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import java.util.WeakHashMap
 
-class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff) {
+class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
+    private var items: List<SettingRow> = emptyList()
     private var pendingHighlightRowId: String? = null
+    private val activeHighlightAnimators = WeakHashMap<View, ValueAnimator>()
+
+    val currentList: List<SettingRow>
+        get() = items
+
+    override fun getItemCount(): Int = items.size
+
+    private fun getItem(position: Int): SettingRow = items[position]
+
+    fun submitList(newList: List<SettingRow>?, commitCallback: (() -> Unit)? = null) {
+        val next = newList?.toList() ?: emptyList()
+        val old = items
+        if (old === next) {
+            commitCallback?.invoke()
+            return
+        }
+        val diffResult = DiffUtil.calculateDiff(RowDiffCallback(old, next))
+        items = next
+        diffResult.dispatchUpdatesTo(this)
+        commitCallback?.invoke()
+    }
+
+    @SuppressLint("NotifyDataSetChanged")
+    fun replaceAllImmediately(newList: List<SettingRow>, onCommitted: (() -> Unit)? = null) {
+        cancelAllHighlightAnimations()
+        pendingHighlightRowId = null
+        items = newList.toList()
+        notifyDataSetChanged()
+        onCommitted?.invoke()
+    }
 
     fun highlightRow(rowId: String) {
         pendingHighlightRowId = rowId
-        val idx = currentList.indexOfFirst { it.id == rowId }
+        val idx = items.indexOfFirst { it.id == rowId }
         if (idx >= 0) notifyItemChanged(idx, PAYLOAD_HIGHLIGHT)
+    }
+
+    override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+        cancelHighlightAnimation(holder.itemView)
+        super.onViewRecycled(holder)
+    }
+
+    private fun cancelHighlightAnimation(view: View) {
+        activeHighlightAnimators.remove(view)?.cancel()
+    }
+
+    private fun cancelAllHighlightAnimations() {
+        val snapshot = activeHighlightAnimators.values.toList()
+        activeHighlightAnimators.clear()
+        snapshot.forEach { it.cancel() }
     }
 
     override fun onBindViewHolder(
@@ -75,6 +122,7 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
     }
 
     override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+        cancelHighlightAnimation(holder.itemView)
         val row = getItem(position)
         when (row) {
             is SettingRow.Header -> {
@@ -95,6 +143,7 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
     }
 
     private fun playHighlightAnimation(view: View) {
+        cancelHighlightAnimation(view)
         val ctx = view.context
         val highlightColor = ThemeAttrColors.primaryContainer(ctx)
         val restoreBackground = {
@@ -112,18 +161,25 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
             return
         }
 
-        ValueAnimator.ofObject(ArgbEvaluator(), highlightColor, Color.TRANSPARENT).apply {
+        val animator = ValueAnimator.ofObject(ArgbEvaluator(), highlightColor, Color.TRANSPARENT).apply {
             duration = 900L
             addUpdateListener { anim ->
                 view.setBackgroundColor(anim.animatedValue as Int)
             }
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
+                    activeHighlightAnimators.remove(view)
+                    restoreBackground()
+                }
+
+                override fun onAnimationCancel(animation: Animator) {
+                    activeHighlightAnimators.remove(view)
                     restoreBackground()
                 }
             })
-            start()
         }
+        activeHighlightAnimators[view] = animator
+        animator.start()
     }
 
     private class HeaderHolder(private val binding: ItemSettingHeaderBinding) :
@@ -351,12 +407,17 @@ class SettingListAdapter : ListAdapter<SettingRow, RecyclerView.ViewHolder>(Diff
         }
     }
 
-    private object Diff : DiffUtil.ItemCallback<SettingRow>() {
-        override fun areItemsTheSame(oldItem: SettingRow, newItem: SettingRow): Boolean =
-            oldItem.id == newItem.id
+    private class RowDiffCallback(
+        private val oldList: List<SettingRow>,
+        private val newList: List<SettingRow>
+    ) : DiffUtil.Callback() {
+        override fun getOldListSize(): Int = oldList.size
+        override fun getNewListSize(): Int = newList.size
+        override fun areItemsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+            oldList[oldItemPosition].id == newList[newItemPosition].id
 
-        override fun areContentsTheSame(oldItem: SettingRow, newItem: SettingRow): Boolean =
-            oldItem == newItem
+        override fun areContentsTheSame(oldItemPosition: Int, newItemPosition: Int): Boolean =
+            oldList[oldItemPosition] == newList[newItemPosition]
     }
 
     companion object {

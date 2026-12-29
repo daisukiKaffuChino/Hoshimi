@@ -4,11 +4,14 @@ import android.app.role.RoleManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.WebView
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -17,6 +20,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
@@ -27,6 +31,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.BuildConfig
@@ -42,6 +47,7 @@ import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
 import io.github.daisukikaffuchino.hoshimi.download.DownloadsActivity
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
+import io.github.daisukikaffuchino.hoshimi.legal.LegalDocuments
 import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
 import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultActivity
@@ -49,6 +55,7 @@ import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
+import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
 import kotlinx.coroutines.Dispatchers
@@ -103,6 +110,11 @@ class SettingsActivity : FragmentActivity() {
     private var categoryByRowId: Map<String, SettingsCategory> = emptyMap()
     private var currentSearchQuery: String = ""
     private var currentGleaning: GleaningEntry? = null
+    private var cachedWebViewKernelSummary: String? = null
+    private var suppressSearchWatcher: Boolean = false
+    private var hasRenderedInitialRows: Boolean = false
+    private var activeTransitionBitmap: Bitmap? = null
+    private val savedScrollPositions = HashMap<SettingsCategory, Pair<Int, Int>>()
 
     private val searchEngines = listOf(
         "Bing" to "https://www.bing.com/search?q=%s",
@@ -147,6 +159,7 @@ class SettingsActivity : FragmentActivity() {
         binding.settingsBackButton.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         updateHeaderTitle()
+        updateSearchBarVisibility()
         setupBackDispatcher()
         setupSearchLocator()
         binding.settingsRoot.applySystemBarInsets(
@@ -166,15 +179,18 @@ class SettingsActivity : FragmentActivity() {
         outState.putString(STATE_CATEGORY, currentCategory.name)
     }
 
+    override fun onDestroy() {
+        cancelPageTransition()
+        super.onDestroy()
+    }
+
     private fun setupBackDispatcher() {
         onBackPressedDispatcher.addCallback(
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
-                    if (binding.settingsSearchInput.visibility == View.VISIBLE) {
-                        currentSearchQuery = ""
-                        binding.settingsSearchInput.setText("")
-                        binding.settingsSearchInput.visibility = View.GONE
+                    if (currentCategory == SettingsCategory.HOME && currentSearchQuery.isNotEmpty()) {
+                        clearSearchState(hideKeyboard = true)
                         renderVisibleRows()
                         return
                     }
@@ -192,24 +208,18 @@ class SettingsActivity : FragmentActivity() {
     }
 
     private fun setupSearchLocator() {
-        binding.settingsSearchButton.visibility = View.VISIBLE
-        binding.settingsSearchButton.setOnClickListener {
-            val showing = binding.settingsSearchInput.visibility == View.VISIBLE
-            if (showing) {
-                currentSearchQuery = ""
-                binding.settingsSearchInput.setText("")
-                binding.settingsSearchInput.visibility = View.GONE
-                renderVisibleRows()
-            } else {
-                binding.settingsSearchInput.visibility = View.VISIBLE
-                binding.settingsSearchInput.requestFocus()
-            }
+        binding.settingsSearchClearButton.setOnClickListener {
+            clearSearchState(hideKeyboard = false)
+            renderVisibleRows()
         }
         binding.settingsSearchInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
+                if (suppressSearchWatcher) return
                 currentSearchQuery = s?.toString().orEmpty()
+                binding.settingsSearchClearButton.visibility =
+                    if (currentSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
                 renderVisibleRows()
             }
         })
@@ -217,9 +227,7 @@ class SettingsActivity : FragmentActivity() {
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 val firstHit = SettingsSearchLocator.search(allSearchableRows, currentSearchQuery).firstOrNull()
                 if (firstHit != null) {
-                    currentSearchQuery = ""
-                    binding.settingsSearchInput.setText("")
-                    binding.settingsSearchInput.visibility = View.GONE
+                    clearSearchState(hideKeyboard = true)
                     jumpAndHighlightRow(firstHit.rowId)
                 }
                 true
@@ -229,13 +237,149 @@ class SettingsActivity : FragmentActivity() {
         }
     }
 
+    private fun updateSearchBarVisibility() {
+        val showSearch = currentCategory == SettingsCategory.HOME
+        binding.settingsSearchContainer.visibility = if (showSearch) View.VISIBLE else View.GONE
+        if (!showSearch) {
+            clearSearchState(hideKeyboard = true)
+        }
+    }
+
+    private fun clearSearchState(hideKeyboard: Boolean) {
+        currentSearchQuery = ""
+        if (binding.settingsSearchInput.text?.isNotEmpty() == true) {
+            suppressSearchWatcher = true
+            try {
+                binding.settingsSearchInput.setText("")
+            } finally {
+                suppressSearchWatcher = false
+            }
+        }
+        binding.settingsSearchClearButton.visibility = View.GONE
+        if (hideKeyboard) {
+            val imm = getSystemService(InputMethodManager::class.java)
+            imm?.hideSoftInputFromWindow(binding.settingsSearchInput.windowToken, 0)
+            binding.settingsSearchInput.clearFocus()
+            binding.settingsRoot.requestFocus()
+        }
+    }
+
+    private fun categoryDepth(category: SettingsCategory): Int = when (category) {
+        SettingsCategory.HOME -> 0
+        SettingsCategory.APPEARANCE,
+        SettingsCategory.GENERAL,
+        SettingsCategory.PRIVACY,
+        SettingsCategory.ADVANCED,
+        SettingsCategory.ABOUT -> 1
+        SettingsCategory.SEARCH_SETTINGS,
+        SettingsCategory.TRANSLATION_SETTINGS,
+        SettingsCategory.SITE_SETTINGS_LIST,
+        SettingsCategory.OSS_LICENSES -> 2
+    }
+
+    private fun captureContentSnapshot(): Bitmap? {
+        val page = binding.settingsContentPage
+        if (page.width <= 0 || page.height <= 0) return null
+        return runCatching {
+            val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(ContextCompat.getColor(this, R.color.md_theme_surface))
+            page.draw(canvas)
+            bitmap
+        }.getOrNull()
+    }
+
+    private fun cancelPageTransition() {
+        if (::binding.isInitialized) {
+            MotionTokens.cancelSettingsPageTransition(
+                incomingPage = binding.settingsContentPage,
+                outgoingSnapshotView = binding.settingsTransitionSnapshot,
+                titleView = binding.settingsTitle
+            )
+        }
+        val old = activeTransitionBitmap
+        activeTransitionBitmap = null
+        if (old != null && !old.isRecycled) {
+            old.recycle()
+        }
+    }
+
+    private fun saveCurrentScrollPosition(category: SettingsCategory) {
+        val lm = binding.settingsRecyclerView.layoutManager as? LinearLayoutManager ?: return
+        val firstVisible = lm.findFirstVisibleItemPosition()
+        if (firstVisible == RecyclerView.NO_POSITION) return
+        val firstView = lm.findViewByPosition(firstVisible)
+        val offset = firstView?.top?.minus(binding.settingsRecyclerView.paddingTop) ?: 0
+        savedScrollPositions[category] = firstVisible to offset
+    }
+
     private fun openCategory(category: SettingsCategory) {
-        currentCategory = category
+        if (category == currentCategory) return
+        val snapshot = latestSnapshot ?: run {
+            currentCategory = category
+            updateHeaderTitle()
+            updateSearchBarVisibility()
+            return
+        }
+        switchToCategory(category, snapshot, restoreScroll = categoryDepth(category) < categoryDepth(currentCategory))
+    }
+
+    private fun switchToCategory(
+        targetCategory: SettingsCategory,
+        snapshot: BrowserSettingsSnapshot,
+        restoreScroll: Boolean
+    ) {
+        val previousCategory = currentCategory
+        val forward = categoryDepth(targetCategory) >= categoryDepth(previousCategory)
+
+        cancelPageTransition()
+
+        val outgoingSnapshot = if (!MotionTokens.isReducedMotionEnabled(this)) {
+            captureContentSnapshot()
+        } else {
+            null
+        }
+
+        if (forward) {
+            saveCurrentScrollPosition(previousCategory)
+        }
+
+        currentCategory = targetCategory
         updateHeaderTitle()
-        val snapshot = latestSnapshot ?: return
+        updateSearchBarVisibility()
         rebuildModels(snapshot)
-        renderVisibleRows()
-        binding.settingsRecyclerView.scrollToPosition(0)
+        hasRenderedInitialRows = true
+        adapter.replaceAllImmediately(currentCategoryRows)
+
+        binding.settingsRecyclerView.stopScroll()
+        val lm = binding.settingsRecyclerView.layoutManager as? LinearLayoutManager
+        val scrollTarget = if (targetCategory == SettingsCategory.HOME) {
+            0 to 0
+        } else if (restoreScroll) {
+            savedScrollPositions[targetCategory] ?: (0 to 0)
+        } else {
+            0 to 0
+        }
+        lm?.scrollToPositionWithOffset(scrollTarget.first, scrollTarget.second)
+
+        if (outgoingSnapshot != null) {
+            activeTransitionBitmap = outgoingSnapshot
+            MotionTokens.animateSettingsPageTransition(
+                incomingPage = binding.settingsContentPage,
+                outgoingSnapshotView = binding.settingsTransitionSnapshot,
+                snapshotBitmap = outgoingSnapshot,
+                titleView = binding.settingsTitle,
+                forward = forward,
+                onFinished = {
+                    if (activeTransitionBitmap === outgoingSnapshot) {
+                        activeTransitionBitmap = null
+                    }
+                    if (!outgoingSnapshot.isRecycled) {
+                        outgoingSnapshot.recycle()
+                    }
+                }
+            )
+        }
     }
 
     private fun updateHeaderTitle() {
@@ -256,10 +400,18 @@ class SettingsActivity : FragmentActivity() {
     private fun jumpAndHighlightRow(rowId: String) {
         val targetCategory = categoryByRowId[rowId] ?: SettingsCategory.HOME
         val categoryChanged = currentCategory != targetCategory
-        if (categoryChanged) {
-            currentCategory = targetCategory
-            updateHeaderTitle()
-            latestSnapshot?.let { rebuildModels(it) }
+        val snapshot = latestSnapshot
+        if (categoryChanged && snapshot != null) {
+            switchToCategory(targetCategory, snapshot, restoreScroll = false)
+            binding.settingsRecyclerView.postDelayed({
+                if (currentCategory != targetCategory) return@postDelayed
+                val pos = SettingsSearchLocator.findPositionById(currentCategoryRows, rowId)
+                if (pos >= 0) {
+                    binding.settingsRecyclerView.smoothScrollToPosition(pos)
+                    adapter.highlightRow(rowId)
+                }
+            }, 240L)
+            return
         }
         renderVisibleRows {
             val pos = SettingsSearchLocator.findPositionById(currentCategoryRows, rowId)
@@ -273,12 +425,15 @@ class SettingsActivity : FragmentActivity() {
     }
 
     private fun renderVisibleRows(onCommitted: (() -> Unit)? = null) {
-        val visible = if (currentSearchQuery.trim().isNotEmpty()) {
+        val visible = if (currentCategory == SettingsCategory.HOME && currentSearchQuery.trim().isNotEmpty()) {
             SettingsSearchLocator.filterRowsForQuery(allSearchableRows, currentSearchQuery)
         } else {
             currentCategoryRows
         }
-        if (onCommitted != null) {
+        if (!hasRenderedInitialRows) {
+            hasRenderedInitialRows = true
+            adapter.replaceAllImmediately(visible, onCommitted)
+        } else if (onCommitted != null) {
             adapter.submitList(visible, onCommitted)
         } else {
             adapter.submitList(visible)
@@ -343,8 +498,10 @@ class SettingsActivity : FragmentActivity() {
         register(SettingsCategory.TRANSLATION_SETTINGS, translationRows)
         register(SettingsCategory.PRIVACY, privacyRows)
         register(SettingsCategory.ADVANCED, advancedRows)
-        register(SettingsCategory.ABOUT, aboutRows.filterNot { it is SettingRow.BrandHeroRow })
-        register(SettingsCategory.OSS_LICENSES, ossRows)
+        register(
+            SettingsCategory.ABOUT,
+            aboutRows.filterNot { it is SettingRow.BrandHeroRow || it is SettingRow.GleaningRow }
+        )
 
         // Include top-level entry to UserScripts so global search matches "脚本".
         buildHomeRows().firstOrNull { it.id == "cat_scripts" }?.let { scriptsRow ->
@@ -843,6 +1000,16 @@ class SettingsActivity : FragmentActivity() {
                 iconRes = R.drawable.ic_sym_build,
                 clickable = false
             ),
+            SettingRow.ActionRow(
+                id = "about_webview_kernel",
+                title = getString(R.string.about_webview_kernel_title),
+                summary = cachedWebViewKernelSummary ?: WebViewKernelInfo.resolve(this).also {
+                    cachedWebViewKernelSummary = it
+                },
+                onClick = {},
+                iconRes = R.drawable.ic_sym_chrome,
+                clickable = false
+            ),
             SettingRow.Header("h_about_oss", getString(R.string.about_group_oss)),
             SettingRow.ActionRow(
                 id = "about_repo",
@@ -864,6 +1031,20 @@ class SettingsActivity : FragmentActivity() {
                     finish()
                 },
                 iconRes = R.drawable.ic_sym_description,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "about_terms",
+                title = getString(R.string.about_terms_title),
+                onClick = { LegalDocuments.showTermsDialog(this) },
+                iconRes = R.drawable.ic_sym_description,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "about_privacy",
+                title = getString(R.string.about_privacy_title),
+                onClick = { LegalDocuments.showPrivacyDialog(this) },
+                iconRes = R.drawable.ic_sym_shield,
                 showChevron = true
             ),
             SettingRow.ActionRow(

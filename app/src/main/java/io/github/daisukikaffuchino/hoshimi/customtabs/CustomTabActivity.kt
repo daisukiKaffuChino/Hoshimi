@@ -1,9 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.customtabs
 
-import android.app.PictureInPictureParams
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Color
@@ -112,16 +110,6 @@ class CustomTabActivity : FragmentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         binding.customTabToolbar.visibility = if (isInPictureInPictureMode) View.GONE else View.VISIBLE
-    }
-
-    override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
-        if (packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE) &&
-            currentUrl.startsWith("http", ignoreCase = true)
-        ) {
-            // Optional PiP only if caller explicitly requested or video is active; keep non-intrusive
-            runCatching { PictureInPictureParams.Builder().build() }
-        }
     }
 
     override fun onDestroy() {

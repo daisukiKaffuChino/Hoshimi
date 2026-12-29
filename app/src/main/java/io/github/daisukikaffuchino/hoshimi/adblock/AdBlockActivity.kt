@@ -20,6 +20,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
@@ -273,7 +274,7 @@ class AdBlockActivity : FragmentActivity() {
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val url = urlInput.text?.toString()?.trim().orEmpty()
                 val title = nameInput.text?.toString()?.trim().orEmpty().ifBlank { url }
-                if (url.startsWith("http://") || url.startsWith("https://")) {
+                if (url.isHttpOrHttpsUrl()) {
                     lifecycleScope.launch {
                         val id = adBlockManager.addSubscription(title, url)
                         if (id == AdBlockManager.RESULT_DUPLICATE) {

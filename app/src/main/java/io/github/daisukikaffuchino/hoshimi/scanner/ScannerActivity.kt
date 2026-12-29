@@ -24,6 +24,7 @@ import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityScannerBinding
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -152,9 +153,7 @@ class ScannerActivity : FragmentActivity() {
     private fun handleDecodedText(raw: String) {
         if (isFinishing || isDestroyed) return
         val trimmed = raw.trim()
-        if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true)
-        ) {
+        if (trimmed.isHttpOrHttpsUrl()) {
             startActivity(ShellIntents.openUrl(this, trimmed, newTab = true, source = "scanner"))
             finish()
             return

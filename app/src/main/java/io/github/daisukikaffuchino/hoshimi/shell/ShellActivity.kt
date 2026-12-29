@@ -117,6 +117,8 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.gesture.BottomBarSwipeGesture
 import io.github.daisukikaffuchino.hoshimi.internal.InternalAssetHandler
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
+import io.github.daisukikaffuchino.hoshimi.onboarding.OnboardingStore
+import io.github.daisukikaffuchino.hoshimi.onboarding.WelcomeActivity
 import io.github.daisukikaffuchino.hoshimi.library.BookmarkUrlNormalizer
 import io.github.daisukikaffuchino.hoshimi.library.LibraryActivity
 import io.github.daisukikaffuchino.hoshimi.network.NetworkLogActivity
@@ -130,6 +132,7 @@ import io.github.daisukikaffuchino.hoshimi.read.ReadAloudService
 import io.github.daisukikaffuchino.hoshimi.read.ReadModeController
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.routing.UrlHighlightFormatter
 import io.github.daisukikaffuchino.hoshimi.scanner.QrCodeGenerator
 import io.github.daisukikaffuchino.hoshimi.scanner.ScannerActivity
@@ -320,9 +323,10 @@ class ShellActivity : FragmentActivity(),
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         val wv = tabManager.activeWebView() ?: return@registerForActivityResult
-        pageToolsController.saveOfflineMhtToUri(this, wv, uri) { ok ->
+        lifecycleScope.launch {
+            val ok = pageToolsController.saveOfflineMhtToUri(this@ShellActivity, wv, uri)
             Toast.makeText(
-                this,
+                this@ShellActivity,
                 if (ok) R.string.mht_saved_saf_toast else R.string.mht_failed_toast,
                 Toast.LENGTH_SHORT
             ).show()
@@ -334,9 +338,10 @@ class ShellActivity : FragmentActivity(),
     ) { uri: Uri? ->
         if (uri == null) return@registerForActivityResult
         val wv = tabManager.activeWebView() ?: return@registerForActivityResult
-        pageToolsController.saveWebViewAsPdfToUri(this, wv, uri) { ok ->
+        lifecycleScope.launch {
+            val ok = pageToolsController.saveWebViewAsPdfToUri(this@ShellActivity, wv, uri)
             Toast.makeText(
-                this,
+                this@ShellActivity,
                 if (ok) R.string.pdf_saved_toast else R.string.pdf_failed_toast,
                 Toast.LENGTH_SHORT
             ).show()
@@ -371,6 +376,13 @@ class ShellActivity : FragmentActivity(),
                 .start()
         }
         super.onCreate(savedInstanceState)
+        if (!OnboardingStore.isCompleted(this)) {
+            startActivity(WelcomeActivity.createIntent(this, forwardIntent = intent))
+            @Suppress("DEPRECATION")
+            overridePendingTransition(0, 0)
+            finish()
+            return
+        }
         appliedThemeColorId = NipponThemeColors.getCachedId(this)
         isBrowserFullscreen = savedInstanceState?.getBoolean(STATE_BROWSER_FULLSCREEN, false) ?: false
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -465,6 +477,7 @@ class ShellActivity : FragmentActivity(),
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        if (!::tabManager.isInitialized) return
         val activeTab = tabManager.activeTab()
         val isIncognito = activeTab?.isIncognito == true
         val activeUrl = currentPageUrl()
@@ -620,6 +633,21 @@ class ShellActivity : FragmentActivity(),
         return rawX >= left && rawX <= left + view.width && rawY >= top && rawY <= top + view.height
     }
 
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (::tabManager.isInitialized) {
+            tabManager.onTrimMemory(level)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onLowMemory() {
+        super.onLowMemory()
+        if (::tabManager.isInitialized) {
+            tabManager.onLowMemory()
+        }
+    }
+
     override fun onDestroy() {
         activeSuggestJob?.cancel()
         if (::omniboxController.isInitialized) omniboxController.destroy()
@@ -631,7 +659,9 @@ class ShellActivity : FragmentActivity(),
         if (isFinishing) {
             IncognitoSessionTransfer.clear()
         }
-        tabManager.destroy(preserveIncognitoProfile = !isFinishing)
+        if (::tabManager.isInitialized) {
+            tabManager.destroy(preserveIncognitoProfile = !isFinishing)
+        }
         bridgeTokenRegistry.revokeAll()
         gmTokenRegistry.revokeAll()
         super.onDestroy()
@@ -776,7 +806,14 @@ class ShellActivity : FragmentActivity(),
                     null
                 }
             },
-            ioScope = lifecycleScope
+            ioScope = lifecycleScope,
+            onTabLimitReached = {
+                Toast.makeText(
+                    this,
+                    getString(R.string.tabs_limit_reached_toast, TabManager.MAX_TAB_COUNT),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         )
         managerRef = tabManager
     }
@@ -821,18 +858,31 @@ class ShellActivity : FragmentActivity(),
             hideMenuOverlay()
             showTabSwitcher()
         }
+        binding.tabCountButtonContainer.setOnLongClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            val isIncognito = tabManager.activeTab()?.isIncognito == true
+            if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = isIncognito, activate = true) != null) {
+                hideMenuOverlay()
+                hideTabSwitcher()
+                hideCrashBanner()
+                syncActiveTabChrome()
+            }
+            true
+        }
         binding.tabSwitcherOverlay.setOnClickListener { hideTabSwitcher() }
         binding.newNormalTabButton.setOnClickListener {
-            hideTabSwitcher()
-            hideCrashBanner()
-            tabManager.openNewTab(resolvedHomeUrl(), isIncognito = false, activate = true)
-            syncActiveTabChrome()
+            if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = false, activate = true) != null) {
+                hideTabSwitcher()
+                hideCrashBanner()
+                syncActiveTabChrome()
+            }
         }
         binding.newIncognitoTabButton.setOnClickListener {
-            hideTabSwitcher()
-            hideCrashBanner()
-            tabManager.openNewTab(resolvedHomeUrl(), isIncognito = true, activate = true)
-            syncActiveTabChrome()
+            if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = true, activate = true) != null) {
+                hideTabSwitcher()
+                hideCrashBanner()
+                syncActiveTabChrome()
+            }
         }
         binding.sniffQuickButton.setOnClickListener {
             dialogsCoordinator.showSniffedMediaDialog()
@@ -1508,7 +1558,7 @@ class ShellActivity : FragmentActivity(),
         }
         lastRenderedActiveTabId = state.activeTabId
         val count = state.tabs.size.coerceAtLeast(1)
-        binding.tabCountButton.text = if (count > 99) "99+" else count.toString()
+        binding.tabCountButton.text = count.toString()
         val isIncognito = state.isActiveIncognito
         isIncognitoChromeActive = isIncognito
         isIncognitoMultiProfileSupported = state.incognitoMultiProfileSupported
@@ -1609,8 +1659,7 @@ class ShellActivity : FragmentActivity(),
                 val url = incoming.getStringExtra(ShellIntents.EXTRA_URL).orEmpty().trim()
                 if (url.isEmpty()) return false
                 if (!isInternal) {
-                    val isSafeExternal = url.startsWith("http://", ignoreCase = true) ||
-                        url.startsWith("https://", ignoreCase = true)
+                    val isSafeExternal = url.isHttpOrHttpsUrl()
                     if (!isSafeExternal) return false
                     openUrlFromIntent(url, newTab = true, incognito = false)
                     return true
@@ -1708,10 +1757,7 @@ class ShellActivity : FragmentActivity(),
                 if (!isInternal) return false
                 ensureTabExists()
                 val downloadUrl = incoming.getStringExtra(ShellIntents.EXTRA_URL).orEmpty().trim()
-                if (downloadUrl.isNotEmpty() &&
-                    (downloadUrl.startsWith("http://", ignoreCase = true) ||
-                        downloadUrl.startsWith("https://", ignoreCase = true))
-                ) {
+                if (downloadUrl.isNotEmpty() && downloadUrl.isHttpOrHttpsUrl()) {
                     val fileName = ChunkPlanner.resolveFileName(downloadUrl, null, null)
                     lifecycleScope.launch {
                         downloadCoordinator.enqueue(url = downloadUrl, suggestedName = fileName)
@@ -1754,9 +1800,7 @@ class ShellActivity : FragmentActivity(),
 
             else -> {
                 val fallbackData = incoming.dataString.orEmpty().trim()
-                if (fallbackData.startsWith("http://", ignoreCase = true) ||
-                    fallbackData.startsWith("https://", ignoreCase = true)
-                ) {
+                if (fallbackData.isHttpOrHttpsUrl()) {
                     openUrlFromIntent(fallbackData, newTab = true, incognito = false)
                     true
                 } else {
@@ -2818,7 +2862,7 @@ class ShellActivity : FragmentActivity(),
         if (userAgent.isNotBlank()) headers["User-Agent"] = userAgent
         val isTabIncognito = tabManager.findTabIdForWebView(view)?.let { tabManager.isTabIncognito(it) } == true
         if (!isTabIncognito) {
-            view.url?.takeIf { it.startsWith("http", ignoreCase = true) }?.let { headers["Referer"] = it }
+            view.url?.takeIf { it.isHttpOrHttpsUrl() }?.let { headers["Referer"] = it }
             runCatching {
                 val cm = if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
                     WebViewCompat.getProfile(view).cookieManager

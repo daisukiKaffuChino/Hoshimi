@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.userscript
 
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+
 /**
  * Pre-compiled URL matching rules for a single UserScript so repeated navigations
  * avoid re-compiling regexes.
@@ -16,9 +18,7 @@ class CompiledUserScriptRules(
     private val compiledExcludes = excludes.mapNotNull { UserScriptUrlMatcher.compileIncludeRule(it) }
 
     fun matchesUrl(url: String): Boolean {
-        if (!url.startsWith("http://", ignoreCase = true) &&
-            !url.startsWith("https://", ignoreCase = true)
-        ) {
+        if (!url.isHttpOrHttpsUrl()) {
             return false
         }
         if (compiledExcludeMatches.any { it.matches(url) }) return false
@@ -32,9 +32,7 @@ class CompiledUserScriptRules(
      * (used natively when validating `ORIGIN_PREDICATE_SCOPED` Bridge tokens).
      */
     fun matchesOrigin(origin: String): Boolean {
-        if (!origin.startsWith("http://", ignoreCase = true) &&
-            !origin.startsWith("https://", ignoreCase = true)
-        ) {
+        if (!origin.isHttpOrHttpsUrl()) {
             return false
         }
         val cleanOrigin = origin.trimEnd('/')

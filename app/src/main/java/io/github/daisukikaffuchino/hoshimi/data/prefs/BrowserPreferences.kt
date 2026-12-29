@@ -51,7 +51,8 @@ data class BrowserSettingsSnapshot(
     val translateTargetLang: String = TRANSLATE_LANG_ZH_CN,
     val translateProvider: String = TRANSLATE_PROVIDER_MICROSOFT,
     val translateDisplayMode: Int = TRANSLATE_MODE_ONLY,
-    val caiyunTranslateToken: String = ""
+    val caiyunTranslateToken: String = "",
+    val onboardingCompleted: Boolean = false
 ) {
     companion object {
         const val DEFAULT_SEARCH_ENGINE_URL = "https://www.bing.com/search?q=%s"
@@ -171,21 +172,20 @@ class BrowserPreferences @Inject constructor(
                 ?: BrowserSettingsSnapshot.TRANSLATE_PROVIDER_MICROSOFT,
             translateDisplayMode = prefs[KEY_TRANSLATE_DISPLAY_MODE]
                 ?: BrowserSettingsSnapshot.TRANSLATE_MODE_ONLY,
-            caiyunTranslateToken = prefs[KEY_CAIYUN_TRANSLATE_TOKEN] ?: ""
+            caiyunTranslateToken = prefs[KEY_CAIYUN_TRANSLATE_TOKEN] ?: "",
+            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false
         )
     }
 
-    suspend fun setAdBlockEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_ADBLOCK_ENABLED] = enabled }
+    private suspend fun <T> setPref(key: androidx.datastore.preferences.core.Preferences.Key<T>, value: T) {
+        dataStore.edit { it[key] = value }
     }
 
-    suspend fun setJavascriptEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_JAVASCRIPT_ENABLED] = enabled }
-    }
+    suspend fun setAdBlockEnabled(enabled: Boolean) = setPref(KEY_ADBLOCK_ENABLED, enabled)
 
-    suspend fun setAcceptCookies(enabled: Boolean) {
-        dataStore.edit { it[KEY_ACCEPT_COOKIES] = enabled }
-    }
+    suspend fun setJavascriptEnabled(enabled: Boolean) = setPref(KEY_JAVASCRIPT_ENABLED, enabled)
+
+    suspend fun setAcceptCookies(enabled: Boolean) = setPref(KEY_ACCEPT_COOKIES, enabled)
 
     suspend fun setLoadImages(enabled: Boolean) {
         dataStore.edit {
@@ -209,144 +209,78 @@ class BrowserPreferences @Inject constructor(
         }
     }
 
-    suspend fun setDesktopMode(enabled: Boolean) {
-        dataStore.edit { it[KEY_DESKTOP_MODE] = enabled }
-    }
+    suspend fun setDesktopMode(enabled: Boolean) = setPref(KEY_DESKTOP_MODE, enabled)
 
-    suspend fun setTextZoomPercent(percent: Int) {
-        dataStore.edit { it[KEY_TEXT_ZOOM_PERCENT] = percent.coerceIn(50, 250) }
-    }
+    suspend fun setTextZoomPercent(percent: Int) = setPref(KEY_TEXT_ZOOM_PERCENT, percent.coerceIn(50, 250))
 
-    suspend fun setDefaultSearchEngineUrl(urlTemplate: String) {
-        dataStore.edit { it[KEY_SEARCH_ENGINE_URL] = urlTemplate }
-    }
+    suspend fun setDefaultSearchEngineUrl(urlTemplate: String) = setPref(KEY_SEARCH_ENGINE_URL, urlTemplate)
 
-    suspend fun setCustomProxySpec(proxySpec: String) {
-        dataStore.edit { it[KEY_CUSTOM_PROXY_SPEC] = proxySpec.trim() }
-    }
+    suspend fun setCustomProxySpec(proxySpec: String) = setPref(KEY_CUSTOM_PROXY_SPEC, proxySpec.trim())
 
-    suspend fun setDownloadTreeUri(treeUri: String) {
-        dataStore.edit { it[KEY_DOWNLOAD_TREE_URI] = treeUri.trim() }
-    }
+    suspend fun setDownloadTreeUri(treeUri: String) = setPref(KEY_DOWNLOAD_TREE_URI, treeUri.trim())
 
-    suspend fun setReadAloudSpeed(speed: Float) {
-        dataStore.edit { it[KEY_READ_ALOUD_SPEED] = speed.coerceIn(0.5f, 2.5f) }
-    }
+    suspend fun setReadAloudSpeed(speed: Float) = setPref(KEY_READ_ALOUD_SPEED, speed.coerceIn(0.5f, 2.5f))
 
-    suspend fun setCleanExitMarker(clean: Boolean) {
-        dataStore.edit { it[KEY_CLEAN_EXIT_MARKER] = clean }
-    }
+    suspend fun setCleanExitMarker(clean: Boolean) = setPref(KEY_CLEAN_EXIT_MARKER, clean)
 
-    suspend fun setUserAgentMode(mode: String) {
-        dataStore.edit { it[KEY_UA_MODE] = mode }
-    }
+    suspend fun setUserAgentMode(mode: String) = setPref(KEY_UA_MODE, mode)
 
-    suspend fun setCustomUserAgent(ua: String) {
-        dataStore.edit { it[KEY_CUSTOM_UA] = ua.trim() }
-    }
+    suspend fun setCustomUserAgent(ua: String) = setPref(KEY_CUSTOM_UA, ua.trim())
 
-    suspend fun setNightMode(mode: Int) {
-        dataStore.edit { it[KEY_NIGHT_MODE] = mode }
-    }
+    suspend fun setNightMode(mode: Int) = setPref(KEY_NIGHT_MODE, mode)
 
-    suspend fun setHomePageMode(mode: String) {
-        dataStore.edit { it[KEY_HOME_MODE] = mode }
-    }
+    suspend fun setHomePageMode(mode: String) = setPref(KEY_HOME_MODE, mode)
 
-    suspend fun setCustomHomePageUrl(url: String) {
-        dataStore.edit { it[KEY_CUSTOM_HOME_URL] = url.trim() }
-    }
+    suspend fun setCustomHomePageUrl(url: String) = setPref(KEY_CUSTOM_HOME_URL, url.trim())
 
-    suspend fun setSearchSuggestionsMask(mask: Int) {
-        dataStore.edit { it[KEY_SEARCH_SUGGEST_MASK] = mask }
-    }
+    suspend fun setSearchSuggestionsMask(mask: Int) = setPref(KEY_SEARCH_SUGGEST_MASK, mask)
 
-    suspend fun setScreenOrientationMode(mode: Int) {
-        dataStore.edit { it[KEY_SCREEN_ORIENTATION] = mode }
-    }
+    suspend fun setScreenOrientationMode(mode: Int) = setPref(KEY_SCREEN_ORIENTATION, mode)
 
-    suspend fun setClearOnExitMask(mask: Int) {
-        dataStore.edit { it[KEY_CLEAR_ON_EXIT_MASK] = mask }
-    }
+    suspend fun setClearOnExitMask(mask: Int) = setPref(KEY_CLEAR_ON_EXIT_MASK, mask)
 
-    suspend fun setStartupRestoreMode(mode: Int) {
-        dataStore.edit { it[KEY_STARTUP_RESTORE_MODE] = mode }
-    }
+    suspend fun setStartupRestoreMode(mode: Int) = setPref(KEY_STARTUP_RESTORE_MODE, mode)
 
-    suspend fun setShowUndoCloseTabToast(enabled: Boolean) {
-        dataStore.edit { it[KEY_UNDO_CLOSE_TAB_TOAST] = enabled }
-    }
+    suspend fun setShowUndoCloseTabToast(enabled: Boolean) = setPref(KEY_UNDO_CLOSE_TAB_TOAST, enabled)
 
-    suspend fun setDoNotTrack(enabled: Boolean) {
-        dataStore.edit { it[KEY_DNT] = enabled }
-    }
+    suspend fun setDoNotTrack(enabled: Boolean) = setPref(KEY_DNT, enabled)
 
-    suspend fun setDisableWebRtc(enabled: Boolean) {
-        dataStore.edit { it[KEY_DISABLE_WEBRTC] = enabled }
-    }
+    suspend fun setDisableWebRtc(enabled: Boolean) = setPref(KEY_DISABLE_WEBRTC, enabled)
 
-    suspend fun setGlobalPrivacyControl(enabled: Boolean) {
-        dataStore.edit { it[KEY_GPC] = enabled }
-    }
+    suspend fun setGlobalPrivacyControl(enabled: Boolean) = setPref(KEY_GPC, enabled)
 
-    suspend fun setForceZoom(enabled: Boolean) {
-        dataStore.edit { it[KEY_FORCE_ZOOM] = enabled }
-    }
+    suspend fun setForceZoom(enabled: Boolean) = setPref(KEY_FORCE_ZOOM, enabled)
 
-    suspend fun setAutoShowSniffButton(enabled: Boolean) {
-        dataStore.edit { it[KEY_AUTO_SHOW_SNIFF] = enabled }
-    }
+    suspend fun setAutoShowSniffButton(enabled: Boolean) = setPref(KEY_AUTO_SHOW_SNIFF, enabled)
 
-    suspend fun setWebDebuggingEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_WEB_DEBUGGING] = enabled }
-    }
+    suspend fun setWebDebuggingEnabled(enabled: Boolean) = setPref(KEY_WEB_DEBUGGING, enabled)
 
-    suspend fun setDisableCustomTabs(disabled: Boolean) {
-        dataStore.edit { it[KEY_DISABLE_CUSTOM_TABS] = disabled }
-    }
+    suspend fun setDisableCustomTabs(disabled: Boolean) = setPref(KEY_DISABLE_CUSTOM_TABS, disabled)
 
-    suspend fun setIgnoreSslErrors(enabled: Boolean) {
-        dataStore.edit { it[KEY_IGNORE_SSL_ERRORS] = enabled }
-    }
+    suspend fun setIgnoreSslErrors(enabled: Boolean) = setPref(KEY_IGNORE_SSL_ERRORS, enabled)
 
-    suspend fun setUserScriptsEnabled(enabled: Boolean) {
-        dataStore.edit { it[KEY_USERSCRIPTS_ENABLED] = enabled }
-    }
+    suspend fun setUserScriptsEnabled(enabled: Boolean) = setPref(KEY_USERSCRIPTS_ENABLED, enabled)
 
-    suspend fun setThemeColorId(id: String) {
-        dataStore.edit { it[KEY_THEME_COLOR_ID] = id }
-    }
+    suspend fun setThemeColorId(id: String) = setPref(KEY_THEME_COLOR_ID, id)
 
-    suspend fun setVideoGestureMask(mask: Int) {
-        dataStore.edit { it[KEY_VIDEO_GESTURE_MASK] = mask }
-    }
+    suspend fun setVideoGestureMask(mask: Int) = setPref(KEY_VIDEO_GESTURE_MASK, mask)
 
-    suspend fun setVideoFullscreenOrientation(mode: Int) {
-        dataStore.edit { it[KEY_VIDEO_FULLSCREEN_ORIENTATION] = mode }
-    }
+    suspend fun setVideoFullscreenOrientation(mode: Int) = setPref(KEY_VIDEO_FULLSCREEN_ORIENTATION, mode)
 
-    suspend fun setTranslateTargetLang(langId: String) {
-        dataStore.edit { it[KEY_TRANSLATE_TARGET_LANG] = langId }
-    }
+    suspend fun setTranslateTargetLang(langId: String) = setPref(KEY_TRANSLATE_TARGET_LANG, langId)
 
-    suspend fun setTranslateProvider(provider: String) {
-        dataStore.edit { it[KEY_TRANSLATE_PROVIDER] = provider }
-    }
+    suspend fun setTranslateProvider(provider: String) = setPref(KEY_TRANSLATE_PROVIDER, provider)
 
-    suspend fun setTranslateDisplayMode(mode: Int) {
-        dataStore.edit { it[KEY_TRANSLATE_DISPLAY_MODE] = mode }
-    }
+    suspend fun setTranslateDisplayMode(mode: Int) = setPref(KEY_TRANSLATE_DISPLAY_MODE, mode)
 
-    suspend fun setCaiyunTranslateToken(token: String) {
-        dataStore.edit { it[KEY_CAIYUN_TRANSLATE_TOKEN] = token.trim() }
-    }
+    suspend fun setCaiyunTranslateToken(token: String) = setPref(KEY_CAIYUN_TRANSLATE_TOKEN, token.trim())
 
     suspend fun isBuiltInDevToolsSeeded(): Boolean =
         dataStore.data.first()[KEY_BUILTIN_DEVTOOLS_SEEDED] ?: false
 
-    suspend fun markBuiltInDevToolsSeeded() {
-        dataStore.edit { it[KEY_BUILTIN_DEVTOOLS_SEEDED] = true }
-    }
+    suspend fun markBuiltInDevToolsSeeded() = setPref(KEY_BUILTIN_DEVTOOLS_SEEDED, true)
+
+    suspend fun setOnboardingCompleted(completed: Boolean) = setPref(KEY_ONBOARDING_COMPLETED, completed)
 
     companion object {
         const val DATASTORE_NAME = "hoshimi_prefs"
@@ -389,5 +323,6 @@ class BrowserPreferences @Inject constructor(
         private val KEY_TRANSLATE_DISPLAY_MODE = intPreferencesKey("translate_display_mode")
         private val KEY_CAIYUN_TRANSLATE_TOKEN = stringPreferencesKey("caiyun_translate_token")
         private val KEY_BUILTIN_DEVTOOLS_SEEDED = booleanPreferencesKey("builtin_devtools_seeded")
+        private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 }

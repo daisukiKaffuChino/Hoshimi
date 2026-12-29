@@ -16,6 +16,7 @@ import io.github.daisukikaffuchino.hoshimi.bridge.BridgeTokenRegistry
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityShellBinding
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
@@ -81,9 +82,7 @@ class ShellAdMarkingController(
         val webView = tabManager.activeWebView() ?: return
         val tabId = tabManager.activeTab()?.id ?: return
         val url = currentPageUrlProvider()
-        if (InternalPageRoutes.isInternalUrl(url) ||
-            (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true))
-        ) {
+        if (InternalPageRoutes.isInternalUrl(url) || !url.isHttpOrHttpsUrl()) {
             Toast.makeText(activity, R.string.adblock_mark_unavailable_toast, Toast.LENGTH_SHORT).show()
             return
         }

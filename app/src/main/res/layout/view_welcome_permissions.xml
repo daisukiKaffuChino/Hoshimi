@@ -1,0 +1,222 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:fillViewport="true"
+    android:overScrollMode="ifContentScrolls">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingHorizontal="24dp"
+        android:paddingTop="12dp"
+        android:paddingBottom="16dp">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/welcome_perm_title"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleLarge"
+            android:textColor="@color/md_theme_onSurface"
+            android:textSize="24sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="@string/welcome_perm_subtitle"
+            android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+            android:textColor="@color/md_theme_onSurfaceVariant"
+            android:textSize="13sp" />
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="28dp"
+            android:background="@color/md_theme_outlineVariant" />
+
+        <!-- Notification permission row (required, frameless hairline row) -->
+        <LinearLayout
+            android:id="@+id/welcomeNotifRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="76dp"
+            android:orientation="horizontal"
+            android:paddingVertical="18dp">
+
+            <ImageView
+                android:id="@+id/welcomeNotifIcon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_sym_notifications" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/welcome_perm_notif_title"
+                        android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+                        android:textColor="@color/md_theme_onSurface" />
+
+                    <TextView
+                        android:id="@+id/welcomeNotifRequiredBadge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:text="@string/welcome_perm_required_tag"
+                        android:textColor="@color/md_theme_onSurfaceVariant"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:lineSpacingMultiplier="1.25"
+                    android:text="@string/welcome_perm_notif_desc"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+                    android:textColor="@color/md_theme_onSurfaceVariant" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="40dp">
+
+                <TextView
+                    android:id="@+id/welcomeNotifActionLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:textSize="12.5sp" />
+
+                <ImageView
+                    android:id="@+id/welcomeNotifCheckIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginEnd="6dp"
+                    android:contentDescription="@string/cd_welcome_perm_granted"
+                    android:src="@drawable/ic_sym_check"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <View
+            android:id="@+id/welcomeDefaultBrowserDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/md_theme_outlineVariant" />
+
+        <!-- Default browser row (optional, frameless hairline row) -->
+        <LinearLayout
+            android:id="@+id/welcomeDefaultBrowserRow"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:minHeight="76dp"
+            android:orientation="horizontal"
+            android:paddingVertical="18dp">
+
+            <ImageView
+                android:id="@+id/welcomeDefaultIcon"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@null"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_sym_public" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="16dp"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/welcome_perm_default_browser_title"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
+                    android:textColor="@color/md_theme_onSurface" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp"
+                    android:lineSpacingMultiplier="1.25"
+                    android:text="@string/welcome_perm_default_browser_desc"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+                    android:textColor="@color/md_theme_onSurfaceVariant" />
+            </LinearLayout>
+
+            <FrameLayout
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="40dp">
+
+                <TextView
+                    android:id="@+id/welcomeDefaultBrowserActionLabel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="34dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:gravity="center"
+                    android:paddingHorizontal="14dp"
+                    android:textSize="12.5sp" />
+
+                <ImageView
+                    android:id="@+id/welcomeDefaultBrowserCheckIcon"
+                    android:layout_width="24dp"
+                    android:layout_height="24dp"
+                    android:layout_gravity="end|center_vertical"
+                    android:layout_marginEnd="6dp"
+                    android:contentDescription="@string/cd_welcome_perm_granted"
+                    android:src="@drawable/ic_sym_check"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/md_theme_outlineVariant" />
+
+        <Space
+            android:layout_width="0dp"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:minHeight="32dp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:lineSpacingMultiplier="1.35"
+            android:paddingHorizontal="12dp"
+            android:text="@string/welcome_closing_note"
+            android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+            android:textColor="@color/md_theme_onSurfaceVariant"
+            android:textSize="13sp" />
+    </LinearLayout>
+</ScrollView>

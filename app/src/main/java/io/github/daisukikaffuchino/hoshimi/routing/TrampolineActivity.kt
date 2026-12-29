@@ -114,9 +114,7 @@ class TrampolineActivity : ComponentActivity() {
         startActivity(targetIntent)
     }
 
-    private fun isHttpOrHttps(url: String): Boolean =
-        url.startsWith("http://", ignoreCase = true) ||
-            url.startsWith("https://", ignoreCase = true)
+    private fun isHttpOrHttps(url: String): Boolean = url.isHttpOrHttpsUrl()
 
     private fun extractHttpUrl(text: String): String? {
         val match = HTTP_URL_REGEX.find(text) ?: return null

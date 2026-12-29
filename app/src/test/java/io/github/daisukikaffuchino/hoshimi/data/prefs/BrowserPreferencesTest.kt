@@ -33,6 +33,7 @@ class BrowserPreferencesTest {
         assertTrue(defaults.userScriptsEnabled)
         assertTrue(defaults.doNotTrack)
         assertFalse(defaults.ignoreSslErrors)
+        assertFalse(defaults.onboardingCompleted)
 
         prefs.setAdBlockEnabled(false)
         prefs.setTextZoomPercent(300) // Should clamp to 250
@@ -41,6 +42,7 @@ class BrowserPreferencesTest {
         prefs.setStartupRestoreMode(BrowserSettingsSnapshot.RESTORE_ALWAYS)
         prefs.setSearchSuggestionsMask(BrowserSettingsSnapshot.SUGGEST_BOOKMARKS or BrowserSettingsSnapshot.SUGGEST_HISTORY)
         prefs.setUserScriptsEnabled(false)
+        prefs.setOnboardingCompleted(true)
 
         val updated = prefs.settingsFlow.first()
         assertFalse(updated.adBlockEnabled)
@@ -53,5 +55,6 @@ class BrowserPreferencesTest {
             updated.searchSuggestionsMask
         )
         assertFalse(updated.userScriptsEnabled)
+        assertTrue(updated.onboardingCompleted)
     }
 }

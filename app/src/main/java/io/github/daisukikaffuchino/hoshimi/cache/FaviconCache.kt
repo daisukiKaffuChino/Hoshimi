@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -179,9 +180,7 @@ class FaviconCache @Inject constructor(
     suspend fun fetchFallbackIfMissing(url: String): Bitmap? {
         val host = FaviconDiskStore.normalizeHost(url) ?: return null
         getOrLoad(host)?.let { return it }
-        if (!url.startsWith("http://", ignoreCase = true) &&
-            !url.startsWith("https://", ignoreCase = true)
-        ) {
+        if (!url.isHttpOrHttpsUrl()) {
             return null
         }
 

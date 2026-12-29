@@ -26,6 +26,7 @@ import io.github.daisukikaffuchino.hoshimi.download.MediaSniffer
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.pass.DeviceAuthHelper
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.settings.SettingsActivity
@@ -587,7 +588,7 @@ class ShellDialogsCoordinator(
                                 url = imageUrl,
                                 suggestedName = fileName,
                                 mimeType = "image/*",
-                                headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.startsWith("http") }
+                                headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.isHttpOrHttpsUrl() }
                             )
                             Toast.makeText(
                                 activity,
@@ -752,7 +753,7 @@ class ShellDialogsCoordinator(
                     fileName = fileName,
                     mimeType = selected.mediaType,
                     contentLength = -1L,
-                    headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.startsWith("http") }
+                    headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.isHttpOrHttpsUrl() }
                 )
             }
             .setNegativeButton(android.R.string.cancel, null)

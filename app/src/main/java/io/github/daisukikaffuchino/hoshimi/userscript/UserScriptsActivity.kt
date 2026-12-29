@@ -27,6 +27,7 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityUserScriptsBinding
@@ -522,7 +523,7 @@ class UserScriptsActivity : FragmentActivity() {
             .setView(MaterialDialogInputs.createContainer(this, field))
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val url = input.text?.toString()?.trim().orEmpty()
-                if (url.startsWith("http://") || url.startsWith("https://")) {
+                if (url.isHttpOrHttpsUrl()) {
                     fetchAndConfirmInstall(url)
                 }
             }

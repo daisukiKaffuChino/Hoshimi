@@ -4,6 +4,7 @@ import android.content.Context
 import android.webkit.WebResourceResponse
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeBootstrapScript
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SettingRecordDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
 import kotlinx.coroutines.CoroutineScope
@@ -362,7 +363,7 @@ class AdBlockManager @Inject constructor(
     private suspend fun syncSingleSubscription(sub: SettingRecordEntity): SyncOutcome {
         return runCatching {
             val url = sub.content.trim()
-            if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+            if (!url.isHttpOrHttpsUrl()) {
                 return@runCatching SyncOutcome.FAILED
             }
             val reqBuilder = Request.Builder()

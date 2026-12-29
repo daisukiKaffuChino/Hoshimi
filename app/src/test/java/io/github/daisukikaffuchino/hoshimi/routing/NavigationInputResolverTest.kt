@@ -1,6 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.routing
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -53,5 +54,18 @@ class NavigationInputResolverTest {
         val resolved = NavigationInputResolver.resolveUserInput("inline:<h1>Hi</h1>")
         assertTrue(resolved.startsWith("data:text/html;charset=utf-8,"))
         assertTrue(resolved.contains("Hi"))
+    }
+
+    @Test
+    fun checksHttpAndHttpsSchemesStrictlyAndCaseInsensitively() {
+        assertTrue("http://example.com".isHttpOrHttpsUrl())
+        assertTrue("https://example.com/path".isHttpOrHttpsUrl())
+        assertTrue("HTTPS://EXAMPLE.COM".isHttpOrHttpsUrl())
+        assertTrue("Http://localhost:8080".isHttpOrHttpsUrl())
+        assertFalse("http-bad://example.com".isHttpOrHttpsUrl())
+        assertFalse("http".isHttpOrHttpsUrl())
+        assertFalse("javascript:alert(1)".isHttpOrHttpsUrl())
+        assertFalse("file:///etc/hosts".isHttpOrHttpsUrl())
+        assertFalse("".isHttpOrHttpsUrl())
     }
 }

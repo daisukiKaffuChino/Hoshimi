@@ -6,6 +6,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.dao.UserScriptDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import kotlinx.coroutines.CoroutineScope
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -246,9 +247,7 @@ class UserScriptManager @Inject constructor(
 
     suspend fun fetchAndParseFromUrl(url: String): ParsedUserScript? = withContext(Dispatchers.IO) {
         val cleanUrl = url.trim()
-        if (!cleanUrl.startsWith("http://", ignoreCase = true) &&
-            !cleanUrl.startsWith("https://", ignoreCase = true)
-        ) {
+        if (!cleanUrl.isHttpOrHttpsUrl()) {
             return@withContext null
         }
         val body = runCatching {
@@ -387,9 +386,7 @@ class UserScriptManager @Inject constructor(
     }
 
     private fun prefetchDependency(url: String) {
-        if (!url.startsWith("http://", ignoreCase = true) &&
-            !url.startsWith("https://", ignoreCase = true)
-        ) {
+        if (!url.isHttpOrHttpsUrl()) {
             return
         }
         if (storage.readCachedDependencyBytes(url) != null) return

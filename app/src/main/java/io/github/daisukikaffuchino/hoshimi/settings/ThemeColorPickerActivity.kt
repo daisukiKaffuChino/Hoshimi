@@ -1,7 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.settings
 
 import android.animation.ArgbEvaluator
-import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.content.Context
 import android.content.Intent
@@ -28,6 +27,7 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponColor
+import io.github.daisukikaffuchino.hoshimi.ui.NipponSpecimenHeroBinder
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -183,10 +183,8 @@ class ThemeColorPickerActivity : FragmentActivity() {
 
     private fun applySpecimen(color: NipponColor, animate: Boolean) {
         val targetBg = heroSurfaceColor(color)
-        val isDarkHero = ColorUtils.calculateLuminance(targetBg) < 0.28
-        val fg = if (isDarkHero) 0xFFFAF8F2.toInt() else 0xFF1E2430.toInt()
-        val fgMuted = ColorUtils.setAlphaComponent(fg, 195)
-        val trackBg = ColorUtils.setAlphaComponent(fg, 58)
+        val fg = NipponSpecimenHeroBinder.heroForegroundColor(targetBg)
+        val isDarkHero = fg == 0xFFFAF8F2.toInt()
         val density = resources.displayMetrics.density
 
         syncEdgeToEdgeSystemBars(
@@ -218,18 +216,6 @@ class ThemeColorPickerActivity : FragmentActivity() {
         binding.pickerBackButton.imageTintList = ColorStateList.valueOf(fg)
         binding.pickerTitle.setTextColor(fg)
         binding.heroWatermark.imageTintList = ColorStateList.valueOf(fg)
-        binding.heroRomaji.setTextColor(fgMuted)
-        binding.heroDesc.setTextColor(fg)
-        binding.heroHex.setTextColor(fgMuted)
-        binding.heroVerticalRule.setBackgroundColor(fg)
-        binding.heroVerticalKanji.setTextColor(fg)
-
-        listOf(binding.labelC, binding.labelM, binding.labelY, binding.labelK).forEach { it.setTextColor(fgMuted) }
-        listOf(binding.valC, binding.valM, binding.valY, binding.valK).forEach { it.setTextColor(fgMuted) }
-        listOf(binding.barC, binding.barM, binding.barY, binding.barK).forEach {
-            it.progressTintList = ColorStateList.valueOf(fg)
-            it.progressBackgroundTintList = ColorStateList.valueOf(trackBg)
-        }
 
         // Badge pill
         val isSaved = color.id == savedColorId
@@ -242,36 +228,29 @@ class ThemeColorPickerActivity : FragmentActivity() {
             setStroke((1 * density).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(fg, 80))
         }
 
-        // Hero copy & vertical Kanji
-        binding.heroRomaji.text = color.romaji
-        binding.heroDesc.text = color.desc
-        binding.heroHex.text = color.hexLabel
-        binding.heroVerticalKanji.textSize = when {
-            color.kanji.length >= 5 -> 20f
-            color.kanji.length >= 3 -> 26f
-            else -> 34f
-        }
-        binding.heroVerticalKanji.text = color.verticalKanji()
-
-        // CMYK hairline bars
-        setBarValue(binding.barC, binding.valC, color.c, animate)
-        setBarValue(binding.barM, binding.valM, color.m, animate)
-        setBarValue(binding.barY, binding.valY, color.y, animate)
-        setBarValue(binding.barK, binding.valK, color.k, animate)
+        // Shared specimen body (CMYK bars + vertical Kanji)
+        NipponSpecimenHeroBinder.bind(
+            binding = binding.specimenBody,
+            color = color,
+            fgColor = fg,
+            animateBars = animate,
+            reducedMotion = MotionTokens.isReducedMotionEnabled(this),
+            showMiniPreview = true
+        )
 
         // Mini live Hoshimi browser bar preview
         val miniBg = if (isNight) 0xFF20242E.toInt() else Color.parseColor(color.cardLightCss)
         val miniAccent = color.swatchForNightMode(isNight)
         val miniText = if (isNight) 0xFFECE8DE.toInt() else 0xFF232D42.toInt()
-        binding.heroMiniPreview.background = GradientDrawable().apply {
+        binding.specimenBody.heroMiniPreview.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = 17 * density
             setColor(miniBg)
         }
-        binding.heroMiniIcon.imageTintList = ColorStateList.valueOf(miniAccent)
-        binding.heroMiniTitle.setTextColor(miniText)
-        binding.heroMiniDivider.setBackgroundColor(miniText)
-        binding.heroMiniAction.setTextColor(miniAccent)
+        binding.specimenBody.heroMiniIcon.imageTintList = ColorStateList.valueOf(miniAccent)
+        binding.specimenBody.heroMiniTitle.setTextColor(miniText)
+        binding.specimenBody.heroMiniDivider.setBackgroundColor(miniText)
+        binding.specimenBody.heroMiniAction.setTextColor(miniAccent)
 
         // Apply button label & contrast
         binding.applyColorButton.setTextColor(fg)
@@ -322,23 +301,6 @@ class ThemeColorPickerActivity : FragmentActivity() {
                     ContextCompat.getColor(this, R.color.md_theme_onSurface)
                 }
             )
-        }
-    }
-
-    private fun setBarValue(
-        bar: android.widget.ProgressBar,
-        label: android.widget.TextView,
-        value: Int,
-        animate: Boolean
-    ) {
-        label.text = value.toString()
-        if (!animate || MotionTokens.isReducedMotionEnabled(this)) {
-            bar.progress = value
-        } else {
-            ObjectAnimator.ofInt(bar, "progress", bar.progress, value).apply {
-                duration = 260L
-                start()
-            }
         }
     }
 

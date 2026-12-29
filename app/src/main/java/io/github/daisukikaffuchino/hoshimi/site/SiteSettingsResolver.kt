@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.site
 
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+
 import io.github.daisukikaffuchino.hoshimi.data.model.SiteConfig
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 
@@ -39,9 +41,7 @@ object SiteSettingsResolver {
     fun extractDomain(url: String?): String? {
         if (url.isNullOrBlank()) return null
         val trimmed = url.trim()
-        if (!trimmed.startsWith("http://", ignoreCase = true) &&
-            !trimmed.startsWith("https://", ignoreCase = true)
-        ) {
+        if (!trimmed.isHttpOrHttpsUrl()) {
             return null
         }
         val hostPort = trimmed.substringAfter("://")

@@ -1,6 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.tabs
 
 import android.annotation.SuppressLint
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
@@ -20,6 +21,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.dao.TabDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.TabEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigApplier
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
@@ -47,8 +49,10 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * Multi-tab lifecycle controller implementing:
  * - Strict [FrameLayout] single-active WebView mounting (never ViewPager2).
- * - LRU live WebView pool capped at [MAX_LIVE_WEBVIEWS] (4), freezing excess tabs using `saveState()`
- *   into [TabStateStorage] (`files/tabs/<tabId>.state`) and thawing with `restoreState()` on switch.
+ * - Adaptive LRU live WebView pool (scaled by device RAM, with `onTrimMemory()` dynamic freezing)
+ *   saving excess tabs using `saveState()` + scroll position into [TabStateStorage] (`files/tabs/<tabId>.state`)
+ *   and thawing with `restoreState()` on switch.
+ * - Hard maximum tab count capped at [MAX_TAB_COUNT] (50).
  * - Multi-Profile `"incognito"` isolation managed by [IncognitoProfileManager], destroying the profile when
  *   the final incognito tab closes, and never writing incognito tabs to Room `tabs` or `history`.
  * - Per-tab 128-bit Token JS Bridge sessions and `onRenderProcessGone()` per-tab recovery.
@@ -82,7 +86,10 @@ class TabManager(
     private val cosmeticScriptProvider: (url: String) -> String? = { null },
     private val ioScope: CoroutineScope,
     private val incognitoProfileManager: IncognitoProfileManager = IncognitoProfileManager.createDefault(context),
-    maxLiveWebViews: Int = MAX_LIVE_WEBVIEWS
+    maxLiveWebViews: Int = resolveAdaptiveMaxLiveWebViews(context),
+    thumbnailCacheMaxBytes: Int = resolveAdaptiveThumbnailCacheBytes(context),
+    private val maxTabCount: Int = MAX_TAB_COUNT,
+    private val onTabLimitReached: () -> Unit = {}
 ) {
     private class LiveTabEntry(
         val tabId: String,
@@ -97,6 +104,9 @@ class TabManager(
         var registeredPrivacyFlags: Int = -1,
         var registeredScriptsRevision: Long = -1L,
         var registeredUserScriptsEnabled: Boolean = true,
+        var pendingRestoreScrollX: Int = 0,
+        var pendingRestoreScrollY: Int = 0,
+        var hasPendingScrollRestore: Boolean = false,
         val persistentDocStartGrants: MutableList<String> = mutableListOf(),
         val registeredDocStartScriptIds: MutableSet<String> = HashSet(),
         val pagePhaseGrants: MutableList<String> = mutableListOf(),
@@ -104,7 +114,7 @@ class TabManager(
     )
 
     private val freezePool = TabFreezePool(maxLiveWebViews)
-    private val thumbnailCache = TabThumbnailCache()
+    private val thumbnailCache = TabThumbnailCache(thumbnailCacheMaxBytes)
     private val thumbnailVersions = HashMap<String, Long>()
     private val records = mutableListOf<TabRecord>()
     private val liveEntries = LinkedHashMap<String, LiveTabEntry>()
@@ -162,11 +172,17 @@ class TabManager(
     fun findPageUrlForWebView(view: HoshimiWebView): String? =
         webViewToPageUrl[view]
 
+    fun canOpenNewTab(): Boolean = records.size < maxTabCount
+
     fun openNewTab(
         initialUrl: String = InternalPageRoutes.HOME_ASSET_URL,
         isIncognito: Boolean = false,
         activate: Boolean = true
-    ): TabRecord {
+    ): TabRecord? {
+        if (records.size >= maxTabCount) {
+            onTabLimitReached()
+            return null
+        }
         val resolvedUrl = InternalPageRoutes.resolveVirtualToAssetUrl(
             initialUrl.ifBlank { InternalPageRoutes.HOME_ASSET_URL }
         )
@@ -200,7 +216,21 @@ class TabManager(
         if (savedEntities.isEmpty()) return false
         clearNormalTabsInMemory()
 
-        val sorted = savedEntities.sortedBy { it.ordering }
+        val keptEntities = if (savedEntities.size > maxTabCount) {
+            val ranked = savedEntities.sortedByDescending { it.lastVisitedAt }
+            val dropped = ranked.drop(maxTabCount)
+            dropped.forEach { entity ->
+                stateStorage.deleteState(entity.stateFilePath)
+                ioScope.launch(Dispatchers.IO) {
+                    tabDao.deleteById(entity.id)
+                }
+            }
+            ranked.take(maxTabCount)
+        } else {
+            savedEntities
+        }
+
+        val sorted = keptEntities.sortedBy { it.ordering }
         sorted.forEachIndexed { idx, entity ->
             records += TabRecord(
                 id = entity.id,
@@ -234,7 +264,7 @@ class TabManager(
                 ?.takeIf { !it.isDestroyedSafely }
                 ?.let { wv ->
                     val b = Bundle()
-                    if (runCatching { wv.saveState(b) }.getOrNull() != null && !b.isEmpty) b else null
+                    if (runCatching { saveWebViewStateWithScroll(wv, b) }.getOrDefault(false) && !b.isEmpty) b else null
                 }
                 ?: incognitoFrozenBundles[rec.id]?.let { Bundle(it) }
             IncognitoTabSnapshot(
@@ -262,11 +292,34 @@ class TabManager(
     fun restoreSessionFromConfigChange(snapshot: SessionTransferSnapshot) {
         records.clear()
         tabIncognitoSnapshot.clear()
+        val combined = ArrayList<Triple<String, Long, Any>>(
+            snapshot.normalTabs.size + snapshot.incognitoTabs.size
+        )
         snapshot.normalTabs.forEach { rec ->
-            records += rec.copy(isFrozen = true)
-            tabIncognitoSnapshot[rec.id] = false
+            combined += Triple(rec.id, rec.lastVisitedAt, rec)
         }
-        restoreIncognitoTabs(snapshot.incognitoTabs)
+        snapshot.incognitoTabs.forEach { snap ->
+            combined += Triple(snap.id, snap.lastVisitedAt, snap)
+        }
+        val kept = if (combined.size > maxTabCount) {
+            combined.sortedWith(
+                compareByDescending<Triple<String, Long, Any>> { it.first == snapshot.activeTabId }
+                    .thenByDescending { it.second }
+            ).take(maxTabCount)
+        } else {
+            combined
+        }
+        val keptIncognito = ArrayList<IncognitoTabSnapshot>()
+        kept.forEach { (_, _, payload) ->
+            when (payload) {
+                is TabRecord -> {
+                    records += payload.copy(isFrozen = true)
+                    tabIncognitoSnapshot[payload.id] = false
+                }
+                is IncognitoTabSnapshot -> keptIncognito += payload
+            }
+        }
+        restoreIncognitoTabs(keptIncognito)
         records.sortBy { it.ordering }
         reindexOrderings()
     }
@@ -277,8 +330,14 @@ class TabManager(
      */
     fun restoreIncognitoTabs(snapshots: List<IncognitoTabSnapshot>) {
         if (snapshots.isEmpty()) return
-        snapshots.forEach { snap ->
-            if (records.any { it.id == snap.id }) return@forEach
+        val remaining = (maxTabCount - records.size).coerceAtLeast(0)
+        if (remaining == 0) return
+        val toRestore = snapshots
+            .filter { snap -> records.none { it.id == snap.id } }
+            .sortedByDescending { it.lastVisitedAt }
+            .take(remaining)
+        if (toRestore.isEmpty()) return
+        toRestore.forEach { snap ->
             val rec = TabRecord(
                 id = snap.id,
                 url = snap.url.ifBlank { InternalPageRoutes.HOME_ASSET_URL },
@@ -555,12 +614,15 @@ class TabManager(
             if (!InternalPageRoutes.isInternalUrl(url)) {
                 injectPhaseUserScripts(entry, url, ScriptRunAt.DOCUMENT_IDLE)
             }
+            if (entry.hasPendingScrollRestore) {
+                view.postDelayed({ applyPendingScrollIfNeeded(entry) }, 80L)
+            }
         }
 
         // Never persist history for incognito tabs or internal pages.
         if (!record.isIncognito &&
             !InternalPageRoutes.isInternalUrl(url) &&
-            (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true))
+            url.isHttpOrHttpsUrl()
         ) {
             val now = System.currentTimeMillis()
             ioScope.launch(Dispatchers.IO) {
@@ -677,7 +739,7 @@ class TabManager(
         liveEntries.values.filter { !it.isIncognito }.forEach { entry ->
             if (entry.webView.isDestroyedSafely) return@forEach
             val bundle = Bundle()
-            if (entry.webView.saveState(bundle) != null) {
+            if (saveWebViewStateWithScroll(entry.webView, bundle)) {
                 val tabId = entry.tabId
                 val snapshotRecord = records.firstOrNull { it.id == tabId } ?: return@forEach
                 ioScope.launch(Dispatchers.IO) {
@@ -704,6 +766,25 @@ class TabManager(
                 }
             }
         }
+    }
+
+    fun onTrimMemory(level: Int) {
+        val decision = TabFreezePool.decideTrim(level, freezePool.maxLiveCount)
+        if (decision.targetLiveWebViews != null) {
+            val victims = freezePool.trimTo(decision.targetLiveWebViews, protectedTabId = activeTabId)
+            victims.forEach { victimId -> freezeLiveTab(victimId, captureThumbnail = false) }
+            if (victims.isNotEmpty()) {
+                publishState()
+            }
+        }
+        when {
+            decision.clearThumbnails -> thumbnailCache.clear()
+            decision.trimThumbnailsHalf -> thumbnailCache.trimToHalf()
+        }
+    }
+
+    fun onLowMemory() {
+        onTrimMemory(TabFreezePool.TRIM_LEVEL_COMPLETE)
     }
 
     fun onResume() {
@@ -792,7 +873,7 @@ class TabManager(
         }
         rotateInternalBridgeSession(entry)
 
-        // Enforce 4–5 live WebView memory cap BEFORE mounting heavy page content.
+        // Enforce adaptive live WebView memory cap BEFORE mounting heavy page content.
         val victims = freezePool.markLive(record.id, activeTabId = record.id)
         victims.forEach { victimId -> freezeLiveTab(victimId) }
 
@@ -800,8 +881,8 @@ class TabManager(
             attachWebViewToContainer(webView)
         }
 
-        val restored = if (initialUrlOverride.isNullOrBlank()) {
-            val savedBundle = if (record.isIncognito) {
+        val savedBundle = if (initialUrlOverride.isNullOrBlank()) {
+            if (record.isIncognito) {
                 incognitoFrozenBundles.remove(record.id)
             } else {
                 pendingNormalFrozenBundles.remove(record.id)?.second
@@ -811,15 +892,23 @@ class TabManager(
                         null
                     }
             }
-            savedBundle != null && webView.restoreState(savedBundle) != null
         } else {
-            false
+            null
         }
+        val restored = savedBundle != null && webView.restoreState(savedBundle) != null
 
         if (!restored) {
             val targetUrl = initialUrlOverride ?: record.url.ifBlank { InternalPageRoutes.HOME_ASSET_URL }
             loadUrlIntoEntry(entry, targetUrl)
         } else {
+            val sx = savedBundle?.getInt(KEY_SAVED_SCROLL_X, 0) ?: 0
+            val sy = savedBundle?.getInt(KEY_SAVED_SCROLL_Y, 0) ?: 0
+            if (sx != 0 || sy != 0) {
+                entry.pendingRestoreScrollX = sx
+                entry.pendingRestoreScrollY = sy
+                entry.hasPendingScrollRestore = true
+                webView.postDelayed({ applyPendingScrollIfNeeded(entry) }, 250L)
+            }
             val restoredUrl = webView.url ?: record.url
             applyEffectiveConfig(entry, restoredUrl)
             val origin = extractOrigin(restoredUrl)
@@ -832,16 +921,37 @@ class TabManager(
         return entry
     }
 
-    private fun freezeLiveTab(tabId: String) {
+    private fun saveWebViewStateWithScroll(webView: HoshimiWebView, outBundle: Bundle): Boolean {
+        if (webView.isDestroyedSafely || webView.saveState(outBundle) == null) return false
+        val sx = webView.scrollX
+        val sy = webView.scrollY
+        if (sx != 0 || sy != 0) {
+            outBundle.putInt(KEY_SAVED_SCROLL_X, sx)
+            outBundle.putInt(KEY_SAVED_SCROLL_Y, sy)
+        }
+        return true
+    }
+
+    private fun applyPendingScrollIfNeeded(entry: LiveTabEntry) {
+        if (!entry.hasPendingScrollRestore || entry.webView.isDestroyedSafely) return
+        val sx = entry.pendingRestoreScrollX
+        val sy = entry.pendingRestoreScrollY
+        entry.hasPendingScrollRestore = false
+        if (entry.webView.scrollX == 0 && entry.webView.scrollY == 0 && (sx != 0 || sy != 0)) {
+            entry.webView.scrollTo(sx, sy)
+        }
+    }
+
+    private fun freezeLiveTab(tabId: String, captureThumbnail: Boolean = true) {
         val entry = liveEntries[tabId] ?: return
         val idx = records.indexOfFirst { it.id == tabId }
-        if (!entry.webView.isDestroyedSafely) {
+        if (captureThumbnail && !entry.webView.isDestroyedSafely) {
             thumbnailCache.capture(tabId, entry.webView)
         }
         val latestUrl = entry.webView.url?.takeIf { it.isNotBlank() } ?: entry.webView.lastRequestedUrl
         val latestTitle = entry.webView.title?.trim().orEmpty()
         val bundle = Bundle()
-        val savedOk = !entry.webView.isDestroyedSafely && entry.webView.saveState(bundle) != null
+        val savedOk = saveWebViewStateWithScroll(entry.webView, bundle)
         var pendingGen: Long? = null
         if (savedOk) {
             if (entry.isIncognito) {
@@ -915,6 +1025,7 @@ class TabManager(
     }
 
     private fun loadUrlIntoEntry(entry: LiveTabEntry, rawUrl: String) {
+        entry.hasPendingScrollRestore = false
         val resolved = InternalPageRoutes.resolveVirtualToAssetUrl(rawUrl)
         webViewToPageUrl[entry.webView] = resolved
         applyEffectiveConfig(entry, resolved)
@@ -933,9 +1044,7 @@ class TabManager(
         if (entry.tabId == activeTabId) {
             activeOriginSnapshot.set(resolvedOrigin)
         }
-        val extraHeaders = if (resolved.startsWith("http://", ignoreCase = true) ||
-            resolved.startsWith("https://", ignoreCase = true)
-        ) {
+        val extraHeaders = if (resolved.isHttpOrHttpsUrl()) {
             val global = globalSettingsProvider()
             buildMap {
                 if (global.doNotTrack) put("DNT", "1")
@@ -1262,7 +1371,31 @@ class TabManager(
     }
 
     companion object {
+        const val MAX_TAB_COUNT = 50
         const val MAX_LIVE_WEBVIEWS = TabFreezePool.DEFAULT_MAX_LIVE_WEBVIEWS
+        private const val KEY_SAVED_SCROLL_X = "hoshimi_saved_scroll_x"
+        private const val KEY_SAVED_SCROLL_Y = "hoshimi_saved_scroll_y"
+
+        fun resolveAdaptiveMaxLiveWebViews(context: Context): Int {
+            val (totalMem, isLowRam) = readDeviceMemory(context)
+            return TabFreezePool.recommendedMaxLiveCount(totalMem, isLowRam)
+        }
+
+        fun resolveAdaptiveThumbnailCacheBytes(context: Context): Int {
+            val (totalMem, isLowRam) = readDeviceMemory(context)
+            return TabFreezePool.recommendedThumbnailCacheBytes(totalMem, isLowRam)
+        }
+
+        private fun readDeviceMemory(context: Context): Pair<Long, Boolean> = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+            if (am == null) {
+                0L to false
+            } else {
+                val info = ActivityManager.MemoryInfo()
+                am.getMemoryInfo(info)
+                info.totalMem to am.isLowRamDevice
+            }
+        }.getOrDefault(0L to false)
 
         fun extractOrigin(url: String): String {
             if (url.isBlank()) return ""

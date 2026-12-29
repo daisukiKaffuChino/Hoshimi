@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.provider.Settings
 import android.transition.ChangeBounds
 import android.transition.Fade
@@ -12,6 +13,7 @@ import android.transition.TransitionSet
 import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
+import android.widget.ImageView
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import io.github.daisukikaffuchino.hoshimi.R
 
@@ -318,5 +320,87 @@ object MotionTokens {
             addTransition(ChangeBounds())
         }
         TransitionManager.beginDelayedTransition(topBar, transition)
+    }
+
+    /**
+     * Flicker-free Shared-Axis X transition for in-place Settings category navigation.
+     * The incoming page stays fully opaque (`alpha = 1f`) beneath an opaque outgoing snapshot
+     * that slides and fades away, eliminating mid-transition blank frames and brightness dips.
+     */
+    fun animateSettingsPageTransition(
+        incomingPage: View,
+        outgoingSnapshotView: ImageView,
+        snapshotBitmap: Bitmap,
+        titleView: View,
+        forward: Boolean,
+        onFinished: () -> Unit
+    ) {
+        incomingPage.animate().withEndAction(null).cancel()
+        outgoingSnapshotView.animate().withEndAction(null).cancel()
+        titleView.animate().withEndAction(null).cancel()
+
+        if (isReducedMotionEnabled(incomingPage.context)) {
+            cancelSettingsPageTransition(incomingPage, outgoingSnapshotView, titleView)
+            onFinished()
+            return
+        }
+
+        val density = incomingPage.resources.displayMetrics.density
+        val shift = 28f * density
+        val outShift = if (forward) -shift else shift
+        val inShift = if (forward) shift else -shift
+
+        outgoingSnapshotView.setImageBitmap(snapshotBitmap)
+        outgoingSnapshotView.alpha = 1f
+        outgoingSnapshotView.translationX = 0f
+        outgoingSnapshotView.visibility = View.VISIBLE
+        outgoingSnapshotView.animate()
+            .alpha(0f)
+            .translationX(outShift)
+            .setDuration(150L)
+            .setInterpolator(enterInterpolator)
+            .withEndAction {
+                outgoingSnapshotView.visibility = View.GONE
+                outgoingSnapshotView.setImageDrawable(null)
+                outgoingSnapshotView.alpha = 1f
+                outgoingSnapshotView.translationX = 0f
+                onFinished()
+            }
+            .start()
+
+        incomingPage.alpha = 1f
+        incomingPage.translationX = inShift
+        incomingPage.animate()
+            .translationX(0f)
+            .setDuration(DURATION_ENTER)
+            .setInterpolator(enterInterpolator)
+            .start()
+
+        titleView.alpha = 0.25f
+        titleView.translationX = if (forward) 14f * density else -14f * density
+        titleView.animate()
+            .alpha(1f)
+            .translationX(0f)
+            .setDuration(200L)
+            .setInterpolator(enterInterpolator)
+            .start()
+    }
+
+    fun cancelSettingsPageTransition(
+        incomingPage: View,
+        outgoingSnapshotView: ImageView,
+        titleView: View
+    ) {
+        incomingPage.animate().withEndAction(null).cancel()
+        outgoingSnapshotView.animate().withEndAction(null).cancel()
+        titleView.animate().withEndAction(null).cancel()
+        incomingPage.alpha = 1f
+        incomingPage.translationX = 0f
+        titleView.alpha = 1f
+        titleView.translationX = 0f
+        outgoingSnapshotView.visibility = View.GONE
+        outgoingSnapshotView.setImageDrawable(null)
+        outgoingSnapshotView.alpha = 1f
+        outgoingSnapshotView.translationX = 0f
     }
 }

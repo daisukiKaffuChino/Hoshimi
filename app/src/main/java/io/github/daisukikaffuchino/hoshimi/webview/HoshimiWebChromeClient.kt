@@ -6,6 +6,7 @@ import android.view.View
 import android.webkit.GeolocationPermissions
 import android.webkit.PermissionRequest
 import android.webkit.WebChromeClient
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import android.webkit.WebView
 import io.github.daisukikaffuchino.hoshimi.site.EffectiveSiteConfig
 
@@ -93,7 +94,7 @@ class HoshimiWebChromeClient(
         if (!isUserGesture) return false
         val hit = view?.hitTestResult
         val targetUrl = hit?.extra?.takeIf {
-            it.startsWith("http://", ignoreCase = true) || it.startsWith("https://", ignoreCase = true)
+            it.isHttpOrHttpsUrl()
         }
         if (targetUrl != null) {
             callbacks.onCreateNewWindow(targetUrl, false)
@@ -108,7 +109,7 @@ class HoshimiWebChromeClient(
                 request: android.webkit.WebResourceRequest?
             ): Boolean {
                 val url = request?.url?.toString().orEmpty()
-                if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+                if (url.isHttpOrHttpsUrl()) {
                     callbacks.onCreateNewWindow(url, false)
                 }
                 runCatching { v?.destroy() }

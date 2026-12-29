@@ -93,6 +93,18 @@ class Milestone5FeaturesTest {
     }
 
     @Test
+    fun settingsSearchExcludesThirdPartyOssNoticesWhileKeepingEntryRow() {
+        val rows = listOf(
+            SettingRow.ActionRow("about_oss_licenses", "开源许可", "", {}),
+            SettingRow.ActionRow("custom_proxy", "网络代理", "配置代理", {})
+        )
+        assertEquals(listOf("about_oss_licenses"), SettingsSearchLocator.search(rows, "开源许可").map { it.rowId })
+        assertTrue(SettingsSearchLocator.search(rows, "Apache").isEmpty())
+        assertTrue(SettingsSearchLocator.search(rows, "Kotlin").isEmpty())
+        assertTrue(SettingsSearchLocator.search(rows, "OkHttp").isEmpty())
+    }
+
+    @Test
     fun aiSseParserExtractsReasoningAndContentDeltasAndDoneSignal() {
         val reasoningLine = """data: {"id":"1","choices":[{"delta":{"reasoning_content":"Step 1: analyze\n"}}]}"""
         val contentLine = """data: {"id":"1","choices":[{"delta":{"content":"Hello \"Hoshimi\"!"}}]}"""
