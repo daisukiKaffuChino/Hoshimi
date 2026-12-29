@@ -600,7 +600,12 @@ class ShellDialogsCoordinator(
                     1 -> {
                         val tabManager = tabManagerProvider()
                         val isIncognito = tabManager.activeTab()?.isIncognito == true
-                        tabManager.openNewTab(imageUrl, isIncognito = isIncognito, activate = true)
+                        tabManager.openNewTab(
+                            imageUrl,
+                            isIncognito = isIncognito,
+                            activate = true,
+                            insertAfterActive = true
+                        )
                         onSyncActiveTabChrome()
                     }
                     2 -> {
@@ -634,7 +639,12 @@ class ShellDialogsCoordinator(
                 val searchUrl = engines[which].buildSearchUrl(imageUrl)
                 val tabManager = tabManagerProvider()
                 val isIncognito = tabManager.activeTab()?.isIncognito == true
-                tabManager.openNewTab(searchUrl, isIncognito = isIncognito, activate = true)
+                tabManager.openNewTab(
+                    searchUrl,
+                    isIncognito = isIncognito,
+                    activate = true,
+                    insertAfterActive = true
+                )
                 onSyncActiveTabChrome()
             }
             .setNegativeButton(android.R.string.cancel, null)

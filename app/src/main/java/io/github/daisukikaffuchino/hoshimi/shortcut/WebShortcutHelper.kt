@@ -36,7 +36,8 @@ object WebShortcutHelper {
             context = context,
             url = cleanUrl,
             newTab = true,
-            source = "pinned_shortcut"
+            source = "pinned_shortcut",
+            externalCaller = true
         )
         val shortcutId = "hoshimi_web_${sha16(cleanUrl)}"
         val info = ShortcutInfoCompat.Builder(context, shortcutId)

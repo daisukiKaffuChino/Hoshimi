@@ -244,7 +244,12 @@ class ShellGmBridgeHandler(
             if (resolved.isNotEmpty()) {
                 val tabManager = tabManagerProvider()
                 val isIncognito = tabManager.activeTab()?.isIncognito == true
-                tabManager.openNewTab(initialUrl = resolved, isIncognito = isIncognito, activate = active)
+                tabManager.openNewTab(
+                    initialUrl = resolved,
+                    isIncognito = isIncognito,
+                    activate = active,
+                    insertAfterActive = true
+                )
                 if (active) onSyncActiveTabChrome()
             }
         }

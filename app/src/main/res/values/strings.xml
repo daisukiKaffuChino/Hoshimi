@@ -106,6 +106,7 @@
     <string name="menu_share_short">分享</string>
     <string name="menu_share_unavailable">当前页面无法分享</string>
     <string name="menu_exit_short">退出</string>
+    <string name="back_press_again_to_exit_toast">再按一次返回退出</string>
     <string name="bookmark_dialog_add_title">添加书签</string>
     <string name="bookmark_dialog_edit_title">编辑书签</string>
     <string name="bookmark_dialog_folder_label">文件夹</string>
@@ -475,6 +476,7 @@
     <string name="about_group_gleanings">拾穗</string>
 
     <string name="welcome_step_format">%1$d / %2$d</string>
+    <string name="welcome_masthead_cd">星见 Hoshimi</string>
     <string name="welcome_tagline">轻盈安静，回归浏览本真</string>
     <string name="welcome_pillar_open_title">开源透明</string>
     <string name="welcome_pillar_open_desc">代码完全公开，可随时查阅与审计</string>

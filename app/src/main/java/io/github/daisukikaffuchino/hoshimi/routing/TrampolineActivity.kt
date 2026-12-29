@@ -101,7 +101,8 @@ class TrampolineActivity : ComponentActivity() {
                 context = this,
                 url = resolvedUrl,
                 newTab = true,
-                source = incoming?.action ?: "trampoline"
+                source = incoming?.action ?: "trampoline",
+                externalCaller = true
             ).apply {
                 if (isAllowedExternalContent && incomingData != null) {
                     data = incomingData

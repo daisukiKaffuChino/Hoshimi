@@ -404,7 +404,7 @@ class SettingsActivity : FragmentActivity() {
         if (categoryChanged && snapshot != null) {
             switchToCategory(targetCategory, snapshot, restoreScroll = false)
             binding.settingsRecyclerView.postDelayed({
-                if (currentCategory != targetCategory) return@postDelayed
+                if (isDestroyed || isFinishing || currentCategory != targetCategory) return@postDelayed
                 val pos = SettingsSearchLocator.findPositionById(currentCategoryRows, rowId)
                 if (pos >= 0) {
                     binding.settingsRecyclerView.smoothScrollToPosition(pos)
@@ -418,6 +418,7 @@ class SettingsActivity : FragmentActivity() {
             if (pos >= 0) {
                 binding.settingsRecyclerView.smoothScrollToPosition(pos)
                 binding.settingsRecyclerView.postDelayed({
+                    if (isDestroyed || isFinishing) return@postDelayed
                     adapter.highlightRow(rowId)
                 }, 180L)
             }
@@ -504,7 +505,7 @@ class SettingsActivity : FragmentActivity() {
         )
 
         // Include top-level entry to UserScripts so global search matches "脚本".
-        buildHomeRows().firstOrNull { it.id == "cat_scripts" }?.let { scriptsRow ->
+        homeRows.firstOrNull { it.id == "cat_scripts" }?.let { scriptsRow ->
             searchable += scriptsRow
         }
 
@@ -1019,7 +1020,7 @@ class SettingsActivity : FragmentActivity() {
                     startActivity(ShellIntents.openUrl(this, repoUrl, newTab = true, source = "about"))
                     finish()
                 },
-                iconRes = R.drawable.ic_sym_code,
+                iconRes = R.drawable.ic_sym_github,
                 showChevron = true
             ),
             SettingRow.ActionRow(
@@ -1030,7 +1031,7 @@ class SettingsActivity : FragmentActivity() {
                     startActivity(ShellIntents.openUrl(this, LICENSE_URL, newTab = true, source = "about"))
                     finish()
                 },
-                iconRes = R.drawable.ic_sym_description,
+                iconRes = R.drawable.ic_sym_license,
                 showChevron = true
             ),
             SettingRow.ActionRow(
@@ -1044,7 +1045,7 @@ class SettingsActivity : FragmentActivity() {
                 id = "about_privacy",
                 title = getString(R.string.about_privacy_title),
                 onClick = { LegalDocuments.showPrivacyDialog(this) },
-                iconRes = R.drawable.ic_sym_shield,
+                iconRes = R.drawable.ic_sym_policy,
                 showChevron = true
             ),
             SettingRow.ActionRow(

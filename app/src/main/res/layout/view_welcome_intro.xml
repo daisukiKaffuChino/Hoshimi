@@ -37,13 +37,16 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:contentDescription="@string/welcome_masthead_cd"
                 android:gravity="end"
+                android:importantForAccessibility="yes"
                 android:orientation="vertical">
 
                 <LinearLayout
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:gravity="top"
+                    android:importantForAccessibility="noHideDescendants"
                     android:orientation="horizontal">
 
                     <View
@@ -58,6 +61,7 @@
                         android:layout_height="wrap_content"
                         android:fontFamily="@font/hoshimi_wenkai_light"
                         android:gravity="center"
+                        android:importantForAccessibility="no"
                         android:includeFontPadding="false"
                         android:lineSpacingMultiplier="0.98"
                         android:text="星\n見"
@@ -71,6 +75,7 @@
                         android:layout_marginTop="12dp"
                         android:alpha="0.82"
                         android:gravity="center"
+                        android:importantForAccessibility="no"
                         android:lineSpacingMultiplier="1.22"
                         android:text="ホ\nシ\nミ"
                         android:textColor="@color/md_theme_onSurfaceVariant"
@@ -82,6 +87,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="10dp"
                     android:alpha="0.72"
+                    android:importantForAccessibility="no"
                     android:letterSpacing="0.34"
                     android:paddingEnd="1dp"
                     android:text="HOSHIMI"

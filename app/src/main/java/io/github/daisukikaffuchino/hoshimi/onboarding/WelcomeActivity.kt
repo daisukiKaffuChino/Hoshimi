@@ -124,7 +124,14 @@ class WelcomeActivity : FragmentActivity() {
         enableEdgeToEdgeAndSyncBars()
 
         isNight = NipponThemeColors.isNightMode(this)
-        selectedColor = NipponThemeColors.byId(NipponThemeColors.getCachedId(this))
+        currentPage = savedInstanceState?.getInt(STATE_CURRENT_PAGE, PAGE_INTRO)
+            ?.coerceIn(PAGE_INTRO, TOTAL_PAGES - 1) ?: PAGE_INTRO
+        agreedToTerms = savedInstanceState?.getBoolean(STATE_AGREED_TO_TERMS, false) ?: false
+        hasRequestedNotificationOnce = savedInstanceState?.getBoolean(STATE_HAS_REQUESTED_NOTIF, false) ?: false
+        pendingEnterShellAfterNotifGrant = savedInstanceState?.getBoolean(STATE_PENDING_ENTER_SHELL, false) ?: false
+        val savedColorId = savedInstanceState?.getString(STATE_SELECTED_COLOR_ID)
+            ?: NipponThemeColors.getCachedId(this)
+        selectedColor = NipponThemeColors.byId(savedColorId)
         currentSpecimenBg = selectedColor.specimenBandForNightMode(isNight)
 
         val inflater = LayoutInflater.from(this)
@@ -139,7 +146,18 @@ class WelcomeActivity : FragmentActivity() {
         setupPagerAndNavigation()
         setupBackDispatcher()
         applyAccentTheme(selectedColor, animateSpecimen = false)
-        updateNavigationChrome(PAGE_INTRO)
+        updateNavigationChrome(currentPage)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt(STATE_CURRENT_PAGE, currentPage)
+        outState.putBoolean(STATE_AGREED_TO_TERMS, agreedToTerms)
+        outState.putBoolean(STATE_HAS_REQUESTED_NOTIF, hasRequestedNotificationOnce)
+        outState.putBoolean(STATE_PENDING_ENTER_SHELL, pendingEnterShellAfterNotifGrant)
+        if (::selectedColor.isInitialized) {
+            outState.putString(STATE_SELECTED_COLOR_ID, selectedColor.id)
+        }
     }
 
     override fun onResume() {
@@ -150,6 +168,9 @@ class WelcomeActivity : FragmentActivity() {
 
     override fun onDestroy() {
         specimenAnimator?.cancel()
+        if (::themeBinding.isInitialized) {
+            NipponSpecimenHeroBinder.cancelAnimations(themeBinding.specimenBody)
+        }
         super.onDestroy()
     }
 
@@ -473,7 +494,8 @@ class WelcomeActivity : FragmentActivity() {
         val pages = listOf<View>(introBinding.root, themeBinding.root, permsBinding.root)
         binding.welcomePager.adapter = WelcomePagerAdapter(pages)
         binding.welcomePager.offscreenPageLimit = pages.size
-        binding.welcomePager.isUserInputEnabled = false
+        binding.welcomePager.setCurrentItem(currentPage, false)
+        binding.welcomePager.isUserInputEnabled = agreedToTerms && currentPage > PAGE_INTRO
 
         binding.welcomePager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) {
@@ -579,7 +601,7 @@ class WelcomeActivity : FragmentActivity() {
 
     private fun applyAccentTheme(color: NipponColor, animateSpecimen: Boolean) {
         val accent = accentColorForChrome(color)
-        val onAccent = contrastingForeground(accent)
+        val onAccent = NipponSpecimenHeroBinder.contrastingForeground(accent)
 
         // Primary CTA & dots
         binding.welcomePrimaryButton.backgroundTintList = ColorStateList.valueOf(accent)
@@ -639,7 +661,9 @@ class WelcomeActivity : FragmentActivity() {
             cell.checkIcon.visibility = if (selected) View.VISIBLE else View.GONE
             if (selected) {
                 val dotBg = cell.color.specimenBandForNightMode(isNight)
-                cell.checkIcon.imageTintList = ColorStateList.valueOf(contrastingForeground(dotBg))
+                cell.checkIcon.imageTintList = ColorStateList.valueOf(
+                    NipponSpecimenHeroBinder.contrastingForeground(dotBg)
+                )
             }
         }
 
@@ -649,20 +673,12 @@ class WelcomeActivity : FragmentActivity() {
 
     private fun accentColorForChrome(color: NipponColor): Int = color.swatchForNightMode(isNight)
 
-    private fun contrastingForeground(bgColor: Int): Int {
-        val whiteContrast = ColorUtils.calculateContrast(Color.WHITE, bgColor)
-        val inkColor = 0xFF161922.toInt()
-        val inkContrast = ColorUtils.calculateContrast(inkColor, bgColor)
-        return if (whiteContrast >= inkContrast) Color.WHITE else inkColor
-    }
-
     private fun finishOnboardingAndEnterShell() {
         val chosenId = selectedColor.id
         NipponThemeColors.saveCachedId(this, chosenId)
         OnboardingStore.markCompleted(this)
         (application as? HoshimiApplication)?.appScope?.launch(Dispatchers.IO) {
             preferences.setThemeColorId(chosenId)
-            preferences.setOnboardingCompleted(true)
         }
 
         val forward = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -677,6 +693,12 @@ class WelcomeActivity : FragmentActivity() {
                 data = forward.data
                 type = forward.type
                 forward.extras?.let { putExtras(it) }
+                val grantFlags = forward.flags and (
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION
+                )
+                if (grantFlags != 0) {
+                    addFlags(grantFlags)
+                }
             }
             addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         }
@@ -713,6 +735,11 @@ class WelcomeActivity : FragmentActivity() {
         private const val PAGE_PERMISSIONS = 2
         private const val TOTAL_PAGES = 3
         private const val EXTRA_FORWARD_INTENT = "extra_forward_intent"
+        private const val STATE_CURRENT_PAGE = "state_current_page"
+        private const val STATE_AGREED_TO_TERMS = "state_agreed_to_terms"
+        private const val STATE_HAS_REQUESTED_NOTIF = "state_has_requested_notif"
+        private const val STATE_PENDING_ENTER_SHELL = "state_pending_enter_shell"
+        private const val STATE_SELECTED_COLOR_ID = "state_selected_color_id"
 
         fun createIntent(context: Context, forwardIntent: Intent? = null): Intent =
             Intent(context, WelcomeActivity::class.java).apply {

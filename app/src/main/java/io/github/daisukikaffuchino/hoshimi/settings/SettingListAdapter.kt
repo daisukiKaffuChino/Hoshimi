@@ -34,6 +34,8 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private var items: List<SettingRow> = emptyList()
     private var pendingHighlightRowId: String? = null
     private val activeHighlightAnimators = WeakHashMap<View, ValueAnimator>()
+    private val activeReducedHighlightRunnables = WeakHashMap<View, Runnable>()
+    private val highlightRestoreClickable = WeakHashMap<View, Boolean>()
 
     val currentList: List<SettingRow>
         get() = items
@@ -77,12 +79,33 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private fun cancelHighlightAnimation(view: View) {
         activeHighlightAnimators.remove(view)?.cancel()
+        activeReducedHighlightRunnables.remove(view)?.let { view.removeCallbacks(it) }
+        highlightRestoreClickable.remove(view)?.let { restoreRowBackground(view, it) }
     }
 
     private fun cancelAllHighlightAnimations() {
-        val snapshot = activeHighlightAnimators.values.toList()
+        val animSnapshot = activeHighlightAnimators.values.toList()
         activeHighlightAnimators.clear()
-        snapshot.forEach { it.cancel() }
+        animSnapshot.forEach { it.cancel() }
+        val runnableSnapshot = activeReducedHighlightRunnables.entries.toList()
+        activeReducedHighlightRunnables.clear()
+        runnableSnapshot.forEach { (view, runnable) -> view.removeCallbacks(runnable) }
+        val restoreSnapshot = highlightRestoreClickable.entries.toList()
+        highlightRestoreClickable.clear()
+        restoreSnapshot.forEach { (view, clickable) -> restoreRowBackground(view, clickable) }
+    }
+
+    private fun restoreRowBackground(view: View, clickable: Boolean) {
+        if (clickable) {
+            val outValue = TypedValue()
+            if (view.context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
+                view.setBackgroundResource(outValue.resourceId)
+            } else {
+                view.setBackgroundColor(Color.TRANSPARENT)
+            }
+        } else {
+            view.background = null
+        }
     }
 
     override fun onBindViewHolder(
@@ -146,18 +169,18 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         cancelHighlightAnimation(view)
         val ctx = view.context
         val highlightColor = ThemeAttrColors.primaryContainer(ctx)
-        val restoreBackground = {
-            val outValue = TypedValue()
-            if (ctx.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)) {
-                view.setBackgroundResource(outValue.resourceId)
-            } else {
-                view.setBackgroundColor(Color.TRANSPARENT)
-            }
-        }
+        val wasClickable = view.isClickable
+        highlightRestoreClickable[view] = wasClickable
 
         if (MotionTokens.isReducedMotionEnabled(ctx)) {
             view.setBackgroundColor(highlightColor)
-            view.postDelayed({ restoreBackground() }, 650L)
+            val runnable = Runnable {
+                activeReducedHighlightRunnables.remove(view)
+                val clickable = highlightRestoreClickable.remove(view) ?: wasClickable
+                restoreRowBackground(view, clickable)
+            }
+            activeReducedHighlightRunnables[view] = runnable
+            view.postDelayed(runnable, 650L)
             return
         }
 
@@ -169,12 +192,14 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             addListener(object : AnimatorListenerAdapter() {
                 override fun onAnimationEnd(animation: Animator) {
                     activeHighlightAnimators.remove(view)
-                    restoreBackground()
+                    val clickable = highlightRestoreClickable.remove(view) ?: wasClickable
+                    restoreRowBackground(view, clickable)
                 }
 
                 override fun onAnimationCancel(animation: Animator) {
                     activeHighlightAnimators.remove(view)
-                    restoreBackground()
+                    val clickable = highlightRestoreClickable.remove(view) ?: wasClickable
+                    restoreRowBackground(view, clickable)
                 }
             })
         }

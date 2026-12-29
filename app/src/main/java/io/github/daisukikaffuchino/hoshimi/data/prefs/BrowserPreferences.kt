@@ -51,8 +51,7 @@ data class BrowserSettingsSnapshot(
     val translateTargetLang: String = TRANSLATE_LANG_ZH_CN,
     val translateProvider: String = TRANSLATE_PROVIDER_MICROSOFT,
     val translateDisplayMode: Int = TRANSLATE_MODE_ONLY,
-    val caiyunTranslateToken: String = "",
-    val onboardingCompleted: Boolean = false
+    val caiyunTranslateToken: String = ""
 ) {
     companion object {
         const val DEFAULT_SEARCH_ENGINE_URL = "https://www.bing.com/search?q=%s"
@@ -172,8 +171,7 @@ class BrowserPreferences @Inject constructor(
                 ?: BrowserSettingsSnapshot.TRANSLATE_PROVIDER_MICROSOFT,
             translateDisplayMode = prefs[KEY_TRANSLATE_DISPLAY_MODE]
                 ?: BrowserSettingsSnapshot.TRANSLATE_MODE_ONLY,
-            caiyunTranslateToken = prefs[KEY_CAIYUN_TRANSLATE_TOKEN] ?: "",
-            onboardingCompleted = prefs[KEY_ONBOARDING_COMPLETED] ?: false
+            caiyunTranslateToken = prefs[KEY_CAIYUN_TRANSLATE_TOKEN] ?: ""
         )
     }
 
@@ -280,8 +278,6 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun markBuiltInDevToolsSeeded() = setPref(KEY_BUILTIN_DEVTOOLS_SEEDED, true)
 
-    suspend fun setOnboardingCompleted(completed: Boolean) = setPref(KEY_ONBOARDING_COMPLETED, completed)
-
     companion object {
         const val DATASTORE_NAME = "hoshimi_prefs"
         private val KEY_ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
@@ -323,6 +319,5 @@ class BrowserPreferences @Inject constructor(
         private val KEY_TRANSLATE_DISPLAY_MODE = intPreferencesKey("translate_display_mode")
         private val KEY_CAIYUN_TRANSLATE_TOKEN = stringPreferencesKey("caiyun_translate_token")
         private val KEY_BUILTIN_DEVTOOLS_SEEDED = booleanPreferencesKey("builtin_devtools_seeded")
-        private val KEY_ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 }

@@ -34,6 +34,7 @@ object ShellIntents {
     const val EXTRA_NEW_TAB = "io.github.daisukikaffuchino.hoshimi.extra.NEW_TAB"
     const val EXTRA_INCOGNITO = "io.github.daisukikaffuchino.hoshimi.extra.INCOGNITO"
     const val EXTRA_SOURCE = "io.github.daisukikaffuchino.hoshimi.extra.SOURCE"
+    const val EXTRA_EXTERNAL_CALLER = "io.github.daisukikaffuchino.hoshimi.extra.EXTERNAL_CALLER"
     const val EXTRA_LIBRARY_PAGE = "io.github.daisukikaffuchino.hoshimi.extra.LIBRARY_PAGE"
     const val EXTRA_INTERNAL_TOKEN = "io.github.daisukikaffuchino.hoshimi.extra.INTERNAL_TOKEN"
 
@@ -62,13 +63,17 @@ object ShellIntents {
         url: String,
         newTab: Boolean = false,
         incognito: Boolean = false,
-        source: String? = null
+        source: String? = null,
+        externalCaller: Boolean = false
     ): Intent = tagInternal(
         Intent(context, ShellActivity::class.java).apply {
             action = ACTION_OPEN_URL
             putExtra(EXTRA_URL, url)
             putExtra(EXTRA_NEW_TAB, newTab)
             putExtra(EXTRA_INCOGNITO, incognito)
+            if (externalCaller) {
+                putExtra(EXTRA_EXTERNAL_CALLER, true)
+            }
             if (!source.isNullOrBlank()) {
                 putExtra(EXTRA_SOURCE, source)
             }

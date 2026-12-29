@@ -177,7 +177,8 @@ class TabManager(
     fun openNewTab(
         initialUrl: String = InternalPageRoutes.HOME_ASSET_URL,
         isIncognito: Boolean = false,
-        activate: Boolean = true
+        activate: Boolean = true,
+        insertAfterActive: Boolean = false
     ): TabRecord? {
         if (records.size >= maxTabCount) {
             onTabLimitReached()
@@ -186,6 +187,12 @@ class TabManager(
         val resolvedUrl = InternalPageRoutes.resolveVirtualToAssetUrl(
             initialUrl.ifBlank { InternalPageRoutes.HOME_ASSET_URL }
         )
+        val activeIdx = activeTabId?.let { id -> records.indexOfFirst { it.id == id } } ?: -1
+        val insertIdx = TabBackNavigationPolicy.computeInsertIndex(
+            activeIndex = activeIdx,
+            currentSize = records.size,
+            insertAfterActive = insertAfterActive
+        )
         val now = System.currentTimeMillis()
         val record = TabRecord(
             id = "tab-${UUID.randomUUID()}",
@@ -193,11 +200,14 @@ class TabManager(
             title = "",
             isIncognito = isIncognito,
             isFrozen = !activate,
-            ordering = records.size,
+            ordering = insertIdx,
             lastVisitedAt = now
         )
-        records += record
+        records.add(insertIdx, record)
         tabIncognitoSnapshot[record.id] = record.isIncognito
+        if (insertIdx < records.lastIndex) {
+            reindexOrderings()
+        }
 
         if (activate) {
             activateTab(record.id, initialUrlOverride = resolvedUrl)
@@ -438,7 +448,11 @@ class TabManager(
         loadUrlInActiveTab(errorUrl)
     }
 
-    fun closeTab(tabId: String): TabRecord? {
+    fun closeTab(
+        tabId: String,
+        replacementHomeUrl: String = InternalPageRoutes.HOME_ASSET_URL,
+        createFallbackHomeIfEmpty: Boolean = true
+    ): TabRecord? {
         val idx = records.indexOfFirst { it.id == tabId }
         if (idx < 0) return null
         val removed = records.removeAt(idx)
@@ -467,7 +481,11 @@ class TabManager(
         if (records.isEmpty()) {
             activeTabId = null
             activeOriginSnapshot.set("")
-            openNewTab(InternalPageRoutes.HOME_ASSET_URL, isIncognito = false, activate = true)
+            if (createFallbackHomeIfEmpty) {
+                openNewTab(replacementHomeUrl, isIncognito = false, activate = true)
+            } else {
+                publishState()
+            }
             return removed
         }
 
@@ -480,7 +498,7 @@ class TabManager(
         return removed
     }
 
-    fun closeAllIncognitoTabs() {
+    fun closeAllIncognitoTabs(replacementHomeUrl: String = InternalPageRoutes.HOME_ASSET_URL) {
         val incognitoIds = records.filter { it.isIncognito }.map { it.id }
         if (incognitoIds.isEmpty()) return
 
@@ -502,7 +520,7 @@ class TabManager(
 
         if (records.isEmpty()) {
             activeTabId = null
-            openNewTab(InternalPageRoutes.HOME_ASSET_URL, isIncognito = false, activate = true)
+            openNewTab(replacementHomeUrl, isIncognito = false, activate = true)
         } else if (wasActiveIncognito) {
             activateTab(records.last().id)
         } else {
@@ -615,7 +633,7 @@ class TabManager(
                 injectPhaseUserScripts(entry, url, ScriptRunAt.DOCUMENT_IDLE)
             }
             if (entry.hasPendingScrollRestore) {
-                view.postDelayed({ applyPendingScrollIfNeeded(entry) }, 80L)
+                view.postDelayed({ applyPendingScrollIfNeeded(entry, isFinalAttempt = true) }, 80L)
             }
         }
 
@@ -907,7 +925,7 @@ class TabManager(
                 entry.pendingRestoreScrollX = sx
                 entry.pendingRestoreScrollY = sy
                 entry.hasPendingScrollRestore = true
-                webView.postDelayed({ applyPendingScrollIfNeeded(entry) }, 250L)
+                webView.postDelayed({ applyPendingScrollIfNeeded(entry, isFinalAttempt = false) }, 250L)
             }
             val restoredUrl = webView.url ?: record.url
             applyEffectiveConfig(entry, restoredUrl)
@@ -932,13 +950,21 @@ class TabManager(
         return true
     }
 
-    private fun applyPendingScrollIfNeeded(entry: LiveTabEntry) {
+    private fun applyPendingScrollIfNeeded(entry: LiveTabEntry, isFinalAttempt: Boolean) {
         if (!entry.hasPendingScrollRestore || entry.webView.isDestroyedSafely) return
         val sx = entry.pendingRestoreScrollX
         val sy = entry.pendingRestoreScrollY
-        entry.hasPendingScrollRestore = false
-        if (entry.webView.scrollX == 0 && entry.webView.scrollY == 0 && (sx != 0 || sy != 0)) {
+        if (entry.webView.scrollX != 0 || entry.webView.scrollY != 0) {
+            entry.hasPendingScrollRestore = false
+            return
+        }
+        if (sx != 0 || sy != 0) {
             entry.webView.scrollTo(sx, sy)
+        }
+        val reachedTarget = (sx == 0 || entry.webView.scrollX > 0) &&
+            (sy == 0 || entry.webView.scrollY > 0)
+        if (isFinalAttempt || reachedTarget) {
+            entry.hasPendingScrollRestore = false
         }
     }
 
@@ -973,20 +999,19 @@ class TabManager(
                 isFrozen = true
             )
             records[idx] = updated
-            persistNormalTabAsync(updated)
             if (savedOk && !entry.isIncognito && pendingGen != null) {
                 val gen = pendingGen
                 val bundleCopy = Bundle(bundle)
                 ioScope.launch(Dispatchers.IO) {
                     if (closedTabIds.contains(tabId)) return@launch
                     val path = stateStorage.saveBundle(tabId, bundleCopy, isIncognito = false)
-                    if (path != null && !closedTabIds.contains(tabId)) {
+                    if (!closedTabIds.contains(tabId)) {
                         tabDao.upsert(
                             TabEntity(
                                 id = updated.id,
                                 url = updated.url,
                                 title = updated.title,
-                                stateFilePath = path,
+                                stateFilePath = path ?: updated.stateFilePath,
                                 flags = updated.toFlags(),
                                 ordering = updated.ordering,
                                 lastVisitedAt = updated.lastVisitedAt
@@ -1005,6 +1030,8 @@ class TabManager(
                         }
                     }
                 }
+            } else {
+                persistNormalTabAsync(updated)
             }
         }
     }

@@ -55,7 +55,8 @@ class SearchActivity : ComponentActivity() {
                 context = this,
                 url = url,
                 newTab = true,
-                source = incoming?.action ?: "search"
+                source = incoming?.action ?: "search",
+                externalCaller = true
             )
         } else {
             ShellIntents.focusSearch(this, source = "search_empty")

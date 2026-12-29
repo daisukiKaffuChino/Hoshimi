@@ -17,6 +17,7 @@ import android.net.Uri
 import android.net.http.SslCertificate
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
 import android.text.Editable
 import android.text.InputType
 import android.text.SpannableString
@@ -149,11 +150,14 @@ import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
 import io.github.daisukikaffuchino.hoshimi.databinding.DialogDownloadConfirmBinding
 import io.github.daisukikaffuchino.hoshimi.tabs.IncognitoSessionTransfer
+import io.github.daisukikaffuchino.hoshimi.tabs.SystemBackTabAction
+import io.github.daisukikaffuchino.hoshimi.tabs.TabBackNavigationPolicy
 import io.github.daisukikaffuchino.hoshimi.tabs.TabListAdapter
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManagerUiState
 import io.github.daisukikaffuchino.hoshimi.tabs.TabRowItem
 import io.github.daisukikaffuchino.hoshimi.tabs.TabStateStorage
+import io.github.daisukikaffuchino.hoshimi.tabs.ToolbarBackAction
 import io.github.daisukikaffuchino.hoshimi.tools.ImageSearchEngine
 import io.github.daisukikaffuchino.hoshimi.tools.PageToolsController
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
@@ -317,6 +321,10 @@ class ShellActivity : FragmentActivity(),
     private var isIncognitoMultiProfileSupported: Boolean = true
     private var appliedThemeColorId: String = ""
     private var lastRenderedActiveTabId: String? = null
+    private var externalIntentTabId: String? = null
+    private var lastBackExitPromptAtMs: Long = 0L
+    private var exitPromptToast: Toast? = null
+    private var isExitingApp: Boolean = false
 
     private val saveMhtSafLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("multipart/related")
@@ -548,6 +556,7 @@ class ShellActivity : FragmentActivity(),
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        lastBackExitPromptAtMs = 0L
         setIntent(intent)
         handleExplicitIntent(intent)
     }
@@ -564,6 +573,7 @@ class ShellActivity : FragmentActivity(),
     }
 
     override fun onPause() {
+        lastBackExitPromptAtMs = 0L
         tabManager.onPause()
         super.onPause()
     }
@@ -649,6 +659,8 @@ class ShellActivity : FragmentActivity(),
     }
 
     override fun onDestroy() {
+        exitPromptToast?.cancel()
+        exitPromptToast = null
         activeSuggestJob?.cancel()
         if (::omniboxController.isInitialized) omniboxController.destroy()
         if (::dialogsCoordinator.isInitialized) dialogsCoordinator.destroy()
@@ -824,13 +836,19 @@ class ShellActivity : FragmentActivity(),
             thumbnailProvider = tabManager::getThumbnail,
             uiScope = lifecycleScope,
             onSelectTab = { tabId ->
+                lastBackExitPromptAtMs = 0L
+                externalIntentTabId = null
                 hideTabSwitcher()
                 hideCrashBanner()
                 tabManager.activateTab(tabId)
                 syncActiveTabChrome()
             },
             onCloseTab = { tabId ->
-                val closed = tabManager.closeTab(tabId)
+                lastBackExitPromptAtMs = 0L
+                if (tabId == externalIntentTabId) {
+                    externalIntentTabId = null
+                }
+                val closed = tabManager.closeTab(tabId, replacementHomeUrl = resolvedHomeUrl())
                 syncActiveTabChrome()
                 if (closed != null &&
                     !closed.isIncognito &&
@@ -862,6 +880,8 @@ class ShellActivity : FragmentActivity(),
             view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
             val isIncognito = tabManager.activeTab()?.isIncognito == true
             if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = isIncognito, activate = true) != null) {
+                lastBackExitPromptAtMs = 0L
+                externalIntentTabId = null
                 hideMenuOverlay()
                 hideTabSwitcher()
                 hideCrashBanner()
@@ -872,6 +892,8 @@ class ShellActivity : FragmentActivity(),
         binding.tabSwitcherOverlay.setOnClickListener { hideTabSwitcher() }
         binding.newNormalTabButton.setOnClickListener {
             if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = false, activate = true) != null) {
+                lastBackExitPromptAtMs = 0L
+                externalIntentTabId = null
                 hideTabSwitcher()
                 hideCrashBanner()
                 syncActiveTabChrome()
@@ -879,6 +901,8 @@ class ShellActivity : FragmentActivity(),
         }
         binding.newIncognitoTabButton.setOnClickListener {
             if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = true, activate = true) != null) {
+                lastBackExitPromptAtMs = 0L
+                externalIntentTabId = null
                 hideTabSwitcher()
                 hideCrashBanner()
                 syncActiveTabChrome()
@@ -888,7 +912,9 @@ class ShellActivity : FragmentActivity(),
             dialogsCoordinator.showSniffedMediaDialog()
         }
         binding.closeAllIncognitoButton.setOnClickListener {
-            tabManager.closeAllIncognitoTabs()
+            lastBackExitPromptAtMs = 0L
+            externalIntentTabId = null
+            tabManager.closeAllIncognitoTabs(replacementHomeUrl = resolvedHomeUrl())
             syncActiveTabChrome()
         }
     }
@@ -901,6 +927,8 @@ class ShellActivity : FragmentActivity(),
         binding.menuOverlay.setOnClickListener { hideMenuOverlay() }
 
         binding.homeButton.setOnClickListener {
+            lastBackExitPromptAtMs = 0L
+            externalIntentTabId = null
             hideCrashBanner()
             val home = resolvedHomeUrl()
             tabManager.loadUrlInActiveTab(home)
@@ -1071,7 +1099,12 @@ class ShellActivity : FragmentActivity(),
             ) {
                 Toast.makeText(this, R.string.page_tool_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
             } else {
-                tabManager.openNewTab("view-source:$url", isIncognito = isIncognito, activate = true)
+                tabManager.openNewTab(
+                    "view-source:$url",
+                    isIncognito = isIncognito,
+                    activate = true,
+                    insertAfterActive = true
+                )
             }
         }
         binding.toolNetworkLogTile.setOnClickListener {
@@ -1176,18 +1209,7 @@ class ShellActivity : FragmentActivity(),
 
         binding.menuExitTile.setOnClickListener {
             hideMenuOverlay()
-            val clearMask = globalSettings.clearOnExitMask
-            lifecycleScope.launch {
-                if (clearMask != 0) {
-                    browserDataCleaner.clear(clearMask) {
-                        tabManager.activeWebView()?.clearCache(true)
-                    }
-                }
-                withContext(Dispatchers.IO) {
-                    preferences.setCleanExitMarker(true)
-                }
-                finishAndRemoveTask()
-            }
+            performCleanExit(runClearData = true, removeFromRecents = true)
         }
 
         binding.menuVaultButton.setOnClickListener {
@@ -1208,7 +1230,7 @@ class ShellActivity : FragmentActivity(),
 
     private fun setupControls() {
         binding.backButton.setOnClickListener {
-            tabManager.activeWebView()?.takeIf { it.canGoBack() }?.goBack()
+            handleToolbarBackPressed()
         }
         binding.forwardButton.setOnClickListener {
             tabManager.activeWebView()?.takeIf { it.canGoForward() }?.goForward()
@@ -1302,11 +1324,15 @@ class ShellActivity : FragmentActivity(),
                 swipeThresholdPx = thresholdPx,
                 onSwipeNextTab = {
                     if (tabManager.activateRelativeTab(+1)) {
+                        lastBackExitPromptAtMs = 0L
+                        externalIntentTabId = null
                         syncActiveTabChrome()
                     }
                 },
                 onSwipePrevTab = {
                     if (tabManager.activateRelativeTab(-1)) {
+                        lastBackExitPromptAtMs = 0L
+                        externalIntentTabId = null
                         syncActiveTabChrome()
                     }
                 }
@@ -1370,6 +1396,36 @@ class ShellActivity : FragmentActivity(),
         )
     }
 
+    private fun handleToolbarBackPressed() {
+        lastBackExitPromptAtMs = 0L
+        val activeTabId = tabManager.activeTab()?.id
+        val activeWebView = tabManager.activeWebView()
+        if (readModeController.isActive(activeTabId)) {
+            readModeController.tryExitFromBack(activeTabId, activeWebView) {
+                handleRemainingToolbarBack()
+            }
+            return
+        }
+        handleRemainingToolbarBack()
+    }
+
+    private fun handleRemainingToolbarBack() {
+        val activeTabId = tabManager.activeTab()?.id
+        val wv = tabManager.activeWebView()
+        when (
+            TabBackNavigationPolicy.decideToolbarBack(
+                canWebViewGoBack = wv?.canGoBack() == true,
+                isHomePage = isCurrentHomePage(),
+                isExternalIntentTab = activeTabId != null && activeTabId == externalIntentTabId
+            )
+        ) {
+            ToolbarBackAction.GO_BACK_IN_WEBVIEW -> performWebViewGoBack()
+            ToolbarBackAction.CLOSE_CURRENT_TAB -> closeCurrentTabFromBack()
+            ToolbarBackAction.CLOSE_EXTERNAL_TAB_AND_LEAVE -> closeExternalTabAndLeave()
+            ToolbarBackAction.NONE -> Unit
+        }
+    }
+
     private fun handleRemainingBackPressed(callback: OnBackPressedCallback) {
         when {
             customFullscreenView != null -> exitFullscreenIfActive()
@@ -1381,12 +1437,111 @@ class ShellActivity : FragmentActivity(),
             isTabSwitcherVisible() -> hideTabSwitcher()
             omniboxController.isPageInfoOpen -> omniboxController.hidePageInfoPanel()
             binding.addressInput.hasFocus() -> omniboxController.clearAddressBarFocus()
-            tabManager.activeWebView()?.canGoBack() == true -> {
-                tabManager.activeWebView()?.goBack()
-            }
             else -> {
-                callback.isEnabled = false
-                onBackPressedDispatcher.onBackPressed()
+                val activeTabId = tabManager.activeTab()?.id
+                val wv = tabManager.activeWebView()
+                val now = SystemClock.elapsedRealtime()
+                when (
+                    TabBackNavigationPolicy.decideSystemBack(
+                        canWebViewGoBack = wv?.canGoBack() == true,
+                        isHomePage = isCurrentHomePage(),
+                        tabCount = tabManager.uiState.value.tabs.size,
+                        isExternalIntentTab = activeTabId != null && activeTabId == externalIntentTabId,
+                        nowElapsedMs = now,
+                        lastExitPromptElapsedMs = lastBackExitPromptAtMs
+                    )
+                ) {
+                    SystemBackTabAction.GO_BACK_IN_WEBVIEW -> {
+                        lastBackExitPromptAtMs = 0L
+                        performWebViewGoBack()
+                    }
+                    SystemBackTabAction.CLOSE_CURRENT_TAB -> {
+                        lastBackExitPromptAtMs = 0L
+                        closeCurrentTabFromBack()
+                    }
+                    SystemBackTabAction.CLOSE_EXTERNAL_TAB_AND_LEAVE -> {
+                        lastBackExitPromptAtMs = 0L
+                        closeExternalTabAndLeave()
+                    }
+                    SystemBackTabAction.PROMPT_EXIT -> {
+                        lastBackExitPromptAtMs = now
+                        exitPromptToast?.cancel()
+                        exitPromptToast = Toast.makeText(
+                            this,
+                            R.string.back_press_again_to_exit_toast,
+                            Toast.LENGTH_SHORT
+                        ).also { it.show() }
+                    }
+                    SystemBackTabAction.EXIT_APP -> {
+                        lastBackExitPromptAtMs = 0L
+                        exitPromptToast?.cancel()
+                        exitPromptToast = null
+                        performCleanExit(runClearData = true, removeFromRecents = false)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun performWebViewGoBack() {
+        val wv = tabManager.activeWebView() ?: return
+        if (isPageLoading || wv.progress in 1..99) {
+            wv.stopLoading()
+        }
+        if (wv.canGoBack()) {
+            wv.goBack()
+        }
+        updateNavButtons()
+    }
+
+    private fun closeCurrentTabFromBack() {
+        val activeId = tabManager.activeTab()?.id ?: return
+        if (activeId == externalIntentTabId) {
+            externalIntentTabId = null
+        }
+        tabManager.closeTab(
+            tabId = activeId,
+            replacementHomeUrl = resolvedHomeUrl(),
+            createFallbackHomeIfEmpty = true
+        )
+        syncActiveTabChrome()
+    }
+
+    private fun closeExternalTabAndLeave() {
+        val activeId = tabManager.activeTab()?.id
+        externalIntentTabId = null
+        if (activeId != null) {
+            tabManager.closeTab(
+                tabId = activeId,
+                replacementHomeUrl = resolvedHomeUrl(),
+                createFallbackHomeIfEmpty = false
+            )
+        }
+        if (tabManager.uiState.value.tabs.isNotEmpty()) {
+            syncActiveTabChrome()
+            moveTaskToBack(true)
+        } else {
+            performCleanExit(runClearData = false, removeFromRecents = false)
+        }
+    }
+
+    private fun performCleanExit(runClearData: Boolean, removeFromRecents: Boolean) {
+        if (isExitingApp) return
+        isExitingApp = true
+        val clearMask = globalSettings.clearOnExitMask
+        lifecycleScope.launch {
+            if (runClearData && clearMask != 0) {
+                browserDataCleaner.clear(clearMask) {
+                    tabManager.activeWebView()?.clearCache(true)
+                }
+            }
+            withContext(Dispatchers.IO) {
+                preferences.setCleanExitMarker(true)
+            }
+            if (removeFromRecents) {
+                finishAndRemoveTask()
+            } else {
+                finish()
             }
         }
     }
@@ -1466,7 +1621,7 @@ class ShellActivity : FragmentActivity(),
                                 if (wv != null && !InternalPageRoutes.isInternalUrl(url)) {
                                     adMarkingController.injectCosmeticIfEnabled(wv, url)
                                     tabManager.syncUserScriptsForLiveTabs()
-                wv.reload()
+                                    wv.reload()
                                 }
                             }
                         }
@@ -1479,14 +1634,21 @@ class ShellActivity : FragmentActivity(),
     private fun bootstrapInitialSession(initialIntent: Intent?) {
         val handledExplicit = handleExplicitIntent(initialIntent)
         lifecycleScope.launch {
-            val (wasCleanExit, restoreMode, savedTabs) = withContext(Dispatchers.IO) {
+            val (loadedSettings, savedTabs) = withContext(Dispatchers.IO) {
                 val snap = preferences.settingsFlow.first()
                 preferences.setCleanExitMarker(false)
                 val persisted = tabDao.getAll()
-                Triple(snap.cleanExitMarker, snap.startupRestoreMode, persisted)
+                snap to persisted
             }
+            globalSettings = loadedSettings
+            val wasCleanExit = loadedSettings.cleanExitMarker
+            val restoreMode = loadedSettings.startupRestoreMode
 
             if (handledExplicit) {
+                if (externalIntentTabId != null && isCurrentHomePage(currentPageUrl())) {
+                    externalIntentTabId = null
+                    updateNavButtons()
+                }
                 if (!wasCleanExit && savedTabs.isNotEmpty()) {
                     when (restoreMode) {
                         BrowserSettingsSnapshot.RESTORE_ASK -> showSessionRecoveryBanner(savedTabs)
@@ -1520,20 +1682,17 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
-    private fun resolvedHomeUrl(): String = when (globalSettings.homePageMode) {
-        BrowserSettingsSnapshot.HOME_BLANK -> "about:blank"
-        BrowserSettingsSnapshot.HOME_CUSTOM -> {
-            val raw = globalSettings.customHomePageUrl.trim()
-            if (raw.isEmpty()) {
-                InternalPageRoutes.HOME_ASSET_URL
-            } else if (raw.contains("://")) {
-                raw
-            } else {
-                "https://$raw"
-            }
-        }
-        else -> InternalPageRoutes.HOME_ASSET_URL
-    }
+    private fun resolvedHomeUrl(): String = TabBackNavigationPolicy.resolveConfiguredHomeUrl(
+        homePageMode = globalSettings.homePageMode,
+        customHomePageUrl = globalSettings.customHomePageUrl
+    )
+
+    private fun isCurrentHomePage(url: String? = currentPageUrl()): Boolean =
+        TabBackNavigationPolicy.isConfiguredHomePage(
+            currentUrl = url,
+            homePageMode = globalSettings.homePageMode,
+            customHomePageUrl = globalSettings.customHomePageUrl
+        )
 
     private fun renderSniffQuickButton() {
         val tabId = tabManager.activeTab()?.id
@@ -1661,12 +1820,18 @@ class ShellActivity : FragmentActivity(),
                 if (!isInternal) {
                     val isSafeExternal = url.isHttpOrHttpsUrl()
                     if (!isSafeExternal) return false
-                    openUrlFromIntent(url, newTab = true, incognito = false)
+                    openUrlFromIntent(url, newTab = true, incognito = false, isExternalCaller = true)
                     return true
                 }
                 val newTab = incoming.getBooleanExtra(ShellIntents.EXTRA_NEW_TAB, false)
                 val incognito = incoming.getBooleanExtra(ShellIntents.EXTRA_INCOGNITO, false)
-                openUrlFromIntent(url, newTab = newTab, incognito = incognito)
+                val isExternalCaller = incoming.getBooleanExtra(ShellIntents.EXTRA_EXTERNAL_CALLER, false)
+                openUrlFromIntent(
+                    url,
+                    newTab = newTab,
+                    incognito = incognito,
+                    isExternalCaller = isExternalCaller
+                )
                 true
             }
 
@@ -1801,7 +1966,7 @@ class ShellActivity : FragmentActivity(),
             else -> {
                 val fallbackData = incoming.dataString.orEmpty().trim()
                 if (fallbackData.isHttpOrHttpsUrl()) {
-                    openUrlFromIntent(fallbackData, newTab = true, incognito = false)
+                    openUrlFromIntent(fallbackData, newTab = true, incognito = false, isExternalCaller = true)
                     true
                 } else {
                     false
@@ -1816,15 +1981,29 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
-    private fun openUrlFromIntent(url: String, newTab: Boolean, incognito: Boolean) {
+    private fun openUrlFromIntent(
+        url: String,
+        newTab: Boolean,
+        incognito: Boolean,
+        isExternalCaller: Boolean = false
+    ) {
+        lastBackExitPromptAtMs = 0L
         hideCrashBanner()
         omniboxController.clearAddressBarFocus()
         val resolved = InternalPageRoutes.resolveVirtualToAssetUrl(url)
         val active = tabManager.activeTab()
-        if (active == null || newTab || active.isIncognito != incognito) {
-            tabManager.openNewTab(initialUrl = resolved, isIncognito = incognito, activate = true)
+        val openedOrLoadedTabId = if (active == null || newTab || active.isIncognito != incognito) {
+            tabManager.openNewTab(initialUrl = resolved, isIncognito = incognito, activate = true)?.id
         } else {
             tabManager.loadUrlInActiveTab(resolved)
+            active.id
+        }
+        if (openedOrLoadedTabId != null) {
+            externalIntentTabId = if (isExternalCaller && !isCurrentHomePage(resolved)) {
+                openedOrLoadedTabId
+            } else {
+                null
+            }
         }
         syncActiveTabChrome()
     }
@@ -1839,6 +2018,7 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun navigateTo(url: String) {
+        lastBackExitPromptAtMs = 0L
         omniboxController.hidePageInfoPanel()
         hideCrashBanner()
         omniboxController.clearAddressBarFocus()
@@ -2546,7 +2726,10 @@ class ShellActivity : FragmentActivity(),
 
     private fun updateNavButtons() {
         val wv = tabManager.activeWebView()
-        val canBack = wv?.canGoBack() == true
+        val canBack = TabBackNavigationPolicy.isToolbarBackEnabled(
+            canWebViewGoBack = wv?.canGoBack() == true,
+            isHomePage = isCurrentHomePage()
+        )
         val canForward = wv?.canGoForward() == true
 
         binding.backButton.isEnabled = canBack
@@ -3094,7 +3277,12 @@ class ShellActivity : FragmentActivity(),
 
     override fun onCreateNewWindow(url: String, isIncognito: Boolean) {
         val activeIncognito = tabManager.activeTab()?.isIncognito == true
-        tabManager.openNewTab(url, isIncognito = isIncognito || activeIncognito, activate = true)
+        tabManager.openNewTab(
+            url,
+            isIncognito = isIncognito || activeIncognito,
+            activate = true,
+            insertAfterActive = true
+        )
         syncActiveTabChrome()
     }
 

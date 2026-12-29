@@ -36,7 +36,7 @@ import javax.inject.Inject
 /**
  * Full-screen Japanese editorial specimen picker (色見本) inspired by nipponcolors.com.
  * Features a live color hero stage with vertical Kanji typography, CMYK hairline bars,
- * mini Hoshimi preview bar, and 3+9 dye-paper specimen swatches.
+ * mini Hoshimi preview bar, and 3+12 dye-paper specimen swatches.
  */
 @AndroidEntryPoint
 class ThemeColorPickerActivity : FragmentActivity() {
@@ -92,6 +92,9 @@ class ThemeColorPickerActivity : FragmentActivity() {
 
     override fun onDestroy() {
         heroAnimator?.cancel()
+        if (::binding.isInitialized) {
+            NipponSpecimenHeroBinder.cancelAnimations(binding.specimenBody)
+        }
         super.onDestroy()
     }
 
