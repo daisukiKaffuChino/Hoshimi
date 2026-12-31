@@ -12,6 +12,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -23,14 +24,24 @@ import javax.inject.Singleton
  */
 @Singleton
 class DownloadCoordinator @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val downloadDao: DownloadDao,
     private val chunkDownloader: ChunkDownloader,
     private val storageManager: DownloadStorageManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     internal val jobRegistry = DownloadJobRegistry(scope)
-    internal var taskRunner: suspend (Long) -> Unit = { taskId -> chunkDownloader.executeTask(taskId) }
+    val speedTracker = DownloadSpeedTracker()
+    val speedsFlow: StateFlow<Map<Long, Long>> = speedTracker.speedsFlow
+    internal var taskRunner: suspend (Long) -> Unit = { taskId ->
+        try {
+            chunkDownloader.executeTask(taskId) { downloaded, total ->
+                speedTracker.recordProgress(taskId, downloaded, total)
+            }
+        } finally {
+            speedTracker.clear(taskId)
+        }
+    }
 
     val tasksFlow = downloadDao.observeTasks()
 
@@ -68,6 +79,7 @@ class DownloadCoordinator @Inject constructor(
 
     suspend fun pauseTask(taskId: Long) {
         jobRegistry.cancelAndJoin(taskId)
+        speedTracker.clear(taskId)
         withContext(Dispatchers.IO) {
             val task = downloadDao.getTask(taskId)
             if (task != null && (task.state == DownloadState.RUNNING || task.state == DownloadState.QUEUED)) {
@@ -78,6 +90,7 @@ class DownloadCoordinator @Inject constructor(
 
     suspend fun pauseAllActive(): Int {
         jobRegistry.cancelAndJoinAll()
+        speedTracker.clearAll()
         return withContext(Dispatchers.IO) {
             val active = downloadDao.getTasksByStates(listOf(DownloadState.RUNNING, DownloadState.QUEUED))
             val now = System.currentTimeMillis()
@@ -104,6 +117,7 @@ class DownloadCoordinator @Inject constructor(
 
     suspend fun redownloadTask(taskId: Long) {
         jobRegistry.cancelAndJoin(taskId)
+        speedTracker.clear(taskId)
         withContext(Dispatchers.IO) {
             val existing = downloadDao.getTask(taskId) ?: return@withContext
             storageManager.deleteArtifacts(existing.fileUri, existing.tempPath)
@@ -126,12 +140,27 @@ class DownloadCoordinator @Inject constructor(
 
     suspend fun deleteTask(taskId: Long, deleteFile: Boolean = false) {
         jobRegistry.cancelAndJoin(taskId)
+        speedTracker.clear(taskId)
         withContext(Dispatchers.IO) {
             val existing = downloadDao.getTask(taskId)
             if (deleteFile && existing != null) {
                 storageManager.deleteArtifacts(existing.fileUri, existing.tempPath)
             }
             downloadDao.deleteTask(taskId)
+        }
+    }
+
+    suspend fun clearCompletedTasks(deleteFiles: Boolean = false): Int {
+        return withContext(Dispatchers.IO) {
+            val completed = downloadDao.getTasksByStates(listOf(DownloadState.COMPLETED))
+            completed.forEach { task ->
+                if (deleteFiles) {
+                    storageManager.deleteArtifacts(task.fileUri, task.tempPath)
+                }
+                downloadDao.deleteTask(task.id)
+                speedTracker.clear(task.id)
+            }
+            completed.size
         }
     }
 

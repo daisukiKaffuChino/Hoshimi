@@ -192,11 +192,9 @@ class AdBlockActivity : FragmentActivity() {
                 summary = "$stateLabel · ${sub.content}",
                 checked = enabled,
                 onToggle = { isChecked ->
-                    if (isChecked != enabled) {
-                        lifecycleScope.launch {
-                            adBlockManager.toggleSubscriptionEnabled(sub)
-                            eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                        }
+                    lifecycleScope.launch {
+                        adBlockManager.setSubscriptionEnabled(sub.id, isChecked)
+                        eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                     }
                 },
                 onRowClick = { showSubscriptionActions(sub, enabled) },
@@ -309,7 +307,7 @@ class AdBlockActivity : FragmentActivity() {
                             eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                         }
                         1 -> {
-                            adBlockManager.toggleSubscriptionEnabled(sub)
+                            adBlockManager.setSubscriptionEnabled(sub.id, !enabled)
                             eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                         }
                         else -> {

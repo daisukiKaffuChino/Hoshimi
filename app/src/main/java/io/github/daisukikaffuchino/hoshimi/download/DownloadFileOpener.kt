@@ -1,11 +1,13 @@
 package io.github.daisukikaffuchino.hoshimi.download
 
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import io.github.daisukikaffuchino.hoshimi.BuildConfig
+import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.pdf.PdfViewerActivity
 import java.io.File
 
@@ -55,10 +57,63 @@ object DownloadFileOpener {
 
         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, resolvedMime)
+            clipData = ClipData.newRawUri(fileName, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         return runCatching {
             context.startActivity(viewIntent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun openWithChooser(
+        context: Context,
+        fileUriString: String?,
+        fileName: String,
+        mimeType: String?
+    ): Boolean {
+        if (fileUriString.isNullOrBlank()) return false
+        val uri = resolveShareableUri(context, fileUriString) ?: return false
+        val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
+            ?: if (fileName.endsWith(".apk", ignoreCase = true)) APK_MIME else "*/*"
+        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, resolvedMime)
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(
+            viewIntent,
+            context.getString(R.string.download_action_open_with)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return runCatching {
+            context.startActivity(chooser)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun shareDownloadedFile(
+        context: Context,
+        fileUriString: String?,
+        fileName: String,
+        mimeType: String?
+    ): Boolean {
+        if (fileUriString.isNullOrBlank()) return false
+        val uri = resolveShareableUri(context, fileUriString) ?: return false
+        val resolvedMime = mimeType?.takeIf { it.isNotBlank() }
+            ?: if (fileName.endsWith(".apk", ignoreCase = true)) APK_MIME else "*/*"
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = resolvedMime
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, fileName)
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(
+            sendIntent,
+            context.getString(R.string.download_action_share)
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return runCatching {
+            context.startActivity(chooser)
             true
         }.getOrDefault(false)
     }

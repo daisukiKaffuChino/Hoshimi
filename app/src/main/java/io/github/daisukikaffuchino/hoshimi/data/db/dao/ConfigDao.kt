@@ -36,6 +36,9 @@ interface SettingRecordDao {
     @Query("SELECT * FROM settings WHERE type = :type ORDER BY id ASC")
     suspend fun getByType(type: Int): List<SettingRecordEntity>
 
+    @Query("SELECT * FROM settings WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): SettingRecordEntity?
+
     @Query("DELETE FROM settings WHERE id = :id")
     suspend fun deleteById(id: Long)
 }

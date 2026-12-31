@@ -31,6 +31,7 @@ import io.github.daisukikaffuchino.hoshimi.databinding.DialogSslWarningBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.DialogTranslatePageBinding
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
+import io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper
 import io.github.daisukikaffuchino.hoshimi.download.ExternalDownloaderDispatcher
 import io.github.daisukikaffuchino.hoshimi.download.MediaSniffer
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
@@ -605,11 +606,7 @@ class ShellDialogsCoordinator(
                                 mimeType = "image/*",
                                 headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.isHttpOrHttpsUrl() }
                             )
-                            Toast.makeText(
-                                activity,
-                                activity.getString(R.string.download_enqueued_toast, fileName),
-                                Toast.LENGTH_SHORT
-                            ).show()
+                            DownloadSnackbarHelper.showDownloadStarted(activity, fileName)
                         }
                     }
                     1 -> {
@@ -740,11 +737,7 @@ class ShellDialogsCoordinator(
                             mimeType = mimeType.ifBlank { null },
                             headers = headers
                         )
-                        Toast.makeText(
-                            activity,
-                            activity.getString(R.string.download_enqueued_toast, chosenName),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        DownloadSnackbarHelper.showDownloadStarted(activity, chosenName)
                     }
                 } else {
                     val chosenApp = externalApps[selectedDownloaderIdx - 1]

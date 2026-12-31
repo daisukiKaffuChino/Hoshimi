@@ -80,8 +80,18 @@ class OmniboxSuggestionAdapter(
             } else {
                 binding.omniboxItemSubtitle.visibility = View.GONE
             }
-            binding.root.setOnClickListener { onSelect(item) }
-            binding.omniboxItemFill.setOnClickListener { onFill(item) }
+            binding.root.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onSelect(getItem(pos))
+                }
+            }
+            binding.omniboxItemFill.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onFill(getItem(pos))
+                }
+            }
         }
     }
 

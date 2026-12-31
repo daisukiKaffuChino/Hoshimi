@@ -1935,11 +1935,10 @@ class ShellActivity : FragmentActivity(),
                     val fileName = ChunkPlanner.resolveFileName(downloadUrl, null, null)
                     lifecycleScope.launch {
                         downloadCoordinator.enqueue(url = downloadUrl, suggestedName = fileName)
-                        Toast.makeText(
+                        io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper.showDownloadStarted(
                             this@ShellActivity,
-                            getString(R.string.download_enqueued_toast, fileName),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                            fileName
+                        )
                     }
                     true
                 } else {
@@ -2994,7 +2993,10 @@ class ShellActivity : FragmentActivity(),
             blobDownloadController.finishSession(sessionId, grant, mimeType, bridgeTokenRegistry)
             withContext(Dispatchers.Main) {
                 if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(this@ShellActivity, R.string.download_blob_done_toast, Toast.LENGTH_SHORT).show()
+                    io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper.showDownloadCompleted(
+                        this@ShellActivity,
+                        getString(R.string.download_blob_done_toast)
+                    )
                 }
             }
         }

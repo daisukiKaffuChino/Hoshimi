@@ -34,7 +34,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ChunkDownloader @Inject constructor(
-    @DownloadOkHttpClient private val okHttpClient: OkHttpClient,
+    @param:DownloadOkHttpClient private val okHttpClient: OkHttpClient,
     private val downloadDao: DownloadDao,
     private val storageManager: DownloadStorageManager,
     private val preferences: BrowserPreferences
@@ -60,12 +60,16 @@ class ChunkDownloader @Inject constructor(
         )
     }
 
-    suspend fun executeTask(taskId: Long) = executeTaskInternal(
+    suspend fun executeTask(
+        taskId: Long,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ) = executeTaskInternal(
         taskId = taskId,
         okHttpClient = okHttpClient,
         downloadDao = downloadDao,
         safTreeUriProvider = safTreeUriProvider,
-        targetFactory = targetFactory
+        targetFactory = targetFactory,
+        onProgress = onProgress
     )
 
     companion object {
@@ -84,7 +88,8 @@ class ChunkDownloader @Inject constructor(
                 existingFileUri: String?,
                 existingTempPath: String?,
                 safTreeUriString: String?
-            ) -> DownloadWriteTarget
+            ) -> DownloadWriteTarget,
+            onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
         ) = withContext(Dispatchers.IO) {
             val task = downloadDao.getTask(taskId) ?: return@withContext
             val headers = parseHeadersJson(task.header)
@@ -149,6 +154,7 @@ class ChunkDownloader @Inject constructor(
                 val initialDownloaded = existingChunks.sumOf { it.downloaded }
                 val totalDownloaded = AtomicLong(initialDownloaded)
                 val activeTarget = target
+                onProgress(initialDownloaded, totalSize)
 
                 if (existingChunks.size == 1 && totalSize <= 0L) {
                     downloadSingleUnknownSizeStreamInternal(
@@ -159,7 +165,8 @@ class ChunkDownloader @Inject constructor(
                         headers = headers,
                         chunk = existingChunks.first(),
                         target = activeTarget,
-                        totalDownloaded = totalDownloaded
+                        totalDownloaded = totalDownloaded,
+                        onProgress = onProgress
                     )
                 } else {
                     coroutineScope {
@@ -175,7 +182,9 @@ class ChunkDownloader @Inject constructor(
                                     useRangeHeader = existingChunks.size > 1 || chunk.downloaded > 0L,
                                     allowFullRestartOn200 = existingChunks.size == 1,
                                     target = activeTarget,
-                                    totalDownloaded = totalDownloaded
+                                    totalDownloaded = totalDownloaded,
+                                    totalSize = totalSize,
+                                    onProgress = onProgress
                                 )
                             }
                         }.awaitAll()
@@ -286,7 +295,9 @@ class ChunkDownloader @Inject constructor(
             useRangeHeader: Boolean,
             allowFullRestartOn200: Boolean,
             target: DownloadWriteTarget,
-            totalDownloaded: AtomicLong
+            totalDownloaded: AtomicLong,
+            totalSize: Long,
+            onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
         ) {
             if (chunk.length > 0L && chunk.downloaded >= chunk.length) return
 
@@ -316,6 +327,7 @@ class ChunkDownloader @Inject constructor(
                 val newTaskTotal = totalDownloaded.addAndGet(bytes.size.toLong())
                 downloadDao.updateChunkProgress(chunk.id, chunkDownloaded)
                 downloadDao.updateTaskProgress(taskId, newTaskTotal, System.currentTimeMillis())
+                onProgress(newTaskTotal, totalSize)
             }
 
             try {
@@ -331,6 +343,7 @@ class ChunkDownloader @Inject constructor(
                             totalDownloaded.set(0L)
                             downloadDao.updateChunkProgress(chunk.id, 0L)
                             downloadDao.updateTaskProgress(taskId, 0L, System.currentTimeMillis())
+                            onProgress(0L, totalSize)
                             targetLength = response.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L }
                                 ?: chunk.length
                         } else {
@@ -378,7 +391,8 @@ class ChunkDownloader @Inject constructor(
             headers: Map<String, String>,
             chunk: DownloadChunkEntity,
             target: DownloadWriteTarget,
-            totalDownloaded: AtomicLong
+            totalDownloaded: AtomicLong,
+            onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit
         ) {
             val req = buildIdentityRequest(url, headers).get().build()
             val call = okHttpClient.newCall(req)
@@ -400,6 +414,7 @@ class ChunkDownloader @Inject constructor(
                 totalDownloaded.set(chunkDownloaded)
                 downloadDao.updateChunkProgress(chunk.id, chunkDownloaded)
                 downloadDao.updateTaskProgress(taskId, chunkDownloaded, System.currentTimeMillis())
+                onProgress(chunkDownloaded, -1L)
             }
 
             try {

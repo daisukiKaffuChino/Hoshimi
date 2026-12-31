@@ -15,10 +15,12 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
@@ -75,6 +77,10 @@ class BookmarksFragment : Fragment() {
     private val searchQuery = MutableStateFlow("")
     private val selectedIds = LinkedHashSet<String>()
     private var selectionModeActive = false
+    private var listItemAnimator: SimpleItemAnimator? = null
+    private var isShowingEmpty = false
+    private var hasRenderedInitialList = false
+    private var animatorRestoreToken = 0
     private lateinit var adapter: BookmarkRowAdapter
 
     override fun onCreateView(
@@ -119,6 +125,8 @@ class BookmarksFragment : Fragment() {
         )
         binding.bookmarksRecyclerView.layoutManager = LinearLayoutManager(requireContext())
         binding.bookmarksRecyclerView.adapter = adapter
+        listItemAnimator = DefaultItemAnimator().apply { supportsChangeAnimations = false }
+        binding.bookmarksRecyclerView.itemAnimator = listItemAnimator
 
         binding.breadcrumbText.setOnClickListener { navigateUpFolder() }
         binding.addFolderButton.setOnClickListener { showAddFolderDialog() }
@@ -162,6 +170,10 @@ class BookmarksFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        animatorRestoreToken++
+        listItemAnimator = null
+        isShowingEmpty = false
+        hasRenderedInitialList = false
         _binding = null
         super.onDestroyView()
     }
@@ -277,13 +289,47 @@ class BookmarksFragment : Fragment() {
                 }.collect { rows ->
                     val b = _binding ?: return@collect
                     if (rows.isEmpty()) {
-                        b.bookmarksRecyclerView.visibility = View.GONE
+                        val token = ++animatorRestoreToken
+                        b.bookmarksRecyclerView.itemAnimator = null
+                        // Keep INVISIBLE (not GONE) so RecyclerView still runs layout and drains pending removals.
+                        b.bookmarksRecyclerView.visibility = View.INVISIBLE
                         b.emptyBookmarksView.visibility = View.VISIBLE
-                        adapter.submitList(emptyList())
+                        isShowingEmpty = true
+                        hasRenderedInitialList = true
+                        adapter.submitList(emptyList()) {
+                            val live = _binding ?: return@submitList
+                            live.bookmarksRecyclerView.post {
+                                val latest = _binding ?: return@post
+                                if (animatorRestoreToken == token) {
+                                    latest.bookmarksRecyclerView.itemAnimator = listItemAnimator
+                                }
+                            }
+                        }
                     } else {
-                        b.emptyBookmarksView.visibility = View.GONE
-                        b.bookmarksRecyclerView.visibility = View.VISIBLE
-                        adapter.submitList(rows)
+                        val snapReveal = isShowingEmpty ||
+                            !hasRenderedInitialList ||
+                            b.bookmarksRecyclerView.visibility != View.VISIBLE
+                        isShowingEmpty = false
+                        hasRenderedInitialList = true
+                        if (snapReveal) {
+                            val token = ++animatorRestoreToken
+                            b.bookmarksRecyclerView.itemAnimator = null
+                            adapter.submitList(rows) {
+                                val live = _binding ?: return@submitList
+                                if (adapter.currentList.isNotEmpty()) {
+                                    live.emptyBookmarksView.visibility = View.GONE
+                                    live.bookmarksRecyclerView.visibility = View.VISIBLE
+                                    live.bookmarksRecyclerView.post {
+                                        val latest = _binding ?: return@post
+                                        if (animatorRestoreToken == token) {
+                                            latest.bookmarksRecyclerView.itemAnimator = listItemAnimator
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            adapter.submitList(rows)
+                        }
                     }
                 }
             }
@@ -540,9 +586,14 @@ class BookmarksFragment : Fragment() {
                         } else {
                             rowBinding.rowIcon.imageTintList = ColorStateList.valueOf(muted)
                             rowBinding.rowIcon.setImageResource(R.drawable.ic_sym_public)
+                            val boundUrl = row.item.url
                             iconJob = viewLifecycleOwner.lifecycleScope.launch {
-                                val loaded = faviconCache.getOrLoad(row.item.url)
-                                if (loaded != null && bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                                val loaded = faviconCache.getOrLoad(boundUrl)
+                                val pos = bindingAdapterPosition
+                                if (loaded != null &&
+                                    pos != RecyclerView.NO_POSITION &&
+                                    (getItem(pos) as? BookmarkRow.ItemRow)?.item?.url == boundUrl
+                                ) {
                                     rowBinding.rowIcon.imageTintList = null
                                     rowBinding.rowIcon.setImageBitmap(loaded)
                                 }
@@ -550,12 +601,27 @@ class BookmarksFragment : Fragment() {
                         }
                     }
                 }
-                rowBinding.rowCard.setOnClickListener { onRowClick(row) }
-                rowBinding.rowCard.setOnLongClickListener {
-                    onRowLongClick(row)
-                    true
+                rowBinding.rowCard.setOnClickListener {
+                    val pos = bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        onRowClick(getItem(pos))
+                    }
                 }
-                rowBinding.rowDeleteButton.setOnClickListener { onMoreClick(row) }
+                rowBinding.rowCard.setOnLongClickListener {
+                    val pos = bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        onRowLongClick(getItem(pos))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                rowBinding.rowDeleteButton.setOnClickListener {
+                    val pos = bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        onMoreClick(getItem(pos))
+                    }
+                }
             }
 
             fun cancelIcon() {

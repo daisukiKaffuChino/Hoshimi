@@ -668,10 +668,9 @@ class UserScriptsActivity : FragmentActivity() {
                     else -> ScriptRunAt.DOCUMENT_IDLE
                 }
                 lifecycleScope.launch {
-                    userScriptManager.updateScriptOverrides(
-                        scriptId,
-                        overrides.copy(runAtOverride = newRunAt)
-                    )
+                    userScriptManager.transformScriptOverrides(scriptId) { _, ov ->
+                        ov.copy(runAtOverride = newRunAt)
+                    }
                 }
             }
         )
@@ -681,14 +680,14 @@ class UserScriptsActivity : FragmentActivity() {
             rows += SettingRow.ActionRow(
                 id = "sd_match_$idx",
                 title = rule,
-                onClick = { showEditRuleDialog(scriptId, false, idx, rule, matches, overrides) }
+                onClick = { showEditRuleDialog(scriptId, false, idx, rule) }
             )
         }
         rows += SettingRow.ActionRow(
             id = "sd_add_match",
             title = getString(R.string.script_detail_add_match),
             iconRes = R.drawable.ic_sym_add,
-            onClick = { showAddRuleDialog(scriptId, false, matches, overrides) }
+            onClick = { showAddRuleDialog(scriptId, false) }
         )
 
         rows += SettingRow.Header("sd_h_exclude", getString(R.string.script_detail_group_exclude))
@@ -696,14 +695,14 @@ class UserScriptsActivity : FragmentActivity() {
             rows += SettingRow.ActionRow(
                 id = "sd_exclude_$idx",
                 title = rule,
-                onClick = { showEditRuleDialog(scriptId, true, idx, rule, excludes, overrides) }
+                onClick = { showEditRuleDialog(scriptId, true, idx, rule) }
             )
         }
         rows += SettingRow.ActionRow(
             id = "sd_add_exclude",
             title = getString(R.string.script_detail_add_exclude),
             iconRes = R.drawable.ic_sym_add,
-            onClick = { showAddRuleDialog(scriptId, true, excludes, overrides) }
+            onClick = { showAddRuleDialog(scriptId, true) }
         )
 
         rows += SettingRow.Header("sd_h_advanced", getString(R.string.script_detail_group_advanced))
@@ -722,9 +721,7 @@ class UserScriptsActivity : FragmentActivity() {
 
     private fun showAddRuleDialog(
         scriptId: String,
-        isExclude: Boolean,
-        currentList: List<String>,
-        overrides: UserScriptOverrides
+        isExclude: Boolean
     ) {
         val (field, input) = MaterialDialogInputs.createField(
             context = this,
@@ -737,14 +734,16 @@ class UserScriptsActivity : FragmentActivity() {
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val value = input.text?.toString()?.trim().orEmpty()
                 if (value.isNotEmpty()) {
-                    val next = currentList + value
-                    val updated = if (isExclude) {
-                        overrides.copy(excludesOverride = next)
-                    } else {
-                        overrides.copy(matchesOverride = next)
-                    }
                     lifecycleScope.launch {
-                        userScriptManager.updateScriptOverrides(scriptId, updated)
+                        userScriptManager.transformScriptOverrides(scriptId) { entity, ov ->
+                            if (isExclude) {
+                                val base = ov.excludesOverride ?: userScriptManager.decodeExcludes(entity)
+                                ov.copy(excludesOverride = base + value)
+                            } else {
+                                val base = ov.matchesOverride ?: userScriptManager.decodeMatches(entity)
+                                ov.copy(matchesOverride = base + value)
+                            }
+                        }
                     }
                 }
             }
@@ -756,9 +755,7 @@ class UserScriptsActivity : FragmentActivity() {
         scriptId: String,
         isExclude: Boolean,
         index: Int,
-        currentRule: String,
-        currentList: List<String>,
-        overrides: UserScriptOverrides
+        currentRule: String
     ) {
         val (field, input) = MaterialDialogInputs.createField(
             context = this,
@@ -770,32 +767,43 @@ class UserScriptsActivity : FragmentActivity() {
             .setView(MaterialDialogInputs.createContainer(this, field))
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val value = input.text?.toString()?.trim().orEmpty()
-                val next = currentList.toMutableList()
-                if (value.isEmpty()) {
-                    if (index in next.indices) next.removeAt(index)
-                } else {
-                    if (index in next.indices) next[index] = value
-                }
-                val updated = if (isExclude) {
-                    overrides.copy(excludesOverride = next)
-                } else {
-                    overrides.copy(matchesOverride = next)
-                }
                 lifecycleScope.launch {
-                    userScriptManager.updateScriptOverrides(scriptId, updated)
+                    userScriptManager.transformScriptOverrides(scriptId) { entity, ov ->
+                        val base = if (isExclude) {
+                            ov.excludesOverride ?: userScriptManager.decodeExcludes(entity)
+                        } else {
+                            ov.matchesOverride ?: userScriptManager.decodeMatches(entity)
+                        }
+                        val next = base.toMutableList()
+                        val targetIdx = if (index in next.indices && next[index] == currentRule) {
+                            index
+                        } else {
+                            next.indexOf(currentRule)
+                        }
+                        if (targetIdx in next.indices) {
+                            if (value.isEmpty()) next.removeAt(targetIdx) else next[targetIdx] = value
+                        }
+                        if (isExclude) ov.copy(excludesOverride = next) else ov.copy(matchesOverride = next)
+                    }
                 }
             }
             .setNeutralButton(R.string.download_action_delete) { _, _ ->
-                val next = currentList.toMutableList().apply {
-                    if (index in indices) removeAt(index)
-                }
-                val updated = if (isExclude) {
-                    overrides.copy(excludesOverride = next)
-                } else {
-                    overrides.copy(matchesOverride = next)
-                }
                 lifecycleScope.launch {
-                    userScriptManager.updateScriptOverrides(scriptId, updated)
+                    userScriptManager.transformScriptOverrides(scriptId) { entity, ov ->
+                        val base = if (isExclude) {
+                            ov.excludesOverride ?: userScriptManager.decodeExcludes(entity)
+                        } else {
+                            ov.matchesOverride ?: userScriptManager.decodeMatches(entity)
+                        }
+                        val next = base.toMutableList()
+                        val targetIdx = if (index in next.indices && next[index] == currentRule) {
+                            index
+                        } else {
+                            next.indexOf(currentRule)
+                        }
+                        if (targetIdx in next.indices) next.removeAt(targetIdx)
+                        if (isExclude) ov.copy(excludesOverride = next) else ov.copy(matchesOverride = next)
+                    }
                 }
             }
             .show()

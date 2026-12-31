@@ -12,10 +12,12 @@ import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.recyclerview.widget.DefaultItemAnimator
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
@@ -51,6 +53,10 @@ class HistoryFragment : Fragment() {
     private val searchQuery = MutableStateFlow("")
     private val selectedIds = LinkedHashSet<Long>()
     private var selectionModeActive = false
+    private var listItemAnimator: SimpleItemAnimator? = null
+    private var isShowingEmpty = false
+    private var hasRenderedInitialList = false
+    private var animatorRestoreToken = 0
     private lateinit var adapter: HistoryAdapter
 
     override fun onCreateView(
@@ -83,6 +89,8 @@ class HistoryFragment : Fragment() {
         )
         binding.historyRecyclerView.layoutManager = LinearLayoutManager(requireContext())
         binding.historyRecyclerView.adapter = adapter
+        listItemAnimator = DefaultItemAnimator().apply { supportsChangeAnimations = false }
+        binding.historyRecyclerView.itemAnimator = listItemAnimator
 
         binding.historySearchClearButton.setOnClickListener {
             binding.historySearchInput.setText("")
@@ -155,12 +163,50 @@ class HistoryFragment : Fragment() {
                         }
                     }
                 }.collect { filtered ->
+                    val b = _binding ?: return@collect
                     val items = HistoryTimeBucketer.group(filtered)
-                    adapter.submitList(items) {
-                        val b = _binding ?: return@submitList
-                        val isEmpty = items.isEmpty()
-                        b.emptyHistoryView.visibility = if (isEmpty) View.VISIBLE else View.GONE
-                        b.historyRecyclerView.visibility = if (isEmpty) View.GONE else View.VISIBLE
+                    if (items.isEmpty()) {
+                        val token = ++animatorRestoreToken
+                        b.historyRecyclerView.itemAnimator = null
+                        // Keep INVISIBLE (not GONE) so RecyclerView still runs layout and drains pending removals.
+                        b.historyRecyclerView.visibility = View.INVISIBLE
+                        b.emptyHistoryView.visibility = View.VISIBLE
+                        isShowingEmpty = true
+                        hasRenderedInitialList = true
+                        adapter.submitList(emptyList()) {
+                            val live = _binding ?: return@submitList
+                            live.historyRecyclerView.post {
+                                val latest = _binding ?: return@post
+                                if (animatorRestoreToken == token) {
+                                    latest.historyRecyclerView.itemAnimator = listItemAnimator
+                                }
+                            }
+                        }
+                    } else {
+                        val snapReveal = isShowingEmpty ||
+                            !hasRenderedInitialList ||
+                            b.historyRecyclerView.visibility != View.VISIBLE
+                        isShowingEmpty = false
+                        hasRenderedInitialList = true
+                        if (snapReveal) {
+                            val token = ++animatorRestoreToken
+                            b.historyRecyclerView.itemAnimator = null
+                            adapter.submitList(items) {
+                                val live = _binding ?: return@submitList
+                                if (adapter.currentList.isNotEmpty()) {
+                                    live.emptyHistoryView.visibility = View.GONE
+                                    live.historyRecyclerView.visibility = View.VISIBLE
+                                    live.historyRecyclerView.post {
+                                        val latest = _binding ?: return@post
+                                        if (animatorRestoreToken == token) {
+                                            latest.historyRecyclerView.itemAnimator = listItemAnimator
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
+                            adapter.submitList(items)
+                        }
                     }
                 }
             }
@@ -168,6 +214,10 @@ class HistoryFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        animatorRestoreToken++
+        listItemAnimator = null
+        isShowingEmpty = false
+        hasRenderedInitialList = false
         _binding = null
         super.onDestroyView()
     }
@@ -304,20 +354,45 @@ class HistoryFragment : Fragment() {
                 } else {
                     rowBinding.rowIcon.imageTintList = ColorStateList.valueOf(muted)
                     rowBinding.rowIcon.setImageResource(R.drawable.ic_sym_public)
+                    val boundUrl = item.url
                     iconJob = viewLifecycleOwner.lifecycleScope.launch {
-                        val loaded = faviconCache.getOrLoad(item.url)
-                        if (loaded != null && bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                        val loaded = faviconCache.getOrLoad(boundUrl)
+                        val pos = bindingAdapterPosition
+                        if (loaded != null &&
+                            pos != RecyclerView.NO_POSITION &&
+                            (getItem(pos) as? HistoryListItem.Entry)?.entity?.url == boundUrl
+                        ) {
                             rowBinding.rowIcon.imageTintList = null
                             rowBinding.rowIcon.setImageBitmap(loaded)
                         }
                     }
                 }
-                rowBinding.rowCard.setOnClickListener { onRowClick(item) }
-                rowBinding.rowCard.setOnLongClickListener {
-                    onRowLongClick(item)
-                    true
+                rowBinding.rowCard.setOnClickListener {
+                    val pos = bindingAdapterPosition
+                    val entry = if (pos != RecyclerView.NO_POSITION) {
+                        (getItem(pos) as? HistoryListItem.Entry)?.entity
+                    } else null
+                    if (entry != null) onRowClick(entry)
                 }
-                rowBinding.rowDeleteButton.setOnClickListener { onDelete(item) }
+                rowBinding.rowCard.setOnLongClickListener {
+                    val pos = bindingAdapterPosition
+                    val entry = if (pos != RecyclerView.NO_POSITION) {
+                        (getItem(pos) as? HistoryListItem.Entry)?.entity
+                    } else null
+                    if (entry != null) {
+                        onRowLongClick(entry)
+                        true
+                    } else {
+                        false
+                    }
+                }
+                rowBinding.rowDeleteButton.setOnClickListener {
+                    val pos = bindingAdapterPosition
+                    val entry = if (pos != RecyclerView.NO_POSITION) {
+                        (getItem(pos) as? HistoryListItem.Entry)?.entity
+                    } else null
+                    if (entry != null) onDelete(entry)
+                }
             }
 
             fun cancelIcon() {

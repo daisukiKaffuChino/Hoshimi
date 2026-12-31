@@ -31,6 +31,11 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
         holder.bind(getItem(position))
     }
 
+    override fun onViewRecycled(holder: MessageHolder) {
+        holder.cancelAnimations()
+        super.onViewRecycled(holder)
+    }
+
     inner class MessageHolder(private val binding: ItemAiMessageBinding) :
         RecyclerView.ViewHolder(binding.root) {
 
@@ -67,11 +72,15 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
             binding.aiMessageCard.layoutParams = cardLp
 
             binding.aiCopyButton.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                val latest = getItem(pos)
                 val cm = ctx.getSystemService(ClipboardManager::class.java)
-                cm?.setPrimaryClip(ClipData.newPlainText("Hoshimi AI", msg.content))
+                cm?.setPrimaryClip(ClipData.newPlainText("Hoshimi AI", latest.content))
                 Toast.makeText(ctx, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
             }
 
+            binding.aiReasoningChevron.animate().cancel()
             val reasoning = msg.reasoning
             if (!reasoning.isNullOrBlank()) {
                 val expanded = msg.id in expandedReasoningIds
@@ -91,15 +100,18 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
                 binding.aiReasoningBody.visibility = if (expanded) View.VISIBLE else View.GONE
                 binding.aiReasoningBody.text = reasoning
                 binding.aiReasoningToggleRow.setOnClickListener {
-                    if (msg.id in expandedReasoningIds) {
-                        expandedReasoningIds.remove(msg.id)
-                    } else {
-                        expandedReasoningIds.add(msg.id)
-                    }
                     val pos = bindingAdapterPosition
-                    if (pos != RecyclerView.NO_POSITION) notifyItemChanged(pos)
+                    if (pos == RecyclerView.NO_POSITION) return@setOnClickListener
+                    val latestId = getItem(pos).id
+                    if (latestId in expandedReasoningIds) {
+                        expandedReasoningIds.remove(latestId)
+                    } else {
+                        expandedReasoningIds.add(latestId)
+                    }
+                    notifyItemChanged(pos)
                 }
             } else {
+                binding.aiReasoningToggleRow.setOnClickListener(null)
                 binding.aiReasoningToggleRow.visibility = View.GONE
                 binding.aiReasoningBody.visibility = View.GONE
             }
@@ -111,6 +123,10 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
             } else {
                 msg.content
             }
+        }
+
+        fun cancelAnimations() {
+            binding.aiReasoningChevron.animate().cancel()
         }
     }
 

@@ -168,7 +168,8 @@ class TabListAdapter(
                     val boundUrl = record.url
                     iconJob = uiScope.launch {
                         val loaded = faviconCache.getOrLoad(boundUrl)
-                        if (loaded != null && bindingAdapterPosition != RecyclerView.NO_POSITION) {
+                        val pos = bindingAdapterPosition
+                        if (loaded != null && pos != RecyclerView.NO_POSITION && getItem(pos).record.url == boundUrl) {
                             binding.tabFavicon.imageTintList = null
                             binding.tabFavicon.setImageBitmap(loaded)
                         }
@@ -176,8 +177,18 @@ class TabListAdapter(
                 }
             }
 
-            binding.tabCard.setOnClickListener { onSelectTab(record.id) }
-            binding.tabCloseButton.setOnClickListener { onCloseTab(record.id) }
+            binding.tabCard.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onSelectTab(getItem(pos).record.id)
+                }
+            }
+            binding.tabCloseButton.setOnClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    onCloseTab(getItem(pos).record.id)
+                }
+            }
         }
 
         fun cancelIconJob() {

@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -68,6 +70,7 @@ class UserScriptManager @Inject constructor(
     private val okHttpClient: OkHttpClient
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val overridesMutex = Mutex()
 
     private val enabledScriptsRef = AtomicReference<List<LoadedUserScript>>(emptyList())
     private val _scriptsRevision = MutableStateFlow(0L)
@@ -147,27 +150,49 @@ class UserScriptManager @Inject constructor(
     fun decodeExcludes(entity: UserScriptEntity): List<String> =
         decodeStringList(entity.excludeMatches) + decodeStringList(entity.excludes)
 
-    suspend fun updateScriptOverrides(scriptId: String, overrides: UserScriptOverrides) =
-        withContext(Dispatchers.IO) {
-            val current = userScriptDao.getScriptById(scriptId) ?: return@withContext
+    suspend fun transformScriptOverrides(
+        scriptId: String,
+        transform: (UserScriptEntity, UserScriptOverrides) -> UserScriptOverrides
+    ) = withContext(Dispatchers.IO) {
+        overridesMutex.withLock {
+            val current = userScriptDao.getScriptById(scriptId) ?: return@withLock
+            val existing = UserScriptOverrides.fromJson(current.userOverrides)
+            val updated = transform(current, existing)
             userScriptDao.upsertScript(
                 current.copy(
-                    userOverrides = overrides.toJson(),
+                    userOverrides = updated.toJson(),
                     lastUpdatedAt = System.currentTimeMillis()
                 )
             )
             reloadAllEnabled()
         }
+    }
+
+    suspend fun updateScriptOverrides(scriptId: String, overrides: UserScriptOverrides) =
+        withContext(Dispatchers.IO) {
+            overridesMutex.withLock {
+                val current = userScriptDao.getScriptById(scriptId) ?: return@withLock
+                userScriptDao.upsertScript(
+                    current.copy(
+                        userOverrides = overrides.toJson(),
+                        lastUpdatedAt = System.currentTimeMillis()
+                    )
+                )
+                reloadAllEnabled()
+            }
+        }
 
     suspend fun resetScriptOverrides(scriptId: String) = withContext(Dispatchers.IO) {
-        val current = userScriptDao.getScriptById(scriptId) ?: return@withContext
-        userScriptDao.upsertScript(
-            current.copy(
-                userOverrides = null,
-                lastUpdatedAt = System.currentTimeMillis()
+        overridesMutex.withLock {
+            val current = userScriptDao.getScriptById(scriptId) ?: return@withLock
+            userScriptDao.upsertScript(
+                current.copy(
+                    userOverrides = null,
+                    lastUpdatedAt = System.currentTimeMillis()
+                )
             )
-        )
-        reloadAllEnabled()
+            reloadAllEnabled()
+        }
     }
 
     suspend fun getAllScriptsMatchingUrl(url: String): List<UserScriptEntity> =

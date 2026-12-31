@@ -39,14 +39,14 @@
             android:maxLines="1"
             android:textAppearance="@style/TextAppearance.Hoshimi.TitleLarge" />
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/settingsTextActionButton"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="@dimen/touch_target_min"
-            android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
-            android:textColor="@color/md_theme_error"
+        <ImageButton
+            android:id="@+id/settingsResetButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/site_opt_reset"
+            android:src="@drawable/ic_sym_restart_alt"
+            android:tint="@color/md_theme_onSurface"
             android:visibility="gone" />
 
         <ImageButton

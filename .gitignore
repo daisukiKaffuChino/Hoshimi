@@ -3,6 +3,7 @@
 .gradle/
 gradle-app.setting
 !gradle/wrapper/gradle-wrapper.jar
+/app/release/
 
 # Build outputs
 /build/

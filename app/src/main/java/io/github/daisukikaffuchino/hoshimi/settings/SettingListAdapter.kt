@@ -44,6 +44,11 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
     private fun getItem(position: Int): SettingRow = items[position]
 
+    private inline fun <reified T : SettingRow> currentRowAt(position: Int): T? {
+        if (position == RecyclerView.NO_POSITION || position !in items.indices) return null
+        return items[position] as? T
+    }
+
     fun submitList(newList: List<SettingRow>?, commitCallback: (() -> Unit)? = null) {
         val next = newList?.toList() ?: emptyList()
         val old = items
@@ -224,16 +229,18 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         }
     }
 
-    private class GleaningHolder(private val binding: ItemAboutGleaningBinding) :
+    private inner class GleaningHolder(private val binding: ItemAboutGleaningBinding) :
         RecyclerView.ViewHolder(binding.root) {
         fun bind(row: SettingRow.GleaningRow) {
             binding.gleaningContent.text = row.content
             binding.gleaningSource.text = "—— ${row.source}"
-            binding.root.setOnClickListener { row.onClick() }
+            binding.root.setOnClickListener {
+                currentRowAt<SettingRow.GleaningRow>(bindingAdapterPosition)?.onClick?.invoke()
+            }
         }
     }
 
-    private class SwitchHolder(private val binding: ItemSettingSwitchBinding) :
+    private inner class SwitchHolder(private val binding: ItemSettingSwitchBinding) :
         RecyclerView.ViewHolder(binding.root) {
         fun bind(row: SettingRow.SwitchRow) {
             binding.settingTitle.text = row.title
@@ -253,12 +260,22 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 binding.settingSwitch.isFocusable = row.enabled
                 if (row.enabled) {
                     binding.settingSwitch.setOnCheckedChangeListener { _, isChecked ->
-                        row.onToggle(isChecked)
+                        val latest = currentRowAt<SettingRow.SwitchRow>(bindingAdapterPosition)
+                            ?: return@setOnCheckedChangeListener
+                        if (latest.enabled) {
+                            latest.onToggle(isChecked)
+                        }
                     }
                     binding.root.isEnabled = true
                     binding.root.isClickable = true
                     binding.root.isFocusable = true
-                    binding.root.setOnClickListener { row.onRowClick.invoke() }
+                    binding.root.setOnClickListener {
+                        val latest = currentRowAt<SettingRow.SwitchRow>(bindingAdapterPosition)
+                            ?: return@setOnClickListener
+                        if (latest.enabled) {
+                            latest.onRowClick?.invoke()
+                        }
+                    }
                 } else {
                     binding.root.isEnabled = true
                     binding.root.isClickable = false
@@ -273,9 +290,12 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 binding.root.isFocusable = row.enabled
                 if (row.enabled) {
                     binding.root.setOnClickListener {
+                        val latest = currentRowAt<SettingRow.SwitchRow>(bindingAdapterPosition)
+                            ?: return@setOnClickListener
+                        if (!latest.enabled) return@setOnClickListener
                         val next = !binding.settingSwitch.isChecked
                         binding.settingSwitch.isChecked = next
-                        row.onToggle(next)
+                        latest.onToggle(next)
                     }
                 } else {
                     binding.root.setOnClickListener(null)
@@ -285,8 +305,14 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             if (row.onLongClick != null) {
                 binding.root.isLongClickable = true
                 binding.root.setOnLongClickListener {
-                    row.onLongClick.invoke()
-                    true
+                    val latest = currentRowAt<SettingRow.SwitchRow>(bindingAdapterPosition)
+                    val handler = latest?.onLongClick
+                    if (handler != null) {
+                        handler.invoke()
+                        true
+                    } else {
+                        false
+                    }
                 }
             } else {
                 binding.root.setOnLongClickListener(null)
@@ -295,7 +321,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         }
     }
 
-    private class ActionHolder(private val binding: ItemSettingActionBinding) :
+    private inner class ActionHolder(private val binding: ItemSettingActionBinding) :
         RecyclerView.ViewHolder(binding.root) {
         fun bindAction(row: SettingRow.ActionRow) {
             val ctx = binding.root.context
@@ -342,7 +368,12 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 restoreRippleBackground(binding.root)
                 binding.root.isClickable = true
                 binding.root.isFocusable = true
-                binding.root.setOnClickListener { row.onClick() }
+                binding.root.setOnClickListener {
+                    val latest = currentRowAt<SettingRow.ActionRow>(bindingAdapterPosition)
+                    if (latest != null && latest.clickable && latest.enabled) {
+                        latest.onClick()
+                    }
+                }
             } else {
                 binding.root.setOnClickListener(null)
                 binding.root.isClickable = false
@@ -363,13 +394,16 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 binding.root.isClickable = true
                 binding.root.isFocusable = true
                 binding.root.setOnClickListener {
-                    MaterialDialogChoices.showSingleChoice(
-                        context = binding.root.context,
-                        title = row.title,
-                        options = row.options,
-                        selectedIndex = row.selectedIndex,
-                        onSelected = row.onSelected
-                    )
+                    val latest = currentRowAt<SettingRow.SingleChoiceRow>(bindingAdapterPosition)
+                    if (latest != null && latest.enabled) {
+                        MaterialDialogChoices.showSingleChoice(
+                            context = binding.root.context,
+                            title = latest.title,
+                            options = latest.options,
+                            selectedIndex = latest.selectedIndex,
+                            onSelected = latest.onSelected
+                        )
+                    }
                 }
             } else {
                 binding.root.setOnClickListener(null)
@@ -396,7 +430,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         }
     }
 
-    private class SliderHolder(private val binding: ItemSettingSliderBinding) :
+    private inner class SliderHolder(private val binding: ItemSettingSliderBinding) :
         RecyclerView.ViewHolder(binding.root) {
         fun bind(row: SettingRow.SliderRow) {
             binding.settingTitle.text = row.title
@@ -420,12 +454,16 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
             if (row.enabled) {
                 binding.settingSlider.addOnChangeListener { _, value, _ ->
-                    binding.settingValueLabel.text = "${value.toInt()}${row.unitSuffix}"
+                    val suffix = currentRowAt<SettingRow.SliderRow>(bindingAdapterPosition)?.unitSuffix.orEmpty()
+                    binding.settingValueLabel.text = "${value.toInt()}${suffix}"
                 }
                 binding.settingSlider.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
                     override fun onStartTrackingTouch(slider: Slider) = Unit
                     override fun onStopTrackingTouch(slider: Slider) {
-                        row.onCommitted(slider.value.toInt())
+                        val latest = currentRowAt<SettingRow.SliderRow>(bindingAdapterPosition)
+                        if (latest != null && latest.enabled) {
+                            latest.onCommitted(slider.value.toInt())
+                        }
                     }
                 })
             }

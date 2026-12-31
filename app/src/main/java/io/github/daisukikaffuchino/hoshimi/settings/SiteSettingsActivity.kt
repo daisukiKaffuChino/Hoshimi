@@ -73,9 +73,9 @@ class SiteSettingsActivity : FragmentActivity() {
 
         binding.settingsTitle.text = getString(R.string.site_settings_header_title)
         binding.settingsBackButton.setOnClickListener { finish() }
-        binding.settingsTextActionButton.visibility = View.VISIBLE
-        binding.settingsTextActionButton.setText(R.string.site_opt_reset_short)
-        binding.settingsTextActionButton.setOnClickListener { confirmResetSiteSettings() }
+        binding.settingsResetButton.visibility = View.VISIBLE
+        binding.settingsResetButton.tooltipText = getString(R.string.site_opt_reset)
+        binding.settingsResetButton.setOnClickListener { confirmResetSiteSettings() }
 
         binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.settingsRecyclerView.adapter = adapter
@@ -124,7 +124,6 @@ class SiteSettingsActivity : FragmentActivity() {
     ): List<SettingRow> {
         val masterEnabled = override != null && override.enabled
         val effective = SiteSettingsResolver.resolve(domain, global, override)
-        val current = override ?: SiteConfig(enabled = true)
         val uaLabel = effective.userAgent?.takeIf { it.isNotBlank() }
             ?: getString(R.string.site_opt_ua_default)
         val textSizeSuffix = if (override?.textSize == null || !masterEnabled) "% (默认)" else "%"
@@ -135,7 +134,7 @@ class SiteSettingsActivity : FragmentActivity() {
                 title = getString(R.string.site_opt_enable_for_domain, domain),
                 checked = masterEnabled,
                 onToggle = { enabled ->
-                    saveOverride((override ?: SiteConfig()).copy(enabled = enabled))
+                    updateOverride { existing -> (existing ?: SiteConfig()).copy(enabled = enabled) }
                 }
             ),
 
@@ -148,42 +147,62 @@ class SiteSettingsActivity : FragmentActivity() {
                 max = 250,
                 step = 5,
                 unitSuffix = textSizeSuffix,
-                onCommitted = { v -> saveOverride(current.copy(enabled = true, textSize = v)) },
+                onCommitted = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, textSize = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.ActionRow(
                 id = "site_ua",
                 title = getString(R.string.site_opt_user_agent),
                 summary = uaLabel,
-                onClick = { showUserAgentDialog(current) },
+                onClick = { showUserAgentDialog() },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_js",
                 title = getString(R.string.site_opt_javascript),
                 checked = effective.javascript,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, javascript = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, javascript = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_cookies",
                 title = getString(R.string.site_opt_cookies),
                 checked = effective.cookies,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, cookies = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, cookies = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_images",
                 title = getString(R.string.site_opt_images),
                 checked = effective.images,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, images = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, images = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_desktop",
                 title = getString(R.string.site_opt_desktop),
                 checked = effective.desktopMode,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, desktopMode = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, desktopMode = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
 
@@ -192,7 +211,11 @@ class SiteSettingsActivity : FragmentActivity() {
                 id = "site_adblock",
                 title = getString(R.string.site_opt_adblock),
                 checked = effective.adBlock,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, adBlock = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, adBlock = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.ActionRow(
@@ -210,28 +233,44 @@ class SiteSettingsActivity : FragmentActivity() {
                 id = "site_popups",
                 title = getString(R.string.site_opt_popups),
                 checked = effective.popups,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, popups = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, popups = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_redirect",
                 title = getString(R.string.site_opt_redirect),
                 checked = effective.pageRedirection,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, pageRedirection = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, pageRedirection = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_open_app",
                 title = getString(R.string.site_opt_open_app),
                 checked = effective.openApp,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, openApp = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, openApp = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_back_no_reload",
                 title = getString(R.string.site_opt_back_no_reload),
                 checked = effective.goBackWithoutReloading,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, goBackWithoutReloading = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, goBackWithoutReloading = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
 
@@ -240,38 +279,55 @@ class SiteSettingsActivity : FragmentActivity() {
                 id = "site_location",
                 title = getString(R.string.site_opt_location),
                 checked = effective.location,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, location = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, location = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_camera",
                 title = getString(R.string.site_opt_camera),
                 checked = effective.camera,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, camera = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, camera = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_microphone",
                 title = getString(R.string.site_opt_microphone),
                 checked = effective.microphone,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, microphone = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, microphone = v)
+                    }
+                },
                 enabled = masterEnabled
             ),
             SettingRow.SwitchRow(
                 id = "site_clipboard",
                 title = getString(R.string.site_opt_clipboard),
                 checked = effective.clipboard,
-                onToggle = { v -> saveOverride(current.copy(enabled = true, clipboard = v)) },
+                onToggle = { v ->
+                    updateOverride { existing ->
+                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, clipboard = v)
+                    }
+                },
                 enabled = masterEnabled
             )
         )
     }
 
-    private fun showUserAgentDialog(current: SiteConfig) {
+    private fun showUserAgentDialog() {
+        val currentUa = siteConfigRepository.getOverrideSync(domain)?.userAgent.orEmpty()
         val (field, input) = MaterialDialogInputs.createField(
             context = this,
             hint = getString(R.string.site_opt_ua_hint),
-            initialValue = current.userAgent.orEmpty()
+            initialValue = currentUa
         )
         val wrapper = MaterialDialogInputs.createContainer(this, field)
         MaterialAlertDialogBuilder(this)
@@ -279,18 +335,22 @@ class SiteSettingsActivity : FragmentActivity() {
             .setView(wrapper)
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val value = input.text?.toString()?.trim().takeUnless { it.isNullOrEmpty() }
-                saveOverride(current.copy(enabled = true, userAgent = value))
+                updateOverride { existing ->
+                    (existing ?: SiteConfig(enabled = true)).copy(enabled = true, userAgent = value)
+                }
             }
             .setNeutralButton(R.string.site_opt_ua_default) { _, _ ->
-                saveOverride(current.copy(enabled = true, userAgent = null))
+                updateOverride { existing ->
+                    (existing ?: SiteConfig(enabled = true)).copy(enabled = true, userAgent = null)
+                }
             }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 
-    private fun saveOverride(updated: SiteConfig) {
+    private fun updateOverride(transform: (SiteConfig?) -> SiteConfig) {
         lifecycleScope.launch {
-            siteConfigRepository.saveOverride(domain, updated)
+            siteConfigRepository.updateOverride(domain, transform)
             eventBus.emit(BrowserTransientEvent.SiteConfigUpdated(domain))
         }
     }

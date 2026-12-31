@@ -29,6 +29,7 @@ import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockResourceType
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityNetworkLogBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemNetworkLogBinding
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
+import io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
@@ -212,11 +213,7 @@ class NetworkLogActivity : FragmentActivity() {
             }
             lifecycleScope.launch {
                 downloadCoordinator.enqueue(url = entry.url, headers = headers)
-                Toast.makeText(
-                    this@NetworkLogActivity,
-                    R.string.network_log_download_queued_toast,
-                    Toast.LENGTH_SHORT
-                ).show()
+                DownloadSnackbarHelper.showDownloadStarted(this@NetworkLogActivity)
             }
         }
         actions += getString(R.string.network_log_action_copy) to {
@@ -287,10 +284,20 @@ class NetworkLogActivity : FragmentActivity() {
                 }
 
                 b.logUrl.text = item.url
-                b.root.setOnClickListener { onItemAction(item) }
+                b.root.setOnClickListener {
+                    val pos = bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        onItemAction(getItem(pos))
+                    }
+                }
                 b.root.setOnLongClickListener {
-                    onItemAction(item)
-                    true
+                    val pos = bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        onItemAction(getItem(pos))
+                        true
+                    } else {
+                        false
+                    }
                 }
             }
         }

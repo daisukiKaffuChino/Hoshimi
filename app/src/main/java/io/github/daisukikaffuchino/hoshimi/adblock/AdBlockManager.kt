@@ -16,6 +16,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -50,6 +52,7 @@ class AdBlockManager @Inject constructor(
     private val okHttpClient: OkHttpClient
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val subscriptionMutex = Mutex()
     private val subscriptionDir = File(context.filesDir, "adblock")
     private val snapshotRef = AtomicReference(CompiledAdBlockSnapshot.EMPTY)
 
@@ -318,14 +321,35 @@ class AdBlockManager @Inject constructor(
         return outcome != SyncOutcome.FAILED
     }
 
+    suspend fun setSubscriptionEnabled(recordId: Long, enabled: Boolean) {
+        val changed = subscriptionMutex.withLock {
+            withContext(Dispatchers.IO) {
+                val record = settingRecordDao.getById(recordId) ?: return@withContext false
+                val newFlag = if (enabled) {
+                    record.flag and FLAG_DISABLED.inv()
+                } else {
+                    record.flag or FLAG_DISABLED
+                }
+                if (newFlag == record.flag) return@withContext false
+                settingRecordDao.upsert(record.copy(flag = newFlag, updatedAt = System.currentTimeMillis()))
+                true
+            }
+        }
+        if (changed) {
+            reloadRules()
+        }
+    }
+
     suspend fun toggleSubscriptionEnabled(record: SettingRecordEntity) {
         val toggledFlag = if ((record.flag and FLAG_DISABLED) == 0) {
             record.flag or FLAG_DISABLED
         } else {
             record.flag and FLAG_DISABLED.inv()
         }
-        withContext(Dispatchers.IO) {
-            settingRecordDao.upsert(record.copy(flag = toggledFlag, updatedAt = System.currentTimeMillis()))
+        subscriptionMutex.withLock {
+            withContext(Dispatchers.IO) {
+                settingRecordDao.upsert(record.copy(flag = toggledFlag, updatedAt = System.currentTimeMillis()))
+            }
         }
         reloadRules()
     }

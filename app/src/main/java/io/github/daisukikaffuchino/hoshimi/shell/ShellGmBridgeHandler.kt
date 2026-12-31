@@ -21,6 +21,7 @@ import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridgeListener
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
+import io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
@@ -227,11 +228,7 @@ class ShellGmBridgeHandler(
         activity.lifecycleScope.launch {
             val resolvedName = fileName.ifBlank { ChunkPlanner.resolveFileName(url, null, null) }
             downloadCoordinator.enqueue(url = url, suggestedName = resolvedName, headers = headers)
-            Toast.makeText(
-                activity,
-                activity.getString(R.string.download_enqueued_toast, resolvedName),
-                Toast.LENGTH_SHORT
-            ).show()
+            DownloadSnackbarHelper.showDownloadStarted(activity, resolvedName)
         }
     }
 

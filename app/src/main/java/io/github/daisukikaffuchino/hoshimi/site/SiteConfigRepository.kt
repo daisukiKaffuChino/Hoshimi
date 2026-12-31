@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -21,25 +23,42 @@ import javax.inject.Singleton
 /**
  * In-memory reactive mirror of the Room `conf` table so per-site configuration lookups on
  * WebView callbacks execute lock-free in O(1) without blocking the UI/JS thread.
+ *
+ * Writes are serialized with [writeMutex] so rapid or concurrent updates across fields
+ * never overwrite each other.
  */
 @Singleton
-class SiteConfigRepository @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val siteConfDao: SiteConfDao
+class SiteConfigRepository internal constructor(
+    private val siteConfDao: SiteConfDao,
+    private val isWifiConnectedProvider: () -> Boolean,
+    observeOnInit: Boolean
 ) {
+    @Inject
+    constructor(
+        @ApplicationContext context: Context,
+        siteConfDao: SiteConfDao
+    ) : this(
+        siteConfDao = siteConfDao,
+        isWifiConnectedProvider = { NetworkStateHelper.isWifiConnected(context) },
+        observeOnInit = true
+    )
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val writeMutex = Mutex()
     private val _configsByDomain = MutableStateFlow<Map<String, SiteConfig>>(emptyMap())
     val configsByDomain: StateFlow<Map<String, SiteConfig>> = _configsByDomain.asStateFlow()
 
     init {
-        scope.launch {
-            siteConfDao.observeAll().collect { rows ->
-                val mapped = LinkedHashMap<String, SiteConfig>(rows.size)
-                rows.forEach { entity ->
-                    runCatching { SiteConfig.fromJson(entity.data) }
-                        .onSuccess { mapped[entity.domain.lowercase()] = it }
+        if (observeOnInit) {
+            scope.launch {
+                siteConfDao.observeAll().collect { rows ->
+                    val mapped = LinkedHashMap<String, SiteConfig>(rows.size)
+                    rows.forEach { entity ->
+                        runCatching { SiteConfig.fromJson(entity.data) }
+                            .onSuccess { mapped[entity.domain.lowercase()] = it }
+                    }
+                    _configsByDomain.value = mapped
                 }
-                _configsByDomain.value = mapped
             }
         }
     }
@@ -56,15 +75,37 @@ class SiteConfigRepository @Inject constructor(
             domain = domain,
             global = global,
             override = override,
-            isWifiConnected = NetworkStateHelper.isWifiConnected(context)
+            isWifiConnected = isWifiConnectedProvider()
         )
+    }
+
+    suspend fun updateOverride(
+        domain: String,
+        transform: (SiteConfig?) -> SiteConfig
+    ): SiteConfig? {
+        val normalized = domain.trim().lowercase()
+        if (normalized.isEmpty()) return null
+        return withContext(Dispatchers.IO) {
+            writeMutex.withLock {
+                val existing = siteConfDao.getByDomain(normalized)
+                    ?.let { runCatching { SiteConfig.fromJson(it.data) }.getOrNull() }
+                    ?: _configsByDomain.value[normalized]
+                val updated = transform(existing)
+                siteConfDao.upsert(SiteConfEntity(domain = normalized, data = updated.toJson()))
+                _configsByDomain.value = _configsByDomain.value + (normalized to updated)
+                updated
+            }
+        }
     }
 
     suspend fun saveOverride(domain: String, config: SiteConfig) {
         val normalized = domain.trim().lowercase()
         if (normalized.isEmpty()) return
         withContext(Dispatchers.IO) {
-            siteConfDao.upsert(SiteConfEntity(domain = normalized, data = config.toJson()))
+            writeMutex.withLock {
+                siteConfDao.upsert(SiteConfEntity(domain = normalized, data = config.toJson()))
+                _configsByDomain.value = _configsByDomain.value + (normalized to config)
+            }
         }
     }
 
@@ -72,7 +113,10 @@ class SiteConfigRepository @Inject constructor(
         val normalized = domain.trim().lowercase()
         if (normalized.isEmpty()) return
         withContext(Dispatchers.IO) {
-            siteConfDao.deleteByDomain(normalized)
+            writeMutex.withLock {
+                siteConfDao.deleteByDomain(normalized)
+                _configsByDomain.value = _configsByDomain.value - normalized
+            }
         }
     }
 }
