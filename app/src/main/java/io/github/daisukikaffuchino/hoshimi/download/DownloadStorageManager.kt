@@ -35,7 +35,7 @@ interface DownloadWriteTarget {
 
 @Singleton
 class DownloadStorageManager @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
     private val resolver: ContentResolver = context.contentResolver
     private val safTempDir: File = File(context.cacheDir, "downloads")

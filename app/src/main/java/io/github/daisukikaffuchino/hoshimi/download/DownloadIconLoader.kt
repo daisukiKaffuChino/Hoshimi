@@ -1,8 +1,11 @@
 package io.github.daisukikaffuchino.hoshimi.download
 
 import android.content.Context
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.util.LruCache
 import androidx.annotation.DrawableRes
 import io.github.daisukikaffuchino.hoshimi.R
@@ -71,7 +74,7 @@ object DownloadIconLoader {
             runCatching {
                 context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
                     val fdPath = "/proc/self/fd/${pfd.fd}"
-                    val packageInfo = pm.getPackageArchiveInfo(fdPath, 0) ?: return@use null
+                    val packageInfo = getArchiveInfoCompat(pm, fdPath) ?: return@use null
                     val appInfo = packageInfo.applicationInfo ?: return@use null
                     appInfo.sourceDir = fdPath
                     appInfo.publicSourceDir = fdPath
@@ -84,7 +87,7 @@ object DownloadIconLoader {
             val file = File(filePath)
             if (!file.isFile) return null
             runCatching {
-                val packageInfo = pm.getPackageArchiveInfo(file.absolutePath, 0) ?: return@runCatching null
+                val packageInfo = getArchiveInfoCompat(pm, file.absolutePath) ?: return@runCatching null
                 val appInfo = packageInfo.applicationInfo ?: return@runCatching null
                 appInfo.sourceDir = file.absolutePath
                 appInfo.publicSourceDir = file.absolutePath
@@ -92,4 +95,12 @@ object DownloadIconLoader {
             }.getOrNull()
         }
     }
+
+    private fun getArchiveInfoCompat(pm: PackageManager, archivePath: String): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(archivePath, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(archivePath, 0)
+        }
 }

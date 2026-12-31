@@ -25,7 +25,6 @@ class DownloadSpeedTracker(
     fun recordProgress(
         taskId: Long,
         downloadedBytes: Long,
-        @Suppress("UNUSED_PARAMETER") totalBytes: Long = -1L,
         nowMs: Long = System.currentTimeMillis()
     ) {
         val safeBytes = downloadedBytes.coerceAtLeast(0L)

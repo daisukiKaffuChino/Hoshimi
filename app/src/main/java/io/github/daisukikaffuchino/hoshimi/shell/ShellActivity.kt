@@ -396,9 +396,14 @@ class ShellActivity : FragmentActivity(),
         super.onCreate(savedInstanceState)
         if (!OnboardingStore.isCompleted(this)) {
             startActivity(WelcomeActivity.createIntent(this, forwardIntent = intent))
-            @Suppress("DEPRECATION")
-            overridePendingTransition(0, 0)
-            finish()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+                finish()
+            } else {
+                finish()
+                @Suppress("DEPRECATION")
+                overridePendingTransition(0, 0)
+            }
             return
         }
         appliedThemeColorId = NipponThemeColors.getCachedId(this)

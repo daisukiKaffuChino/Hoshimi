@@ -47,7 +47,7 @@ data class SubscriptionSyncSummary(
  */
 @Singleton
 class AdBlockManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val settingRecordDao: SettingRecordDao,
     private val okHttpClient: OkHttpClient
 ) {

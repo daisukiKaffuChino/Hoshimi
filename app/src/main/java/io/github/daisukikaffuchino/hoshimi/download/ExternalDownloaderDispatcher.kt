@@ -19,7 +19,7 @@ data class ExternalDownloaderApp(
  */
 @Singleton
 class ExternalDownloaderDispatcher @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
     fun discoverInstalled(): List<ExternalDownloaderApp> {
         val pm = context.packageManager

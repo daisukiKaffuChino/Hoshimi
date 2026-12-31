@@ -35,8 +35,8 @@ class DownloadCoordinator @Inject constructor(
     val speedsFlow: StateFlow<Map<Long, Long>> = speedTracker.speedsFlow
     internal var taskRunner: suspend (Long) -> Unit = { taskId ->
         try {
-            chunkDownloader.executeTask(taskId) { downloaded, total ->
-                speedTracker.recordProgress(taskId, downloaded, total)
+            chunkDownloader.executeTask(taskId) { downloaded, _ ->
+                speedTracker.recordProgress(taskId, downloaded)
             }
         } finally {
             speedTracker.clear(taskId)

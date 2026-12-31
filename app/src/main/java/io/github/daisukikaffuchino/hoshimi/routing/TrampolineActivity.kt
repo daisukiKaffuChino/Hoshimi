@@ -2,6 +2,7 @@ package io.github.daisukikaffuchino.hoshimi.routing
 
 import android.content.Intent
 import android.nfc.NfcAdapter
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
@@ -70,7 +71,12 @@ class TrampolineActivity : ComponentActivity() {
                             )
                         )
                         finish()
-                        overridePendingTransition(0, 0)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                            overrideActivityTransition(OVERRIDE_TRANSITION_CLOSE, 0, 0)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            overridePendingTransition(0, 0)
+                        }
                         return
                     }
                     isAllowedExternalContent -> dataString

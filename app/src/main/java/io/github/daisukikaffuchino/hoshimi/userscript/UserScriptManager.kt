@@ -63,7 +63,7 @@ data class RegisteredMenuCommand(
  */
 @Singleton
 class UserScriptManager @Inject constructor(
-    @ApplicationContext private val appContext: Context,
+    @param:ApplicationContext private val appContext: Context,
     private val preferences: BrowserPreferences,
     private val userScriptDao: UserScriptDao,
     private val storage: UserScriptStorage,

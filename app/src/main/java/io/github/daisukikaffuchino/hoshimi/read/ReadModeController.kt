@@ -15,7 +15,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ReadModeController @Inject constructor(
-    @ApplicationContext private val context: Context
+    @param:ApplicationContext private val context: Context
 ) {
     data class ExtractionResult(val active: Boolean, val nextUrl: String)
 

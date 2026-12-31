@@ -55,7 +55,7 @@ data class RestoreResult(
  */
 @Singleton
 class ZipBackupManager @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val database: HoshimiDatabase,
     private val bookmarkDao: BookmarkDao,
     private val siteConfDao: SiteConfDao,

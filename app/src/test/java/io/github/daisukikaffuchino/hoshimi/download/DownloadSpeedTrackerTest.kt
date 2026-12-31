@@ -10,19 +10,19 @@ class DownloadSpeedTrackerTest {
     @Test
     fun `records ema smoothed speed and clears cleanly`() {
         val tracker = DownloadSpeedTracker(minSampleIntervalMs = 400L)
-        tracker.recordProgress(taskId = 1L, downloadedBytes = 0L, totalBytes = 10_000L, nowMs = 1_000L)
+        tracker.recordProgress(taskId = 1L, downloadedBytes = 0L, nowMs = 1_000L)
         assertTrue(tracker.speedsFlow.value.isEmpty())
 
         // Too soon (< 400ms), ignored.
-        tracker.recordProgress(taskId = 1L, downloadedBytes = 500L, totalBytes = 10_000L, nowMs = 1_200L)
+        tracker.recordProgress(taskId = 1L, downloadedBytes = 500L, nowMs = 1_200L)
         assertTrue(tracker.speedsFlow.value.isEmpty())
 
         // First real sample: 1000 bytes in 500ms => 2000 B/s.
-        tracker.recordProgress(taskId = 1L, downloadedBytes = 1_000L, totalBytes = 10_000L, nowMs = 1_500L)
+        tracker.recordProgress(taskId = 1L, downloadedBytes = 1_000L, nowMs = 1_500L)
         assertEquals(2_000L, tracker.speedsFlow.value[1L])
 
         // Second sample: 2000 bytes in 500ms => 4000 B/s -> EMA = 0.6*2000 + 0.4*4000 = 2800 B/s.
-        tracker.recordProgress(taskId = 1L, downloadedBytes = 3_000L, totalBytes = 10_000L, nowMs = 2_000L)
+        tracker.recordProgress(taskId = 1L, downloadedBytes = 3_000L, nowMs = 2_000L)
         assertEquals(2_800L, tracker.speedsFlow.value[1L])
 
         tracker.clear(1L)
@@ -32,11 +32,11 @@ class DownloadSpeedTrackerTest {
     @Test
     fun `resets baseline when downloaded bytes drop on stream restart`() {
         val tracker = DownloadSpeedTracker(minSampleIntervalMs = 400L)
-        tracker.recordProgress(taskId = 7L, downloadedBytes = 5_000L, totalBytes = 10_000L, nowMs = 1_000L)
-        tracker.recordProgress(taskId = 7L, downloadedBytes = 7_000L, totalBytes = 10_000L, nowMs = 1_500L)
+        tracker.recordProgress(taskId = 7L, downloadedBytes = 5_000L, nowMs = 1_000L)
+        tracker.recordProgress(taskId = 7L, downloadedBytes = 7_000L, nowMs = 1_500L)
         assertEquals(4_000L, tracker.speedsFlow.value[7L])
 
-        tracker.recordProgress(taskId = 7L, downloadedBytes = 0L, totalBytes = 10_000L, nowMs = 1_600L)
+        tracker.recordProgress(taskId = 7L, downloadedBytes = 0L, nowMs = 1_600L)
         assertNull(tracker.speedsFlow.value[7L])
     }
 

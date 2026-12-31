@@ -28,7 +28,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class BlobDownloadController @Inject constructor(
-    @ApplicationContext private val context: Context,
+    @param:ApplicationContext private val context: Context,
     private val storageManager: DownloadStorageManager,
     private val downloadDao: DownloadDao,
     private val preferences: BrowserPreferences

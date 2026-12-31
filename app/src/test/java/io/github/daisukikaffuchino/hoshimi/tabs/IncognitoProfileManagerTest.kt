@@ -46,11 +46,11 @@ class IncognitoProfileManagerTest {
     @Test
     fun deleteStaleProfileIfNeededRespectsDirtyFlagWithoutTouchingBackend() {
         var backendTouched = false
-        var dirty = false
+        var isDirtyFlag = false
         val flagStore = object : IncognitoDirtyFlagStore {
-            override fun isDirty(): Boolean = dirty
-            override fun setDirty(value: Boolean) {
-                dirty = value
+            override fun isDirty(): Boolean = isDirtyFlag
+            override fun setDirty(dirty: Boolean) {
+                isDirtyFlag = dirty
             }
         }
         val backend = object : IncognitoProfileBackend {
@@ -79,10 +79,10 @@ class IncognitoProfileManagerTest {
         assertFalse(backendTouched)
 
         // Dirty flag: deletes stale profile and clears dirty flag
-        dirty = true
+        isDirtyFlag = true
         assertTrue(manager.deleteStaleProfileIfNeeded())
         assertTrue(backendTouched)
-        assertFalse(dirty)
+        assertFalse(isDirtyFlag)
     }
 
     @Test
