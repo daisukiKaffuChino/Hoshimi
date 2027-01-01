@@ -52,6 +52,15 @@
         </LinearLayout>
 
         <ImageButton
+            android:id="@+id/aiNewThreadButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/ai_new_thread"
+            android:src="@drawable/ic_sym_add"
+            android:tint="@color/md_theme_onSurface" />
+
+        <ImageButton
             android:id="@+id/aiThreadsButton"
             style="@style/Widget.Hoshimi.ToolbarIconButton"
             android:layout_width="@dimen/touch_target_min"

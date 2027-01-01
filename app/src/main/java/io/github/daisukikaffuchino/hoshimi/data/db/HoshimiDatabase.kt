@@ -2,8 +2,6 @@ package io.github.daisukikaffuchino.hoshimi.data.db
 
 import androidx.room.Database
 import androidx.room.RoomDatabase
-import androidx.room.migration.Migration
-import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.AiDao
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.BookmarkDao
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.DownloadDao
@@ -63,16 +61,5 @@ abstract class HoshimiDatabase : RoomDatabase() {
 
     companion object {
         const val DATABASE_NAME = "hoshimi.db"
-
-        val MIGRATION_1_2 = object : Migration(1, 2) {
-            override fun migrate(db: SupportSQLiteDatabase) {
-                db.execSQL(
-                    "ALTER TABLE bookmark_items ADD COLUMN pinned_to_home INTEGER NOT NULL DEFAULT 0"
-                )
-                db.execSQL(
-                    "UPDATE bookmark_items SET pinned_to_home = 1 WHERE folder_id IS NULL"
-                )
-            }
-        }
     }
 }

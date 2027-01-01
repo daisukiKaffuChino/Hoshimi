@@ -107,12 +107,12 @@ object SiteSettingsResolver {
         val globalImages = when (global.imageLoadMode) {
             BrowserSettingsSnapshot.IMAGE_MODE_NONE -> false
             BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY -> isWifiConnected
-            else -> global.loadImages
+            else -> true
         }
         val globalCookiePolicy = when (global.cookiePolicy) {
             BrowserSettingsSnapshot.COOKIE_BLOCK_THIRD_PARTY -> CookiePolicy.BLOCK_THIRD_PARTY
             BrowserSettingsSnapshot.COOKIE_BLOCK_ALL -> CookiePolicy.BLOCK
-            else -> if (global.acceptCookies) CookiePolicy.ALLOW else CookiePolicy.BLOCK
+            else -> CookiePolicy.ALLOW
         }
         return EffectiveSiteConfig(
             domain = domain,

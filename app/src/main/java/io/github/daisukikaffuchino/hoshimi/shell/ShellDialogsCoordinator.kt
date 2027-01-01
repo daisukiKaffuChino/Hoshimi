@@ -152,10 +152,7 @@ class ShellDialogsCoordinator(
                         preferences.setImageLoadMode(idx)
                     }
                     onUpdateGlobalSettings(
-                        globalSettingsProvider().copy(
-                            imageLoadMode = idx,
-                            loadImages = idx != BrowserSettingsSnapshot.IMAGE_MODE_NONE
-                        )
+                        globalSettingsProvider().copy(imageLoadMode = idx)
                     )
                     tabManagerProvider().reapplySiteConfigToActiveTab(targetDomain = null, reload = true)
                     Toast.makeText(activity, options[idx], Toast.LENGTH_SHORT).show()

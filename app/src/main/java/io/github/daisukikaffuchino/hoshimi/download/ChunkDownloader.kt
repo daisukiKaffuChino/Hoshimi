@@ -1,5 +1,9 @@
 package io.github.daisukikaffuchino.hoshimi.download
 
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.DownloadDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.DownloadChunkEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.DownloadTaskEntity
@@ -12,6 +16,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -20,7 +25,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
-import java.io.IOException
 import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -34,11 +38,15 @@ import javax.inject.Singleton
  */
 @Singleton
 class ChunkDownloader @Inject constructor(
+    @param:ApplicationContext private val context: Context,
     @param:DownloadOkHttpClient private val okHttpClient: OkHttpClient,
     private val downloadDao: DownloadDao,
     private val storageManager: DownloadStorageManager,
     private val preferences: BrowserPreferences
 ) {
+    internal var hasValidatedNetworkProvider: () -> Boolean = {
+        isValidatedNetworkAvailable(context)
+    }
     internal var safTreeUriProvider: suspend () -> String? = {
         preferences.settingsFlow.first().downloadTreeUri.takeIf { it.isNotBlank() }
     }
@@ -62,6 +70,7 @@ class ChunkDownloader @Inject constructor(
 
     suspend fun executeTask(
         taskId: Long,
+        onWaitingForNetwork: (Long) -> Unit = {},
         onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
     ) = executeTaskInternal(
         taskId = taskId,
@@ -69,12 +78,23 @@ class ChunkDownloader @Inject constructor(
         downloadDao = downloadDao,
         safTreeUriProvider = safTreeUriProvider,
         targetFactory = targetFactory,
+        hasValidatedNetwork = hasValidatedNetworkProvider,
+        onWaitingForNetwork = onWaitingForNetwork,
         onProgress = onProgress
     )
 
     companion object {
         private const val IO_BUFFER_BYTES = 32 * 1024
         private const val FLUSH_THRESHOLD_BYTES = 256 * 1024
+        private const val NETWORK_DROP_GRACE_MS = 350L
+
+        fun isValidatedNetworkAvailable(context: Context): Boolean {
+            val cm = context.getSystemService(ConnectivityManager::class.java) ?: return true
+            val active = cm.activeNetwork ?: return false
+            val caps = cm.getNetworkCapabilities(active) ?: return false
+            return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        }
 
         internal suspend fun executeTaskInternal(
             taskId: Long,
@@ -89,11 +109,19 @@ class ChunkDownloader @Inject constructor(
                 existingTempPath: String?,
                 safTreeUriString: String?
             ) -> DownloadWriteTarget,
+            hasValidatedNetwork: () -> Boolean = { true },
+            networkDropGraceMs: Long = NETWORK_DROP_GRACE_MS,
+            onWaitingForNetwork: (Long) -> Unit = {},
             onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
         ) = withContext(Dispatchers.IO) {
             val task = downloadDao.getTask(taskId) ?: return@withContext
             val headers = parseHeadersJson(task.header)
             val now = System.currentTimeMillis()
+            if (!hasValidatedNetwork()) {
+                downloadDao.updateTaskState(taskId, DownloadState.WAITING_NETWORK, null, now)
+                onWaitingForNetwork(taskId)
+                return@withContext
+            }
             downloadDao.updateTaskState(taskId, DownloadState.RUNNING, null, now)
 
             var target: DownloadWriteTarget? = null
@@ -218,12 +246,30 @@ class ChunkDownloader @Inject constructor(
                 throw cancel
             } catch (t: Throwable) {
                 target?.close()
-                downloadDao.updateTaskState(
-                    taskId = taskId,
-                    state = DownloadState.FAILED,
-                    errorMessage = t.message ?: t.javaClass.simpleName,
-                    updatedAt = System.currentTimeMillis()
-                )
+                var online = hasValidatedNetwork()
+                if (online &&
+                    DownloadNetworkRetryPolicy.isTransientNetworkException(t) &&
+                    networkDropGraceMs > 0L
+                ) {
+                    delay(networkDropGraceMs)
+                    online = hasValidatedNetwork()
+                }
+                if (DownloadNetworkRetryPolicy.shouldWaitForNetwork(t, online)) {
+                    downloadDao.updateTaskState(
+                        taskId = taskId,
+                        state = DownloadState.WAITING_NETWORK,
+                        errorMessage = null,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                    onWaitingForNetwork(taskId)
+                } else {
+                    downloadDao.updateTaskState(
+                        taskId = taskId,
+                        state = DownloadState.FAILED,
+                        errorMessage = t.message ?: t.javaClass.simpleName,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                }
             }
         }
 
@@ -333,7 +379,10 @@ class ChunkDownloader @Inject constructor(
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("HTTP ${response.code} downloading chunk ${chunk.id}")
+                        throw DownloadHttpStatusException(
+                            response.code,
+                            "HTTP ${response.code} downloading chunk ${chunk.id}"
+                        )
                     }
                     if (useRangeHeader && response.code != 206) {
                         if (allowFullRestartOn200 && response.code == 200) {
@@ -347,7 +396,10 @@ class ChunkDownloader @Inject constructor(
                             targetLength = response.header("Content-Length")?.toLongOrNull()?.takeIf { it > 0L }
                                 ?: chunk.length
                         } else {
-                            throw IOException("Server ignored Range header (HTTP ${response.code}) for chunk ${chunk.id}")
+                            throw DownloadHttpStatusException(
+                                response.code,
+                                "Server ignored Range header (HTTP ${response.code}) for chunk ${chunk.id}"
+                            )
                         }
                     }
                     val bodyStream = response.body.byteStream()
@@ -378,6 +430,11 @@ class ChunkDownloader @Inject constructor(
                     runCatching { flushPendingToDiskThenRoom() }
                 }
                 throw cancel
+            } catch (t: Throwable) {
+                withContext(NonCancellable) {
+                    runCatching { flushPendingToDiskThenRoom() }
+                }
+                throw t
             } finally {
                 cancelHandle?.dispose()
             }
@@ -420,7 +477,10 @@ class ChunkDownloader @Inject constructor(
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        throw IOException("HTTP ${response.code} downloading stream")
+                        throw DownloadHttpStatusException(
+                            response.code,
+                            "HTTP ${response.code} downloading stream"
+                        )
                     }
                     val stream = response.body.byteStream()
                     val readBuf = ByteArray(IO_BUFFER_BYTES)
@@ -443,6 +503,11 @@ class ChunkDownloader @Inject constructor(
                     runCatching { flushPending() }
                 }
                 throw cancel
+            } catch (t: Throwable) {
+                withContext(NonCancellable) {
+                    runCatching { flushPending() }
+                }
+                throw t
             } finally {
                 cancelHandle?.dispose()
             }

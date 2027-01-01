@@ -1,23 +1,16 @@
 package io.github.daisukikaffuchino.hoshimi.backup
 
 import android.content.Context
+import android.content.DialogInterface
 import android.content.Intent
-import android.content.res.Configuration
-import android.os.Build
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
-import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.BookmarkDao
@@ -28,7 +21,10 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -63,19 +59,21 @@ class BackupRestoreActivity : FragmentActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private val adapter = SettingListAdapter()
+    private var pendingExportPassword: CharArray? = null
 
     private val exportZipLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
-        if (uri == null) return@registerForActivityResult
-        lifecycleScope.launch {
-            val ok = runCatching { zipBackupManager.exportToUri(uri) }.getOrDefault(false)
-            Toast.makeText(
-                this@BackupRestoreActivity,
-                if (ok) R.string.backup_zip_export_ok else R.string.backup_operation_failed,
-                Toast.LENGTH_SHORT
-            ).show()
+        val password = takePendingExportPassword()
+        if (uri == null) {
+            password?.fill('\u0000')
+            return@registerForActivityResult
         }
+        if (password == null) {
+            showSetBackupPasswordDialog(targetUri = uri)
+            return@registerForActivityResult
+        }
+        performZipExport(uri, password)
     }
 
     private val importZipLauncher = registerForActivityResult(
@@ -83,24 +81,17 @@ class BackupRestoreActivity : FragmentActivity() {
     ) { uri ->
         if (uri == null) return@registerForActivityResult
         lifecycleScope.launch {
-            val result = runCatching { zipBackupManager.restoreFromUri(uri) }.getOrNull()
-            if (result != null) {
-                eventBus.emit(BrowserTransientEvent.GlobalSettingsUpdated)
-                eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                Toast.makeText(
-                    this@BackupRestoreActivity,
-                    getString(
-                        R.string.backup_zip_import_summary,
-                        result.bookmarksRestored,
-                        result.siteConfsRestored,
-                        result.scriptsRestored,
-                        result.customAdRulesRestored
-                    ),
-                    Toast.LENGTH_LONG
-                ).show()
-            } else {
-                Toast.makeText(this@BackupRestoreActivity, R.string.backup_operation_failed, Toast.LENGTH_SHORT).show()
-            }
+            runCatching { zipBackupManager.validateArchiveForRestore(uri) }.fold(
+                onSuccess = { showEnterBackupPasswordDialog(uri) },
+                onFailure = { err ->
+                    val msgRes = when (err) {
+                        is UnsupportedZipEncryptionException -> R.string.backup_zip_unsupported_encryption
+                        is InvalidZipArchiveException -> R.string.backup_zip_invalid_archive
+                        else -> R.string.backup_operation_failed
+                    }
+                    Toast.makeText(this@BackupRestoreActivity, msgRes, Toast.LENGTH_SHORT).show()
+                }
+            )
         }
     }
 
@@ -232,6 +223,192 @@ class BackupRestoreActivity : FragmentActivity() {
         renderRows()
     }
 
+    override fun onDestroy() {
+        clearPendingExportPassword()
+        super.onDestroy()
+    }
+
+    private fun clearPendingExportPassword() {
+        pendingExportPassword?.fill('\u0000')
+        pendingExportPassword = null
+    }
+
+    private fun takePendingExportPassword(): CharArray? {
+        val current = pendingExportPassword
+        pendingExportPassword = null
+        return current
+    }
+
+    private fun showSetBackupPasswordDialog(
+        defaultFileName: String? = null,
+        targetUri: Uri? = null
+    ) {
+        val (passField, passInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.backup_zip_password_hint),
+            isPassword = true
+        )
+        val (confirmField, confirmInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.backup_zip_password_confirm_hint),
+            isPassword = true,
+            topMarginDp = 12
+        )
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.backup_zip_password_set_title)
+            .setView(MaterialDialogInputs.createContainer(this, passField, confirmField))
+            .setPositiveButton(
+                if (targetUri != null) android.R.string.ok else R.string.backup_zip_password_next,
+                null
+            )
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+                val p1 = passInput.text?.toString().orEmpty()
+                val p2 = confirmInput.text?.toString().orEmpty()
+                passField.error = null
+                confirmField.error = null
+                if (p1.isEmpty()) {
+                    passField.error = getString(R.string.backup_zip_password_empty)
+                    return@setOnClickListener
+                }
+                if (p1 != p2) {
+                    confirmField.error = getString(R.string.backup_zip_password_mismatch)
+                    return@setOnClickListener
+                }
+                val passwordChars = p1.toCharArray()
+                passInput.text?.clear()
+                confirmInput.text?.clear()
+                dialog.dismiss()
+                if (targetUri != null) {
+                    performZipExport(targetUri, passwordChars)
+                } else {
+                    clearPendingExportPassword()
+                    pendingExportPassword = passwordChars
+                    val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
+                    val launched = exportZipLauncher.launchSafely(
+                        this,
+                        defaultFileName ?: "hoshimi_backup_$stamp.zip"
+                    )
+                    if (!launched) {
+                        clearPendingExportPassword()
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun performZipExport(uri: Uri, password: CharArray) {
+        lifecycleScope.launch {
+            val ok = try {
+                runCatching { zipBackupManager.exportToUri(uri, password) }.getOrDefault(false)
+            } finally {
+                password.fill('\u0000')
+            }
+            if (!isFinishing && !isDestroyed) {
+                Toast.makeText(
+                    this@BackupRestoreActivity,
+                    if (ok) R.string.backup_zip_export_ok else R.string.backup_operation_failed,
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun showEnterBackupPasswordDialog(uri: Uri) {
+        val (passField, passInput) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.backup_zip_password_hint),
+            isPassword = true
+        )
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.backup_zip_password_enter_title)
+            .setView(MaterialDialogInputs.createContainer(this, passField))
+            .setPositiveButton(android.R.string.ok, null)
+            .setNegativeButton(android.R.string.cancel, null)
+            .create()
+        dialog.setOnShowListener {
+            val okBtn = dialog.getButton(DialogInterface.BUTTON_POSITIVE)
+            okBtn.setOnClickListener {
+                val entered = passInput.text?.toString().orEmpty()
+                if (entered.isEmpty()) {
+                    passField.error = getString(R.string.backup_zip_password_empty)
+                    return@setOnClickListener
+                }
+                passField.error = null
+                okBtn.isEnabled = false
+                val passwordChars = entered.toCharArray()
+                lifecycleScope.launch {
+                    val result = try {
+                        runCatching { zipBackupManager.restoreFromUri(uri, passwordChars) }
+                    } finally {
+                        passwordChars.fill('\u0000')
+                    }
+                    if (isFinishing || isDestroyed) return@launch
+                    result.fold(
+                        onSuccess = { restored ->
+                            passInput.text?.clear()
+                            dialog.dismiss()
+                            onZipRestoreSucceeded(restored)
+                        },
+                        onFailure = { err ->
+                            okBtn.isEnabled = true
+                            when (err) {
+                                is ZipWrongPasswordException -> {
+                                    passField.error = getString(R.string.backup_zip_password_wrong)
+                                    passInput.selectAll()
+                                }
+                                is UnsupportedZipEncryptionException -> {
+                                    dialog.dismiss()
+                                    Toast.makeText(
+                                        this@BackupRestoreActivity,
+                                        R.string.backup_zip_unsupported_encryption,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                is InvalidZipArchiveException -> {
+                                    dialog.dismiss()
+                                    Toast.makeText(
+                                        this@BackupRestoreActivity,
+                                        R.string.backup_zip_invalid_archive,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                                else -> {
+                                    dialog.dismiss()
+                                    Toast.makeText(
+                                        this@BackupRestoreActivity,
+                                        R.string.backup_operation_failed,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private suspend fun onZipRestoreSucceeded(result: RestoreResult) {
+        eventBus.emit(BrowserTransientEvent.GlobalSettingsUpdated)
+        eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+        Toast.makeText(
+            this@BackupRestoreActivity,
+            getString(
+                R.string.backup_zip_import_summary,
+                result.bookmarksRestored,
+                result.siteConfsRestored,
+                result.scriptsRestored,
+                result.customAdRulesRestored
+            ),
+            Toast.LENGTH_LONG
+        ).show()
+    }
+
     private fun renderRows() {
         val stamp = SimpleDateFormat("yyyyMMdd_HHmm", Locale.US).format(Date())
         adapter.submitList(
@@ -241,7 +418,7 @@ class BackupRestoreActivity : FragmentActivity() {
                     id = "b_zip_export",
                     title = getString(R.string.backup_zip_export),
                     summary = getString(R.string.backup_zip_export_desc),
-                    onClick = { exportZipLauncher.launchSafely(this, "hoshimi_backup_$stamp.zip") }
+                    onClick = { showSetBackupPasswordDialog() }
                 ),
                 SettingRow.ActionRow(
                     id = "b_zip_import",

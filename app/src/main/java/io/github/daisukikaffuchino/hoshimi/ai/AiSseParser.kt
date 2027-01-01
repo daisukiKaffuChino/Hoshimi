@@ -9,8 +9,9 @@ data class AiStreamDelta(
 )
 
 /**
- * OpenAI-compatible Server-Sent Events (SSE) line parser backed by `org.json.JSONObject`.
- * Extracts both `delta.content` and `delta.reasoning_content` / `delta.reasoning` safely.
+ * Server-Sent Events (SSE) line parser supporting both:
+ * - OpenAI Chat Completions (`choices[0].delta.content`, `reasoning_content`, `reasoning`, `[DONE]`)
+ * - Anthropic Messages (`content_block_delta` with `text_delta` / `thinking_delta`, `message_stop`)
  */
 object AiSseParser {
 
@@ -22,6 +23,25 @@ object AiSseParser {
         if (payload == "[DONE]") return AiStreamDelta(isDone = true)
 
         val root = runCatching { JSONObject(payload) }.getOrNull() ?: return null
+
+        // Anthropic Messages SSE events
+        when (root.optNonNullString("type")) {
+            "message_stop" -> return AiStreamDelta(isDone = true)
+            "content_block_delta" -> {
+                val delta = root.optJSONObject("delta") ?: return null
+                return when (delta.optNonNullString("type")) {
+                    "text_delta" -> delta.optNonNullString("text")
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { AiStreamDelta(content = it) }
+                    "thinking_delta" -> delta.optNonNullString("thinking")
+                        .takeIf { it.isNotEmpty() }
+                        ?.let { AiStreamDelta(reasoning = it) }
+                    else -> null
+                }
+            }
+        }
+
+        // OpenAI-compatible Chat Completions SSE events
         val deltaObj = root.optJSONArray("choices")
             ?.optJSONObject(0)
             ?.optJSONObject("delta")

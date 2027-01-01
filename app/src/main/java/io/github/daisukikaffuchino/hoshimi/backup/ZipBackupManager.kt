@@ -24,12 +24,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.util.zip.ZipEntry
-import java.util.zip.ZipInputStream
-import java.util.zip.ZipOutputStream
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -66,14 +62,15 @@ class ZipBackupManager @Inject constructor(
     private val adBlockManager: AdBlockManager,
     private val preferences: BrowserPreferences
 ) {
-    suspend fun exportToUri(targetUri: Uri): Boolean = withContext(Dispatchers.IO) {
+    suspend fun exportToUri(targetUri: Uri, password: CharArray): Boolean = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(targetUri, "w")?.use { os ->
-            exportToStream(os)
+            exportToStream(os, password)
             true
         } ?: false
     }
 
-    suspend fun exportToStream(outputStream: OutputStream) = withContext(Dispatchers.IO) {
+    suspend fun exportToStream(outputStream: OutputStream, password: CharArray) = withContext(Dispatchers.IO) {
+        require(password.isNotEmpty()) { "Backup ZIP password must not be empty" }
         val folders = bookmarkDao.getAllFolders()
         val items = bookmarkDao.getAllItems()
         val siteConfs = siteConfDao.getAll()
@@ -81,165 +78,157 @@ class ZipBackupManager @Inject constructor(
         val customRules = settingRecordDao.getByType(AdBlockManager.TYPE_ADBLOCK_CUSTOM_RULE)
         val scripts = userScriptDao.getAllScripts()
 
-        ZipOutputStream(outputStream).use { zip ->
-            writeZipText(
-                zip,
-                ENTRY_MANIFEST,
-                JSONObject().apply {
-                    put("format", FORMAT_ID)
-                    put("appVersion", BuildConfig.VERSION_NAME)
-                    put("createdAt", System.currentTimeMillis())
-                }.toString(2)
-            )
-
-            // 1. Bookmarks tree
-            val bookmarksJson = JSONObject().apply {
-                put("folders", JSONArray().apply {
-                    folders.forEach { f ->
-                        put(JSONObject().apply {
-                            put("id", f.id)
-                            put("title", f.title)
-                            put("parentFolderId", f.parentFolderId ?: JSONObject.NULL)
-                            put("ordering", f.ordering)
-                            put("createdAt", f.createdAt)
-                            put("lastUpdatedAt", f.lastUpdatedAt)
-                        })
-                    }
-                })
-                put("items", JSONArray().apply {
-                    items.forEach { it ->
-                        put(JSONObject().apply {
-                            put("id", it.id)
-                            put("url", it.url)
-                            put("title", it.title)
-                            put("folderId", it.folderId ?: JSONObject.NULL)
-                            put("ordering", it.ordering)
-                            put("createdAt", it.createdAt)
-                            put("lastUpdatedAt", it.lastUpdatedAt)
-                            put("pinnedToHome", it.pinnedToHome)
-                        })
-                    }
-                })
-            }
-            writeZipText(zip, ENTRY_BOOKMARKS, bookmarksJson.toString(2))
-
-            // 2. Site configs
-            val confArr = JSONArray()
-            siteConfs.forEach { c ->
-                confArr.put(JSONObject().apply {
-                    put("domain", c.domain)
-                    put("data", c.data)
-                })
-            }
-            writeZipText(zip, ENTRY_SITE_CONF, confArr.toString(2))
-
-            // 3. Global DataStore preferences
-            val prefsJson = JSONObject().apply {
-                put("adBlockEnabled", prefs.adBlockEnabled)
-                put("javascriptEnabled", prefs.javascriptEnabled)
-                put("acceptCookies", prefs.acceptCookies)
-                put("loadImages", prefs.loadImages)
-                put("desktopMode", prefs.desktopMode)
-                put("textZoomPercent", prefs.textZoomPercent)
-                put("defaultSearchEngineUrl", prefs.defaultSearchEngineUrl)
-                put("customProxySpec", prefs.customProxySpec)
-                put("readAloudSpeed", prefs.readAloudSpeed.toDouble())
-            }
-            writeZipText(zip, ENTRY_PREFERENCES, prefsJson.toString(2))
-
-            // 4. Custom & marked ad-block rules
-            val rulesArr = JSONArray()
-            customRules.forEach { r ->
-                rulesArr.put(JSONObject().apply {
-                    put("title", r.title)
-                    put("content", r.content)
-                    put("note", r.note ?: JSONObject.NULL)
-                })
-            }
-            writeZipText(zip, ENTRY_ADBLOCK_RULES, rulesArr.toString(2))
-
-            // 5. UserScripts + source files + variables
-            val scriptsArr = JSONArray()
-            for (script in scripts) {
-                val safeId = sanitizeScriptId(script.scriptId)
-                val sourceEntry = "scripts/$safeId.user.js"
-                val varsEntry = "scripts/vars_$safeId.json"
-                val sourceCode = userScriptStorage.readScriptSource(script.contentPath)
-                writeZipText(zip, sourceEntry, sourceCode)
-
-                val vars = userScriptDao.getVariablesForScript(script.scriptId)
-                val varsObj = JSONObject()
-                for (v in vars) {
-                    val value = userScriptStorage.readVariableValue(v)
-                    if (value != null) varsObj.put(v.name, value)
-                }
-                writeZipText(zip, varsEntry, varsObj.toString())
-
-                scriptsArr.put(JSONObject().apply {
-                    put("scriptId", script.scriptId)
-                    put("name", script.name)
-                    put("version", script.version ?: JSONObject.NULL)
-                    put("runAt", script.runAt)
-                    put("grant", script.grant)
-                    put("matches", script.matches ?: JSONObject.NULL)
-                    put("excludeMatches", script.excludeMatches ?: JSONObject.NULL)
-                    put("includes", script.includes ?: JSONObject.NULL)
-                    put("excludes", script.excludes ?: JSONObject.NULL)
-                    put("requires", script.requires ?: JSONObject.NULL)
-                    put("resources", script.resources ?: JSONObject.NULL)
-                    put("enabled", script.enabled)
-                    put("flags", script.flags)
-                    put("downloadUrl", script.downloadUrl ?: JSONObject.NULL)
-                    put("sourceEntry", sourceEntry)
-                    put("varsEntry", varsEntry)
-                })
-            }
-            writeZipText(zip, ENTRY_SCRIPTS_INDEX, scriptsArr.toString(2))
+        val zipEntries = LinkedHashMap<String, ByteArray>()
+        fun putText(entryName: String, content: String) {
+            zipEntries[entryName] = content.toByteArray(Charsets.UTF_8)
         }
+
+        putText(
+            ENTRY_MANIFEST,
+            JSONObject().apply {
+                put("format", FORMAT_ID)
+                put("appVersion", BuildConfig.VERSION_NAME)
+                put("createdAt", System.currentTimeMillis())
+            }.toString(2)
+        )
+
+        // 1. Bookmarks tree
+        val bookmarksJson = JSONObject().apply {
+            put("folders", JSONArray().apply {
+                folders.forEach { f ->
+                    put(JSONObject().apply {
+                        put("id", f.id)
+                        put("title", f.title)
+                        put("parentFolderId", f.parentFolderId ?: JSONObject.NULL)
+                        put("ordering", f.ordering)
+                        put("createdAt", f.createdAt)
+                        put("lastUpdatedAt", f.lastUpdatedAt)
+                    })
+                }
+            })
+            put("items", JSONArray().apply {
+                items.forEach { it ->
+                    put(JSONObject().apply {
+                        put("id", it.id)
+                        put("url", it.url)
+                        put("title", it.title)
+                        put("folderId", it.folderId ?: JSONObject.NULL)
+                        put("ordering", it.ordering)
+                        put("createdAt", it.createdAt)
+                        put("lastUpdatedAt", it.lastUpdatedAt)
+                        put("pinnedToHome", it.pinnedToHome)
+                    })
+                }
+            })
+        }
+        putText(ENTRY_BOOKMARKS, bookmarksJson.toString(2))
+
+        // 2. Site configs
+        val confArr = JSONArray()
+        siteConfs.forEach { c ->
+            confArr.put(JSONObject().apply {
+                put("domain", c.domain)
+                put("data", c.data)
+            })
+        }
+        putText(ENTRY_SITE_CONF, confArr.toString(2))
+
+        // 3. Global DataStore preferences
+        val prefsJson = JSONObject().apply {
+            put("adBlockEnabled", prefs.adBlockEnabled)
+            put("javascriptEnabled", prefs.javascriptEnabled)
+            put("cookiePolicy", prefs.cookiePolicy)
+            put("imageLoadMode", prefs.imageLoadMode)
+            put("desktopMode", prefs.desktopMode)
+            put("textZoomPercent", prefs.textZoomPercent)
+            put("defaultSearchEngineUrl", prefs.defaultSearchEngineUrl)
+            put("customProxySpec", prefs.customProxySpec)
+            put("readAloudSpeed", prefs.readAloudSpeed.toDouble())
+        }
+        putText(ENTRY_PREFERENCES, prefsJson.toString(2))
+
+        // 4. Custom & marked ad-block rules
+        val rulesArr = JSONArray()
+        customRules.forEach { r ->
+            rulesArr.put(JSONObject().apply {
+                put("title", r.title)
+                put("content", r.content)
+                put("note", r.note ?: JSONObject.NULL)
+            })
+        }
+        putText(ENTRY_ADBLOCK_RULES, rulesArr.toString(2))
+
+        // 5. UserScripts + source files + variables
+        val scriptsArr = JSONArray()
+        for (script in scripts) {
+            val safeId = sanitizeScriptId(script.scriptId)
+            val sourceEntry = "scripts/$safeId.user.js"
+            val varsEntry = "scripts/vars_$safeId.json"
+            val sourceCode = userScriptStorage.readScriptSource(script.contentPath)
+            putText(sourceEntry, sourceCode)
+
+            val vars = userScriptDao.getVariablesForScript(script.scriptId)
+            val varsObj = JSONObject()
+            for (v in vars) {
+                val value = userScriptStorage.readVariableValue(v)
+                if (value != null) varsObj.put(v.name, value)
+            }
+            putText(varsEntry, varsObj.toString())
+
+            scriptsArr.put(JSONObject().apply {
+                put("scriptId", script.scriptId)
+                put("name", script.name)
+                put("version", script.version ?: JSONObject.NULL)
+                put("runAt", script.runAt)
+                put("grant", script.grant)
+                put("matches", script.matches ?: JSONObject.NULL)
+                put("excludeMatches", script.excludeMatches ?: JSONObject.NULL)
+                put("includes", script.includes ?: JSONObject.NULL)
+                put("excludes", script.excludes ?: JSONObject.NULL)
+                put("requires", script.requires ?: JSONObject.NULL)
+                put("resources", script.resources ?: JSONObject.NULL)
+                put("enabled", script.enabled)
+                put("flags", script.flags)
+                put("downloadUrl", script.downloadUrl ?: JSONObject.NULL)
+                put("sourceEntry", sourceEntry)
+                put("varsEntry", varsEntry)
+            })
+        }
+        putText(ENTRY_SCRIPTS_INDEX, scriptsArr.toString(2))
+
+        EncryptedZipArchive.writeEncryptedZip(
+            output = outputStream,
+            entries = zipEntries,
+            password = password
+        )
     }
 
-    suspend fun restoreFromUri(sourceUri: Uri): RestoreResult = withContext(Dispatchers.IO) {
-        context.contentResolver.openInputStream(sourceUri)?.use { input ->
-            restoreFromStream(input)
-        } ?: RestoreResult()
+    suspend fun validateArchiveForRestore(sourceUri: Uri) = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(sourceUri)?.use { input ->
+            EncryptedZipArchive.readBoundedBytes(input)
+        } ?: throw InvalidZipArchiveException("Unable to open backup stream")
+        EncryptedZipArchive.validateEncryptedArchive(bytes)
     }
 
-    suspend fun restoreFromStream(inputStream: InputStream): RestoreResult = withContext(Dispatchers.IO) {
-        val entries = LinkedHashMap<String, String>()
-        var totalBytes = 0L
-        var entryCount = 0
-        val buf = ByteArray(16 * 1024)
-        ZipInputStream(inputStream).use { zis ->
-            var entry = zis.nextEntry
-            while (entry != null) {
-                entryCount++
-                if (entryCount > MAX_ZIP_ENTRIES) {
-                    throw java.io.IOException("Backup archive exceeds max entry count ($MAX_ZIP_ENTRIES)")
-                }
-                val name = entry.name
-                if (!entry.isDirectory && !name.contains("..") && !name.startsWith("/")) {
-                    val out = ByteArrayOutputStream()
-                    var entryBytes = 0L
-                    while (true) {
-                        val read = zis.read(buf)
-                        if (read <= 0) break
-                        entryBytes += read
-                        totalBytes += read
-                        if (entryBytes > MAX_ZIP_ENTRY_BYTES || totalBytes > MAX_ZIP_TOTAL_BYTES) {
-                            throw java.io.IOException("Backup archive exceeds uncompressed size limit")
-                        }
-                        out.write(buf, 0, read)
-                    }
-                    entries[name] = out.toString(Charsets.UTF_8.name())
-                }
-                zis.closeEntry()
-                entry = zis.nextEntry
-            }
+    suspend fun restoreFromUri(sourceUri: Uri, password: CharArray): RestoreResult =
+        withContext(Dispatchers.IO) {
+            context.contentResolver.openInputStream(sourceUri)?.use { input ->
+                restoreFromStream(input, password)
+            } ?: throw InvalidZipArchiveException("Unable to open backup stream")
         }
+
+    suspend fun restoreFromStream(
+        inputStream: InputStream,
+        password: CharArray
+    ): RestoreResult = withContext(Dispatchers.IO) {
+        val archiveBytes = EncryptedZipArchive.readBoundedBytes(inputStream)
+        val rawEntries = EncryptedZipArchive.readEntries(archiveBytes, password)
+        val entries = LinkedHashMap<String, String>(rawEntries.size)
+        rawEntries.forEach { (k, v) -> entries[k] = String(v, Charsets.UTF_8) }
 
         val manifestRaw = entries[ENTRY_MANIFEST]
         if (manifestRaw == null || !manifestRaw.contains(FORMAT_ID)) {
-            return@withContext RestoreResult(skipped = entries.size)
+            throw InvalidZipArchiveException("Not a valid Hoshimi backup archive")
         }
 
         var foldersRestored = 0
@@ -261,7 +250,7 @@ class ZipBackupManager @Inject constructor(
                 for (i in 0 until foldersArr.length()) {
                     val f = foldersArr.optJSONObject(i) ?: continue
                     val id = f.optString("id").trim()
-                    val title = f.optString("title", f.optString("name")).trim()
+                    val title = f.optString("title").trim()
                     if (id.isEmpty() || title.isEmpty()) continue
                     if (!usedTitles.add(title.lowercase())) {
                         conflicts++
@@ -306,11 +295,7 @@ class ZipBackupManager @Inject constructor(
                             ordering = item.optInt("ordering", i),
                             createdAt = item.optLong("createdAt", System.currentTimeMillis()),
                             lastUpdatedAt = item.optLong("lastUpdatedAt", System.currentTimeMillis()),
-                            pinnedToHome = if (item.has("pinnedToHome")) {
-                                item.optBoolean("pinnedToHome", false)
-                            } else {
-                                rawFolderId == null
-                            }
+                            pinnedToHome = item.optBoolean("pinnedToHome", false)
                         )
                     )
                     bookmarksRestored++
@@ -323,7 +308,7 @@ class ZipBackupManager @Inject constructor(
                 for (i in 0 until arr.length()) {
                     val c = arr.optJSONObject(i) ?: continue
                     val domain = c.optString("domain").trim().lowercase()
-                    val dataJson = c.optString("data").ifEmpty { c.optString("configJson") }
+                    val dataJson = c.optString("data")
                     if (domain.isNotEmpty() && dataJson.isNotEmpty()) {
                         siteConfDao.upsert(SiteConfEntity(domain = domain, data = dataJson))
                         siteConfsRestored++
@@ -390,8 +375,12 @@ class ZipBackupManager @Inject constructor(
             val p = JSONObject(raw)
             preferences.setAdBlockEnabled(p.optBoolean("adBlockEnabled", true))
             preferences.setJavascriptEnabled(p.optBoolean("javascriptEnabled", true))
-            preferences.setAcceptCookies(p.optBoolean("acceptCookies", true))
-            preferences.setLoadImages(p.optBoolean("loadImages", true))
+            preferences.setCookiePolicy(
+                p.optInt("cookiePolicy", io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot.COOKIE_ALLOW_ALL)
+            )
+            preferences.setImageLoadMode(
+                p.optInt("imageLoadMode", io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot.IMAGE_MODE_ALL)
+            )
             preferences.setDesktopMode(p.optBoolean("desktopMode", false))
             preferences.setTextZoomPercent(p.optInt("textZoomPercent", 100))
             p.optString("defaultSearchEngineUrl").takeIf { it.isNotBlank() }?.let {
@@ -410,12 +399,12 @@ class ZipBackupManager @Inject constructor(
             val toInsert = ArrayList<Pair<String, String>>()
             for (i in 0 until arr.length()) {
                 val r = arr.optJSONObject(i) ?: continue
-                val ruleText = r.optString("content").ifEmpty { r.optString("value") }.trim()
+                val ruleText = r.optString("content").trim()
                 if (ruleText.isEmpty()) continue
                 if (ruleText in existingRules) {
                     conflicts++
                 } else {
-                    toInsert += ruleText to r.optString("title", r.optString("name", ""))
+                    toInsert += ruleText to r.optString("title")
                     existingRules += ruleText
                 }
             }
@@ -438,20 +427,11 @@ class ZipBackupManager @Inject constructor(
         )
     }
 
-    private fun writeZipText(zip: ZipOutputStream, entryName: String, content: String) {
-        zip.putNextEntry(ZipEntry(entryName))
-        zip.write(content.toByteArray(Charsets.UTF_8))
-        zip.closeEntry()
-    }
-
     private fun sanitizeScriptId(id: String): String =
         id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
 
     companion object {
         const val FORMAT_ID = "hoshimi-backup-v1"
-        private const val MAX_ZIP_ENTRIES = 5_000
-        private const val MAX_ZIP_ENTRY_BYTES = 16L * 1024 * 1024
-        private const val MAX_ZIP_TOTAL_BYTES = 64L * 1024 * 1024
         private const val ENTRY_MANIFEST = "manifest.json"
         private const val ENTRY_BOOKMARKS = "bookmarks.json"
         private const val ENTRY_SITE_CONF = "site_conf.json"

@@ -2,6 +2,10 @@ package io.github.daisukikaffuchino.hoshimi.download
 
 import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.DownloadDao
@@ -16,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -33,9 +38,16 @@ class DownloadCoordinator @Inject constructor(
     internal val jobRegistry = DownloadJobRegistry(scope)
     val speedTracker = DownloadSpeedTracker()
     val speedsFlow: StateFlow<Map<Long, Long>> = speedTracker.speedsFlow
+    private val networkWatcherLock = Any()
+    private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private val resumingWaitingTasks = AtomicBoolean(false)
+
     internal var taskRunner: suspend (Long) -> Unit = { taskId ->
         try {
-            chunkDownloader.executeTask(taskId) { downloaded, _ ->
+            chunkDownloader.executeTask(
+                taskId = taskId,
+                onWaitingForNetwork = { registerNetworkWatcher() }
+            ) { downloaded, _ ->
                 speedTracker.recordProgress(taskId, downloaded)
             }
         } finally {
@@ -44,6 +56,12 @@ class DownloadCoordinator @Inject constructor(
     }
 
     val tasksFlow = downloadDao.observeTasks()
+
+    init {
+        scope.launch {
+            syncWaitingNetworkTasksOnStartup()
+        }
+    }
 
     fun activeTaskCount(): Int = jobRegistry.activeCount()
 
@@ -82,17 +100,26 @@ class DownloadCoordinator @Inject constructor(
         speedTracker.clear(taskId)
         withContext(Dispatchers.IO) {
             val task = downloadDao.getTask(taskId)
-            if (task != null && (task.state == DownloadState.RUNNING || task.state == DownloadState.QUEUED)) {
+            if (task != null && (
+                    task.state == DownloadState.RUNNING ||
+                        task.state == DownloadState.QUEUED ||
+                        task.state == DownloadState.WAITING_NETWORK
+                    )
+            ) {
                 downloadDao.updateTaskState(taskId, DownloadState.PAUSED, null, System.currentTimeMillis())
             }
         }
+        unregisterNetworkWatcherIfIdle()
     }
 
     suspend fun pauseAllActive(): Int {
         jobRegistry.cancelAndJoinAll()
         speedTracker.clearAll()
+        unregisterNetworkWatcher()
         return withContext(Dispatchers.IO) {
-            val active = downloadDao.getTasksByStates(listOf(DownloadState.RUNNING, DownloadState.QUEUED))
+            val active = downloadDao.getTasksByStates(
+                listOf(DownloadState.RUNNING, DownloadState.QUEUED, DownloadState.WAITING_NETWORK)
+            )
             val now = System.currentTimeMillis()
             active.forEach { task ->
                 downloadDao.updateTaskState(task.id, DownloadState.PAUSED, null, now)
@@ -109,8 +136,11 @@ class DownloadCoordinator @Inject constructor(
     }
 
     suspend fun resumeAllPaused() {
+        unregisterNetworkWatcher()
         val paused = withContext(Dispatchers.IO) {
-            downloadDao.getTasksByStates(listOf(DownloadState.PAUSED, DownloadState.FAILED))
+            downloadDao.getTasksByStates(
+                listOf(DownloadState.PAUSED, DownloadState.FAILED, DownloadState.WAITING_NETWORK)
+            )
         }
         paused.forEach { task -> resumeTask(task.id) }
     }
@@ -148,6 +178,7 @@ class DownloadCoordinator @Inject constructor(
             }
             downloadDao.deleteTask(taskId)
         }
+        unregisterNetworkWatcherIfIdle()
     }
 
     suspend fun clearCompletedTasks(deleteFiles: Boolean = false): Int {
@@ -169,6 +200,83 @@ class DownloadCoordinator @Inject constructor(
         scope.launch {
             tasks.forEach { (taskId, deleteFile) ->
                 deleteTask(taskId, deleteFile)
+            }
+        }
+    }
+
+    private suspend fun syncWaitingNetworkTasksOnStartup() {
+        val waiting = runCatching {
+            downloadDao.getTasksByStates(listOf(DownloadState.WAITING_NETWORK))
+        }.getOrDefault(emptyList())
+        if (waiting.isEmpty()) return
+        if (ChunkDownloader.isValidatedNetworkAvailable(context)) {
+            waiting.forEach { task -> resumeTask(task.id) }
+        } else {
+            registerNetworkWatcher()
+        }
+    }
+
+    private fun registerNetworkWatcher() {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        synchronized(networkWatcherLock) {
+            if (networkCallback != null) return
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onCapabilitiesChanged(
+                    network: Network,
+                    networkCapabilities: NetworkCapabilities
+                ) {
+                    if (networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                        networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                    ) {
+                        triggerResumeWaitingTasks()
+                    }
+                }
+
+                override fun onAvailable(network: Network) {
+                    if (ChunkDownloader.isValidatedNetworkAvailable(context)) {
+                        triggerResumeWaitingTasks()
+                    }
+                }
+            }
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                .build()
+            runCatching {
+                cm.registerNetworkCallback(request, callback)
+                networkCallback = callback
+            }
+        }
+    }
+
+    private fun unregisterNetworkWatcher() {
+        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return
+        val existing = synchronized(networkWatcherLock) {
+            val cb = networkCallback
+            networkCallback = null
+            cb
+        } ?: return
+        runCatching { cm.unregisterNetworkCallback(existing) }
+    }
+
+    private suspend fun unregisterNetworkWatcherIfIdle() {
+        val waiting = withContext(Dispatchers.IO) {
+            downloadDao.getTasksByStates(listOf(DownloadState.WAITING_NETWORK))
+        }
+        if (waiting.isEmpty()) {
+            unregisterNetworkWatcher()
+        }
+    }
+
+    private fun triggerResumeWaitingTasks() {
+        if (!resumingWaitingTasks.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                val waiting = downloadDao.getTasksByStates(listOf(DownloadState.WAITING_NETWORK))
+                waiting.forEach { task -> resumeTask(task.id) }
+                unregisterNetworkWatcherIfIdle()
+            } finally {
+                resumingWaitingTasks.set(false)
             }
         }
     }

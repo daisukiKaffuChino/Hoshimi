@@ -3,7 +3,6 @@ package io.github.daisukikaffuchino.hoshimi.userscript
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.view.View
@@ -17,28 +16,31 @@ import androidx.core.content.ContextCompat
 import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
-import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityUserScriptsBinding
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.ui.InPlacePageTransitionController
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -70,6 +72,7 @@ class UserScriptsActivity : FragmentActivity() {
     lateinit var eventBus: BrowserEventBus
 
     private lateinit var binding: ActivityUserScriptsBinding
+    private lateinit var pageTransition: InPlacePageTransitionController
     private val adapter = SettingListAdapter()
 
     private var currentPage: Page = Page.LIST
@@ -80,6 +83,8 @@ class UserScriptsActivity : FragmentActivity() {
     private var directEntry: Boolean = false
     private var initialEditorContent: String = ""
     private var isEditorReadOnly: Boolean = false
+    private var editorLoadJob: Job? = null
+    private val savedScrollPositions = HashMap<Page, Pair<Int, Int>>()
 
     private var latestScripts: List<UserScriptEntity> = emptyList()
     private var latestMasterEnabled: Boolean = true
@@ -100,6 +105,11 @@ class UserScriptsActivity : FragmentActivity() {
 
         binding.scriptsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.scriptsRecyclerView.adapter = adapter
+        pageTransition = InPlacePageTransitionController(
+            contentPage = binding.scriptsContentPage,
+            outgoingSnapshotView = binding.scriptsTransitionSnapshot,
+            titleView = binding.scriptsTitleContainer
+        )
         binding.scriptsBackButton.setOnClickListener { handleBackNavigation() }
         binding.scriptsAddButton.setOnClickListener { anchor -> showAddScriptMenu(anchor) }
         binding.scriptsHelpButton.setOnClickListener { showHelpDialog() }
@@ -134,13 +144,13 @@ class UserScriptsActivity : FragmentActivity() {
                         return
                     }
                     directEntry = true
-                    openDetailPage(sid)
+                    openDetailPage(sid, animate = false)
                 }
                 Page.EDITOR.name -> {
                     directEntry = true
                     val editId = intent.getStringExtra(EXTRA_EDIT_SCRIPT_ID)?.trim()?.takeIf { it.isNotEmpty() }
                     val domain = intent.getStringExtra(EXTRA_DEFAULT_DOMAIN)?.trim()?.takeIf { it.isNotEmpty() }
-                    openEditorPage(editId = editId, defaultDomain = domain, fromDetail = false)
+                    openEditorPage(editId = editId, defaultDomain = domain, fromDetail = false, animate = false)
                 }
                 else -> {
                     currentPage = Page.LIST
@@ -148,6 +158,14 @@ class UserScriptsActivity : FragmentActivity() {
                 }
             }
         }
+    }
+
+    override fun onDestroy() {
+        editorLoadJob?.cancel()
+        if (::pageTransition.isInitialized) {
+            pageTransition.cancel()
+        }
+        super.onDestroy()
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -224,64 +242,132 @@ class UserScriptsActivity : FragmentActivity() {
             .hide(WindowInsetsCompat.Type.ime())
     }
 
-    private fun openListPage() {
-        hideIme()
-        currentPage = Page.LIST
-        selectedScriptId = null
-        editingScriptId = null
-        editorFromDetail = false
-        applyPageChrome()
-        renderCurrentListOrDetail()
-        binding.scriptsRecyclerView.scrollToPosition(0)
+    private fun saveCurrentListScrollPosition(page: Page) {
+        if (page == Page.EDITOR) return
+        val lm = binding.scriptsRecyclerView.layoutManager as? LinearLayoutManager ?: return
+        val firstVisible = lm.findFirstVisibleItemPosition()
+        if (firstVisible == RecyclerView.NO_POSITION) return
+        val firstView = lm.findViewByPosition(firstVisible)
+        val offset = firstView?.top?.minus(binding.scriptsRecyclerView.paddingTop) ?: 0
+        savedScrollPositions[page] = firstVisible to offset
     }
 
-    private fun openDetailPage(scriptId: String) {
-        hideIme()
-        currentPage = Page.DETAIL
-        selectedScriptId = scriptId
-        editingScriptId = null
-        editorFromDetail = false
-        applyPageChrome()
-        renderCurrentListOrDetail()
-        binding.scriptsRecyclerView.scrollToPosition(0)
+    private fun restoreListScrollPosition(page: Page, restoreSaved: Boolean) {
+        binding.scriptsRecyclerView.stopScroll()
+        val lm = binding.scriptsRecyclerView.layoutManager as? LinearLayoutManager ?: return
+        val target = if (restoreSaved) savedScrollPositions[page] ?: (0 to 0) else (0 to 0)
+        lm.scrollToPositionWithOffset(target.first, target.second)
     }
 
-    private fun openEditorPage(editId: String?, defaultDomain: String?, fromDetail: Boolean) {
-        currentPage = Page.EDITOR
-        editingScriptId = editId
-        editorDefaultDomain = defaultDomain
-        editorFromDetail = fromDetail
-        isEditorReadOnly = editId != null && BuiltInUserScripts.isBuiltIn(editId)
-        applyPageChrome()
-        configureEditorReadOnlyUi()
+    private fun openListPage(animate: Boolean = true) {
+        editorLoadJob?.cancel()
+        hideIme()
+        val apply = {
+            currentPage = Page.LIST
+            selectedScriptId = null
+            editingScriptId = null
+            editorFromDetail = false
+            applyPageChrome()
+            adapter.replaceAllImmediately(buildListRows(latestScripts, latestMasterEnabled))
+            restoreListScrollPosition(Page.LIST, restoreSaved = true)
+        }
+        if (animate && currentPage != Page.LIST) {
+            pageTransition.transition(forward = false, applyIncomingState = apply)
+        } else {
+            apply()
+        }
+    }
+
+    private fun openDetailPage(scriptId: String, animate: Boolean = true) {
+        editorLoadJob?.cancel()
+        hideIme()
+        val previousPage = currentPage
+        val forward = previousPage == Page.LIST
+        if (previousPage == Page.LIST) {
+            saveCurrentListScrollPosition(Page.LIST)
+        }
+        val apply = {
+            currentPage = Page.DETAIL
+            selectedScriptId = scriptId
+            editingScriptId = null
+            editorFromDetail = false
+            applyPageChrome()
+            val entity = latestScripts.firstOrNull { it.scriptId == scriptId }
+            if (entity != null) {
+                adapter.replaceAllImmediately(buildDetailRows(entity))
+            } else {
+                adapter.replaceAllImmediately(emptyList())
+            }
+            restoreListScrollPosition(Page.DETAIL, restoreSaved = !forward)
+        }
+        if (animate && previousPage != Page.DETAIL) {
+            pageTransition.transition(forward = forward, applyIncomingState = apply)
+        } else {
+            apply()
+        }
+    }
+
+    private fun openEditorPage(
+        editId: String?,
+        defaultDomain: String?,
+        fromDetail: Boolean,
+        animate: Boolean = true
+    ) {
+        editorLoadJob?.cancel()
+        val previousPage = currentPage
+        if (previousPage != Page.EDITOR) {
+            saveCurrentListScrollPosition(previousPage)
+        }
+
+        val showEditor: (String, Int?) -> Unit = { content, cursorPos ->
+            val apply = {
+                currentPage = Page.EDITOR
+                editingScriptId = editId
+                editorDefaultDomain = defaultDomain
+                editorFromDetail = fromDetail
+                isEditorReadOnly = editId != null && BuiltInUserScripts.isBuiltIn(editId)
+                initialEditorContent = content
+                applyPageChrome()
+                configureEditorReadOnlyUi()
+                binding.editorCodeInput.setText(content)
+                if (cursorPos != null && !isEditorReadOnly) {
+                    binding.editorCodeInput.setSelection(cursorPos.coerceIn(0, content.length))
+                }
+                binding.editorScrollView.scrollTo(0, 0)
+            }
+            if (animate && previousPage != Page.EDITOR) {
+                pageTransition.transition(forward = true, applyIncomingState = apply)
+            } else {
+                apply()
+            }
+        }
 
         if (editId != null) {
-            binding.editorCodeInput.setText("")
-            lifecycleScope.launch {
+            editorLoadJob = lifecycleScope.launch {
                 val loaded = userScriptManager.readScriptSourceById(editId)
+                if (isFinishing || isDestroyed) return@launch
                 if (loaded == null) {
                     Toast.makeText(
                         this@UserScriptsActivity,
                         R.string.userscripts_fetch_failed_toast,
                         Toast.LENGTH_SHORT
                     ).show()
-                    exitEditorImmediately()
+                    if (directEntry) {
+                        finish()
+                    }
                     return@launch
                 }
-                initialEditorContent = loaded.second
-                if (currentPage == Page.EDITOR && editingScriptId == editId) {
-                    binding.editorCodeInput.setText(initialEditorContent)
-                }
+                showEditor(loaded.second, null)
             }
         } else {
-            initialEditorContent = buildDefaultTemplate(defaultDomain)
-            binding.editorCodeInput.setText(initialEditorContent)
-            val cursorAnchor = initialEditorContent.indexOf("'use strict';")
-            if (cursorAnchor >= 0) {
-                val target = (cursorAnchor + "'use strict';\n    ".length)
-                    .coerceAtMost(initialEditorContent.length)
-                binding.editorCodeInput.setSelection(target)
+            val template = buildDefaultTemplate(defaultDomain)
+            val cursorAnchor = template.indexOf("'use strict';")
+            val cursorPos = if (cursorAnchor >= 0) {
+                (cursorAnchor + "'use strict';\n    ".length).coerceAtMost(template.length)
+            } else {
+                null
             }
+            showEditor(template, cursorPos)
         }
     }
 
@@ -729,6 +815,32 @@ class UserScriptsActivity : FragmentActivity() {
             onClick = { showAddRuleDialog(scriptId, true) }
         )
 
+        if (!isBuiltIn) {
+            val deps = userScriptManager.inspectDependencies(script)
+            if (deps.isNotEmpty()) {
+                rows += SettingRow.Header("sd_h_deps", getString(R.string.script_detail_group_deps))
+                deps.forEachIndexed { idx, dep ->
+                    val statusLabel = when {
+                        dep.isBuiltIn -> getString(R.string.script_dep_builtin)
+                        dep.isCached -> getString(R.string.script_dep_cached)
+                        else -> getString(R.string.script_dep_missing)
+                    }
+                    val prefix = if (dep.isResource) "@resource" else "@require"
+                    rows += SettingRow.ActionRow(
+                        id = "sd_dep_$idx",
+                        title = "${dep.label} ($prefix)",
+                        summary = statusLabel,
+                        onClick = {
+                            if (!dep.isBuiltIn) {
+                                showDependencyActionDialog(dep)
+                            }
+                        },
+                        clickable = !dep.isBuiltIn
+                    )
+                }
+            }
+        }
+
         rows += SettingRow.Header("sd_h_advanced", getString(R.string.script_detail_group_advanced))
         if (!isBuiltIn && !script.downloadUrl.isNullOrBlank()) {
             rows += SettingRow.ActionRow(
@@ -737,29 +849,6 @@ class UserScriptsActivity : FragmentActivity() {
                 summary = script.downloadUrl,
                 onClick = { checkSingleScriptUpdate(script) }
             )
-        }
-        val deps = userScriptManager.inspectDependencies(script)
-        if (deps.isNotEmpty()) {
-            rows += SettingRow.Header("sd_h_deps", getString(R.string.script_detail_group_deps))
-            deps.forEachIndexed { idx, dep ->
-                val statusLabel = when {
-                    dep.isBuiltIn -> getString(R.string.script_dep_builtin)
-                    dep.isCached -> getString(R.string.script_dep_cached)
-                    else -> getString(R.string.script_dep_missing)
-                }
-                val prefix = if (dep.isResource) "@resource" else "@require"
-                rows += SettingRow.ActionRow(
-                    id = "sd_dep_$idx",
-                    title = "${dep.label} ($prefix)",
-                    summary = statusLabel,
-                    onClick = {
-                        if (!dep.isBuiltIn) {
-                            showDependencyActionDialog(dep)
-                        }
-                    },
-                    clickable = !dep.isBuiltIn
-                )
-            }
         }
         rows += SettingRow.ActionRow(
             id = "sd_edit_source",

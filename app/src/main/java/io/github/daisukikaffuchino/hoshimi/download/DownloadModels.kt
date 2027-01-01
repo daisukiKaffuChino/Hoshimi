@@ -1,6 +1,15 @@
 package io.github.daisukikaffuchino.hoshimi.download
 
+import kotlinx.coroutines.CancellationException
 import okhttp3.Protocol
+import java.io.EOFException
+import java.io.IOException
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 object DownloadState {
     const val QUEUED = 0
@@ -9,6 +18,63 @@ object DownloadState {
     const val COMPLETED = 3
     const val FAILED = 4
     const val CANCELED = 5
+    const val WAITING_NETWORK = 6
+}
+
+/**
+ * Distinguishes server HTTP errors (4xx/5xx or Range rejections) from local connectivity drops.
+ */
+class DownloadHttpStatusException(
+    val statusCode: Int,
+    message: String
+) : IOException(message)
+
+/**
+ * Pure policy deciding whether a download exception represents a local network disconnect
+ * that should enter [DownloadState.WAITING_NETWORK] and auto-resume once validated connectivity returns.
+ */
+object DownloadNetworkRetryPolicy {
+
+    fun isTransientNetworkException(throwable: Throwable): Boolean {
+        var sawTransient = false
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (current is CancellationException || current is DownloadHttpStatusException) {
+                return false
+            }
+            if (current is UnknownHostException ||
+                current is NoRouteToHostException ||
+                current is ConnectException ||
+                current is SocketTimeoutException ||
+                current is SocketException ||
+                current is EOFException ||
+                current is SSLException
+            ) {
+                sawTransient = true
+            }
+            current = current.cause
+            depth++
+        }
+        return sawTransient
+    }
+
+    fun shouldWaitForNetwork(throwable: Throwable, hasValidatedNetwork: Boolean): Boolean {
+        var sawIo = false
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 8) {
+            if (current is CancellationException || current is DownloadHttpStatusException) {
+                return false
+            }
+            if (current is IOException) {
+                sawIo = true
+            }
+            current = current.cause
+            depth++
+        }
+        return !hasValidatedNetwork && sawIo
+    }
 }
 
 data class ChunkSpec(

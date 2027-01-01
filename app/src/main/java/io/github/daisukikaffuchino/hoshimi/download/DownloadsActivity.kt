@@ -545,6 +545,10 @@ class DownloadsActivity : FragmentActivity() {
             DownloadState.RUNNING, DownloadState.QUEUED -> {
                 popup.menu.add(0, ACTION_PAUSE, 0, R.string.download_action_pause)
             }
+            DownloadState.WAITING_NETWORK -> {
+                popup.menu.add(0, ACTION_PAUSE, 0, R.string.download_action_pause)
+                popup.menu.add(0, ACTION_RESUME, 1, R.string.download_action_resume)
+            }
             DownloadState.PAUSED -> {
                 popup.menu.add(0, ACTION_RESUME, 0, R.string.download_action_resume)
             }
@@ -553,7 +557,10 @@ class DownloadsActivity : FragmentActivity() {
             }
         }
         popup.menu.add(0, ACTION_COPY_URL, 3, R.string.download_action_copy_url)
-        if (task.state == DownloadState.COMPLETED || task.state == DownloadState.PAUSED) {
+        if (task.state == DownloadState.COMPLETED ||
+            task.state == DownloadState.PAUSED ||
+            task.state == DownloadState.WAITING_NETWORK
+        ) {
             popup.menu.add(0, ACTION_REDOWNLOAD, 4, R.string.download_action_redownload)
         }
         popup.menu.add(0, ACTION_DELETE, 5, R.string.download_action_delete)
@@ -815,6 +822,13 @@ class DownloadsActivity : FragmentActivity() {
                     ctx.getString(R.string.download_meta_waiting)
                 }
             }
+            DownloadState.WAITING_NETWORK -> {
+                if (safeDownloaded > 0L) {
+                    "$sizeSummary · ${ctx.getString(R.string.download_meta_waiting_network)}"
+                } else {
+                    ctx.getString(R.string.download_meta_waiting_network)
+                }
+            }
             DownloadState.PAUSED -> ctx.getString(R.string.download_meta_paused, sizeSummary)
             DownloadState.COMPLETED -> Formatter.formatShortFileSize(
                 ctx,
@@ -834,7 +848,7 @@ class DownloadsActivity : FragmentActivity() {
 
     private fun handleRightActionClick(anchor: View, task: DownloadTaskEntity) {
         when (task.state) {
-            DownloadState.RUNNING, DownloadState.QUEUED -> lifecycleScope.launch {
+            DownloadState.RUNNING, DownloadState.QUEUED, DownloadState.WAITING_NETWORK -> lifecycleScope.launch {
                 coordinator.pauseTask(task.id)
             }
             DownloadState.PAUSED -> lifecycleScope.launch {
@@ -954,6 +968,7 @@ class DownloadsActivity : FragmentActivity() {
 
                 val showProgress = task.state == DownloadState.RUNNING ||
                     task.state == DownloadState.QUEUED ||
+                    task.state == DownloadState.WAITING_NETWORK ||
                     task.state == DownloadState.PAUSED
                 itemBinding.taskProgressBar.visibility = if (showProgress) View.VISIBLE else View.GONE
                 if (showProgress) {
@@ -967,7 +982,7 @@ class DownloadsActivity : FragmentActivity() {
                 }
 
                 val actionRes = when (task.state) {
-                    DownloadState.RUNNING, DownloadState.QUEUED -> R.drawable.ic_sym_pause
+                    DownloadState.RUNNING, DownloadState.QUEUED, DownloadState.WAITING_NETWORK -> R.drawable.ic_sym_pause
                     DownloadState.PAUSED -> R.drawable.ic_sym_play_arrow
                     DownloadState.FAILED, DownloadState.CANCELED -> R.drawable.ic_sym_restart_alt
                     else -> R.drawable.ic_sym_more_vert

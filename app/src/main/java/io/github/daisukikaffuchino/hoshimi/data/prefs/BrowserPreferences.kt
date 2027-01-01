@@ -18,9 +18,7 @@ import javax.inject.Singleton
 data class BrowserSettingsSnapshot(
     val adBlockEnabled: Boolean = true,
     val javascriptEnabled: Boolean = true,
-    val acceptCookies: Boolean = true,
     val cookiePolicy: Int = COOKIE_ALLOW_ALL,
-    val loadImages: Boolean = true,
     val imageLoadMode: Int = IMAGE_MODE_ALL,
     val desktopMode: Boolean = false,
     val textZoomPercent: Int = 100,
@@ -70,7 +68,8 @@ data class BrowserSettingsSnapshot(
     val readModeFontSize: Int = 18,
     val readModeLineHeight: Float = 1.75f,
     val readModeCustomCss: String = "",
-    val volumeKeyPageScroll: Boolean = false
+    val volumeKeyPageScroll: Boolean = false,
+    val aiSystemPrompt: String = ""
 ) {
     companion object {
         const val DEFAULT_SEARCH_ENGINE_URL = "https://www.bing.com/search?q=%s"
@@ -159,27 +158,15 @@ class BrowserPreferences @Inject constructor(
     private val dataStore: DataStore<Preferences>
 ) {
     val settingsFlow: Flow<BrowserSettingsSnapshot> = dataStore.data.map { prefs ->
-        val resolvedImageMode = prefs[KEY_IMAGE_LOAD_MODE]
-            ?: if (prefs[KEY_LOAD_IMAGES] ?: true) {
-                BrowserSettingsSnapshot.IMAGE_MODE_ALL
-            } else {
-                BrowserSettingsSnapshot.IMAGE_MODE_NONE
-            }
-        val resolvedCookiePolicy = prefs[KEY_COOKIE_POLICY]
-            ?: if (prefs[KEY_ACCEPT_COOKIES] ?: true) {
-                BrowserSettingsSnapshot.COOKIE_ALLOW_ALL
-            } else {
-                BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
-            }
+        val resolvedImageMode = prefs[KEY_IMAGE_LOAD_MODE] ?: BrowserSettingsSnapshot.IMAGE_MODE_ALL
+        val resolvedCookiePolicy = prefs[KEY_COOKIE_POLICY] ?: BrowserSettingsSnapshot.COOKIE_ALLOW_ALL
         BrowserSettingsSnapshot(
             adBlockEnabled = prefs[KEY_ADBLOCK_ENABLED] ?: true,
             javascriptEnabled = prefs[KEY_JAVASCRIPT_ENABLED] ?: true,
-            acceptCookies = resolvedCookiePolicy != BrowserSettingsSnapshot.COOKIE_BLOCK_ALL,
             cookiePolicy = resolvedCookiePolicy.coerceIn(
                 BrowserSettingsSnapshot.COOKIE_ALLOW_ALL,
                 BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
             ),
-            loadImages = resolvedImageMode != BrowserSettingsSnapshot.IMAGE_MODE_NONE,
             imageLoadMode = resolvedImageMode.coerceIn(
                 BrowserSettingsSnapshot.IMAGE_MODE_ALL,
                 BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY
@@ -238,7 +225,8 @@ class BrowserPreferences @Inject constructor(
             readModeFontSize = (prefs[KEY_READ_MODE_FONT_SIZE] ?: 18).coerceIn(13, 28),
             readModeLineHeight = (prefs[KEY_READ_MODE_LINE_HEIGHT] ?: 1.75f).coerceIn(1.2f, 2.6f),
             readModeCustomCss = prefs[KEY_READ_MODE_CUSTOM_CSS] ?: "",
-            volumeKeyPageScroll = prefs[KEY_VOLUME_KEY_PAGE_SCROLL] ?: false
+            volumeKeyPageScroll = prefs[KEY_VOLUME_KEY_PAGE_SCROLL] ?: false,
+            aiSystemPrompt = prefs[KEY_AI_SYSTEM_PROMPT] ?: ""
         )
     }
 
@@ -250,49 +238,15 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun setJavascriptEnabled(enabled: Boolean) = setPref(KEY_JAVASCRIPT_ENABLED, enabled)
 
-    suspend fun setAcceptCookies(enabled: Boolean) {
-        dataStore.edit {
-            it[KEY_ACCEPT_COOKIES] = enabled
-            it[KEY_COOKIE_POLICY] = if (enabled) {
-                BrowserSettingsSnapshot.COOKIE_ALLOW_ALL
-            } else {
-                BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
-            }
-        }
-    }
+    suspend fun setCookiePolicy(policy: Int) = setPref(
+        KEY_COOKIE_POLICY,
+        policy.coerceIn(BrowserSettingsSnapshot.COOKIE_ALLOW_ALL, BrowserSettingsSnapshot.COOKIE_BLOCK_ALL)
+    )
 
-    suspend fun setCookiePolicy(policy: Int) {
-        val clamped = policy.coerceIn(
-            BrowserSettingsSnapshot.COOKIE_ALLOW_ALL,
-            BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
-        )
-        dataStore.edit {
-            it[KEY_COOKIE_POLICY] = clamped
-            it[KEY_ACCEPT_COOKIES] = clamped != BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
-        }
-    }
-
-    suspend fun setLoadImages(enabled: Boolean) {
-        dataStore.edit {
-            it[KEY_LOAD_IMAGES] = enabled
-            it[KEY_IMAGE_LOAD_MODE] = if (enabled) {
-                BrowserSettingsSnapshot.IMAGE_MODE_ALL
-            } else {
-                BrowserSettingsSnapshot.IMAGE_MODE_NONE
-            }
-        }
-    }
-
-    suspend fun setImageLoadMode(mode: Int) {
-        val clamped = mode.coerceIn(
-            BrowserSettingsSnapshot.IMAGE_MODE_ALL,
-            BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY
-        )
-        dataStore.edit {
-            it[KEY_IMAGE_LOAD_MODE] = clamped
-            it[KEY_LOAD_IMAGES] = clamped != BrowserSettingsSnapshot.IMAGE_MODE_NONE
-        }
-    }
+    suspend fun setImageLoadMode(mode: Int) = setPref(
+        KEY_IMAGE_LOAD_MODE,
+        mode.coerceIn(BrowserSettingsSnapshot.IMAGE_MODE_ALL, BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY)
+    )
 
     suspend fun setDesktopMode(enabled: Boolean) = setPref(KEY_DESKTOP_MODE, enabled)
 
@@ -416,6 +370,8 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun setVolumeKeyPageScroll(enabled: Boolean) = setPref(KEY_VOLUME_KEY_PAGE_SCROLL, enabled)
 
+    suspend fun setAiSystemPrompt(prompt: String) = setPref(KEY_AI_SYSTEM_PROMPT, prompt.trim().take(8_000))
+
     suspend fun incrementAdBlockStats(blockedDelta: Long, savedBytesDelta: Long) {
         if (blockedDelta <= 0L && savedBytesDelta <= 0L) return
         dataStore.edit { prefs ->
@@ -444,9 +400,7 @@ class BrowserPreferences @Inject constructor(
         const val DATASTORE_NAME = "hoshimi_prefs"
         private val KEY_ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
         private val KEY_JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
-        private val KEY_ACCEPT_COOKIES = booleanPreferencesKey("accept_cookies")
         private val KEY_COOKIE_POLICY = intPreferencesKey("cookie_policy")
-        private val KEY_LOAD_IMAGES = booleanPreferencesKey("load_images")
         private val KEY_IMAGE_LOAD_MODE = intPreferencesKey("image_load_mode")
         private val KEY_DESKTOP_MODE = booleanPreferencesKey("desktop_mode")
         private val KEY_TEXT_ZOOM_PERCENT = intPreferencesKey("text_zoom_percent")
@@ -499,5 +453,6 @@ class BrowserPreferences @Inject constructor(
         private val KEY_READ_MODE_LINE_HEIGHT = floatPreferencesKey("read_mode_line_height")
         private val KEY_READ_MODE_CUSTOM_CSS = stringPreferencesKey("read_mode_custom_css")
         private val KEY_VOLUME_KEY_PAGE_SCROLL = booleanPreferencesKey("volume_key_page_scroll")
+        private val KEY_AI_SYSTEM_PROMPT = stringPreferencesKey("ai_system_prompt")
     }
 }

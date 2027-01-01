@@ -4,7 +4,6 @@ import org.json.JSONObject
 
 /**
  * Three-state per-site permission policy persisted as string wire values in `conf.data`.
- * Accepts legacy boolean JSON values (`true` -> ALLOW, `false` -> BLOCK) for backward compatibility.
  */
 enum class SitePermissionMode(val wireValue: String) {
     ALLOW("allow"),
@@ -12,22 +11,13 @@ enum class SitePermissionMode(val wireValue: String) {
     BLOCK("block");
 
     companion object {
-        fun fromJsonValue(raw: Any?): SitePermissionMode? = when (raw) {
-            is Boolean -> if (raw) ALLOW else BLOCK
-            is String -> entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) }
-                ?: when (raw.lowercase()) {
-                    "true" -> ALLOW
-                    "false" -> BLOCK
-                    else -> null
-                }
-            else -> null
-        }
+        fun fromWireValue(raw: String?): SitePermissionMode? =
+            raw?.let { value -> entries.firstOrNull { it.wireValue.equals(value, ignoreCase = true) } }
     }
 }
 
 /**
  * Three-state per-site Cookie policy persisted as string wire values in `conf.data`.
- * Accepts legacy boolean JSON values (`true` -> ALLOW, `false` -> BLOCK) for backward compatibility.
  */
 enum class CookiePolicy(val wireValue: String) {
     ALLOW("allow"),
@@ -35,16 +25,8 @@ enum class CookiePolicy(val wireValue: String) {
     BLOCK("block");
 
     companion object {
-        fun fromJsonValue(raw: Any?): CookiePolicy? = when (raw) {
-            is Boolean -> if (raw) ALLOW else BLOCK
-            is String -> entries.firstOrNull { it.wireValue.equals(raw, ignoreCase = true) }
-                ?: when (raw.lowercase()) {
-                    "true" -> ALLOW
-                    "false" -> BLOCK
-                    else -> null
-                }
-            else -> null
-        }
+        fun fromWireValue(raw: String?): CookiePolicy? =
+            raw?.let { value -> entries.firstOrNull { it.wireValue.equals(value, ignoreCase = true) } }
     }
 }
 
@@ -121,10 +103,10 @@ data class SiteConfig(
             if (has(key) && !isNull(key)) getBoolean(key) else null
 
         private fun JSONObject.optCookiePolicyOrNull(key: String): CookiePolicy? =
-            if (has(key) && !isNull(key)) CookiePolicy.fromJsonValue(opt(key)) else null
+            if (has(key) && !isNull(key)) CookiePolicy.fromWireValue(optString(key, "")) else null
 
         private fun JSONObject.optPermissionModeOrNull(key: String): SitePermissionMode? =
-            if (has(key) && !isNull(key)) SitePermissionMode.fromJsonValue(opt(key)) else null
+            if (has(key) && !isNull(key)) SitePermissionMode.fromWireValue(optString(key, "")) else null
 
         private fun JSONObject.optIntOrNull(key: String): Int? =
             if (has(key) && !isNull(key)) getInt(key) else null

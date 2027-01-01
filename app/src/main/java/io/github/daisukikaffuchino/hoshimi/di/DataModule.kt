@@ -39,7 +39,7 @@ object DataModule {
             HoshimiDatabase::class.java,
             HoshimiDatabase.DATABASE_NAME
         )
-            .addMigrations(HoshimiDatabase.MIGRATION_1_2)
+            .fallbackToDestructiveMigration(dropAllTables = true)
             .build()
 
     @Provides

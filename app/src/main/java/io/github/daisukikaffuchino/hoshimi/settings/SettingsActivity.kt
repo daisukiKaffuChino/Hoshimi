@@ -5,9 +5,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
@@ -66,9 +63,9 @@ import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.search.SearchHistoryStore
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
 import com.google.android.material.checkbox.MaterialCheckBox
+import io.github.daisukikaffuchino.hoshimi.ui.InPlacePageTransitionController
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
-import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
 import kotlinx.coroutines.Dispatchers
@@ -140,7 +137,7 @@ class SettingsActivity : FragmentActivity() {
     private var cachedWebViewKernelSummary: String? = null
     private var suppressSearchWatcher: Boolean = false
     private var hasRenderedInitialRows: Boolean = false
-    private var activeTransitionBitmap: Bitmap? = null
+    private lateinit var pageTransition: InPlacePageTransitionController
     private val savedScrollPositions = HashMap<SettingsCategory, Pair<Int, Int>>()
 
     private val searchEngines = listOf(
@@ -186,6 +183,11 @@ class SettingsActivity : FragmentActivity() {
 
         binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.settingsRecyclerView.adapter = adapter
+        pageTransition = InPlacePageTransitionController(
+            contentPage = binding.settingsContentPage,
+            outgoingSnapshotView = binding.settingsTransitionSnapshot,
+            titleView = binding.settingsTitle
+        )
         binding.settingsBackButton.setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 
         updateHeaderTitle()
@@ -224,7 +226,9 @@ class SettingsActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        cancelPageTransition()
+        if (::pageTransition.isInitialized) {
+            pageTransition.cancel()
+        }
         super.onDestroy()
     }
 
@@ -322,33 +326,6 @@ class SettingsActivity : FragmentActivity() {
         SettingsCategory.OSS_LICENSES -> 2
     }
 
-    private fun captureContentSnapshot(): Bitmap? {
-        val page = binding.settingsContentPage
-        if (page.width <= 0 || page.height <= 0) return null
-        return runCatching {
-            val bitmap = Bitmap.createBitmap(page.width, page.height, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(bitmap)
-            canvas.drawColor(ContextCompat.getColor(this, R.color.md_theme_surface))
-            page.draw(canvas)
-            bitmap
-        }.getOrNull()
-    }
-
-    private fun cancelPageTransition() {
-        if (::binding.isInitialized) {
-            MotionTokens.cancelSettingsPageTransition(
-                incomingPage = binding.settingsContentPage,
-                outgoingSnapshotView = binding.settingsTransitionSnapshot,
-                titleView = binding.settingsTitle
-            )
-        }
-        val old = activeTransitionBitmap
-        activeTransitionBitmap = null
-        if (old != null && !old.isRecycled) {
-            old.recycle()
-        }
-    }
-
     private fun saveCurrentScrollPosition(category: SettingsCategory) {
         val lm = binding.settingsRecyclerView.layoutManager as? LinearLayoutManager ?: return
         val firstVisible = lm.findFirstVisibleItemPosition()
@@ -377,53 +354,28 @@ class SettingsActivity : FragmentActivity() {
         val previousCategory = currentCategory
         val forward = categoryDepth(targetCategory) >= categoryDepth(previousCategory)
 
-        cancelPageTransition()
-
-        val outgoingSnapshot = if (!MotionTokens.isReducedMotionEnabled(this)) {
-            captureContentSnapshot()
-        } else {
-            null
-        }
-
         if (forward) {
             saveCurrentScrollPosition(previousCategory)
         }
 
-        currentCategory = targetCategory
-        updateHeaderTitle()
-        updateSearchBarVisibility()
-        rebuildModels(snapshot)
-        hasRenderedInitialRows = true
-        adapter.replaceAllImmediately(currentCategoryRows)
+        pageTransition.transition(forward = forward) {
+            currentCategory = targetCategory
+            updateHeaderTitle()
+            updateSearchBarVisibility()
+            rebuildModels(snapshot)
+            hasRenderedInitialRows = true
+            adapter.replaceAllImmediately(currentCategoryRows)
 
-        binding.settingsRecyclerView.stopScroll()
-        val lm = binding.settingsRecyclerView.layoutManager as? LinearLayoutManager
-        val scrollTarget = if (targetCategory == SettingsCategory.HOME) {
-            0 to 0
-        } else if (restoreScroll) {
-            savedScrollPositions[targetCategory] ?: (0 to 0)
-        } else {
-            0 to 0
-        }
-        lm?.scrollToPositionWithOffset(scrollTarget.first, scrollTarget.second)
-
-        if (outgoingSnapshot != null) {
-            activeTransitionBitmap = outgoingSnapshot
-            MotionTokens.animateSettingsPageTransition(
-                incomingPage = binding.settingsContentPage,
-                outgoingSnapshotView = binding.settingsTransitionSnapshot,
-                snapshotBitmap = outgoingSnapshot,
-                titleView = binding.settingsTitle,
-                forward = forward,
-                onFinished = {
-                    if (activeTransitionBitmap === outgoingSnapshot) {
-                        activeTransitionBitmap = null
-                    }
-                    if (!outgoingSnapshot.isRecycled) {
-                        outgoingSnapshot.recycle()
-                    }
-                }
-            )
+            binding.settingsRecyclerView.stopScroll()
+            val lm = binding.settingsRecyclerView.layoutManager as? LinearLayoutManager
+            val scrollTarget = if (targetCategory == SettingsCategory.HOME) {
+                0 to 0
+            } else if (restoreScroll) {
+                savedScrollPositions[targetCategory] ?: (0 to 0)
+            } else {
+                0 to 0
+            }
+            lm?.scrollToPositionWithOffset(scrollTarget.first, scrollTarget.second)
         }
     }
 

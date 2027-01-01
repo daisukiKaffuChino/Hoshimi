@@ -7,8 +7,7 @@ import android.text.TextWatcher
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
-import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
+import android.widget.PopupMenu
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
@@ -21,7 +20,6 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
-import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
@@ -34,12 +32,13 @@ import io.github.daisukikaffuchino.hoshimi.databinding.FragmentBookmarksBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemLibraryRowBinding
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
@@ -127,10 +126,37 @@ class BookmarksFragment : Fragment() {
         binding.bookmarksRecyclerView.adapter = adapter
         listItemAnimator = DefaultItemAnimator().apply { supportsChangeAnimations = false }
         binding.bookmarksRecyclerView.itemAnimator = listItemAnimator
+        binding.bookmarksRecyclerView.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (selectionModeActive) return
+                val fab = _binding?.bookmarksFab ?: return
+                if (dy > 8 && fab.isShown) {
+                    fab.hide()
+                } else if (dy < -8 && !fab.isShown) {
+                    fab.show()
+                }
+            }
+        })
 
-        binding.breadcrumbText.setOnClickListener { navigateUpFolder() }
-        binding.addFolderButton.setOnClickListener { showAddFolderDialog() }
-        binding.addBookmarkButton.setOnClickListener { showBookmarkDialog(null) }
+        binding.bookmarksActionBar.setOnClickListener { navigateUpFolder() }
+        binding.bookmarksFab.setOnClickListener { anchor ->
+            if (activeFolder == null) {
+                PopupMenu(requireContext(), anchor).apply {
+                    menu.add(0, FAB_ADD_BOOKMARK, 0, R.string.bookmarks_add_item)
+                    menu.add(0, FAB_ADD_FOLDER, 1, R.string.bookmarks_add_folder)
+                    setOnMenuItemClickListener { item ->
+                        when (item.itemId) {
+                            FAB_ADD_BOOKMARK -> showBookmarkDialog(null)
+                            FAB_ADD_FOLDER -> showAddFolderDialog()
+                        }
+                        true
+                    }
+                    show()
+                }
+            } else {
+                showBookmarkDialog(null)
+            }
+        }
 
         binding.bookmarksSearchClearButton.setOnClickListener {
             binding.bookmarksSearchInput.setText("")
@@ -170,6 +196,7 @@ class BookmarksFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        binding.bookmarksRecyclerView.clearOnScrollListeners()
         animatorRestoreToken++
         listItemAnimator = null
         isShowingEmpty = false
@@ -214,8 +241,15 @@ class BookmarksFragment : Fragment() {
     private fun updateSelectionChrome() {
         binding.selectionBar.visibility = if (selectionModeActive) View.VISIBLE else View.GONE
         binding.bookmarksSearchContainer.visibility = if (selectionModeActive) View.GONE else View.VISIBLE
-        binding.bookmarksActionBar.visibility = if (selectionModeActive) View.GONE else View.VISIBLE
+        val showBreadcrumb = !selectionModeActive && activeFolder != null
+        binding.bookmarksActionBar.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
+        binding.bookmarksActionDivider.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
         binding.selectionCountText.text = getString(R.string.selection_count, selectedIds.size)
+        if (selectionModeActive) {
+            binding.bookmarksFab.hide()
+        } else {
+            binding.bookmarksFab.show()
+        }
     }
 
     private fun deleteRowsWithUndo(rows: List<BookmarkRow>) {
@@ -294,6 +328,9 @@ class BookmarksFragment : Fragment() {
                         // Keep INVISIBLE (not GONE) so RecyclerView still runs layout and drains pending removals.
                         b.bookmarksRecyclerView.visibility = View.INVISIBLE
                         b.emptyBookmarksView.visibility = View.VISIBLE
+                        if (!selectionModeActive && !b.bookmarksFab.isShown) {
+                            b.bookmarksFab.show()
+                        }
                         isShowingEmpty = true
                         hasRenderedInitialList = true
                         adapter.submitList(emptyList()) {
@@ -340,7 +377,12 @@ class BookmarksFragment : Fragment() {
         val rootLabel = getString(R.string.bookmarks_root_folder)
         val current = activeFolder
         binding.breadcrumbText.text = if (current == null) rootLabel else "$rootLabel / ${current.title}"
-        binding.addFolderButton.visibility = if (current == null) View.VISIBLE else View.GONE
+        val showBreadcrumb = !selectionModeActive && current != null
+        binding.bookmarksActionBar.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
+        binding.bookmarksActionDivider.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
+        if (!selectionModeActive && !binding.bookmarksFab.isShown) {
+            binding.bookmarksFab.show()
+        }
     }
 
     private fun showAddFolderDialog() {
@@ -637,5 +679,10 @@ class BookmarksFragment : Fragment() {
 
         override fun areContentsTheSame(oldItem: BookmarkRow, newItem: BookmarkRow): Boolean =
             oldItem == newItem
+    }
+
+    companion object {
+        private const val FAB_ADD_BOOKMARK = 1
+        private const val FAB_ADD_FOLDER = 2
     }
 }

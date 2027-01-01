@@ -8,6 +8,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
+import android.view.View
 import android.view.WindowManager
 import android.widget.Toast
 import androidx.fragment.app.FragmentActivity
@@ -56,6 +57,10 @@ class PasswordVaultActivity : FragmentActivity() {
 
         binding.settingsTitle.text = getString(R.string.pass_vault_title)
         binding.settingsBackButton.setOnClickListener { finish() }
+        binding.settingsAddButton.visibility = View.VISIBLE
+        binding.settingsAddButton.contentDescription = getString(R.string.pass_add_new)
+        binding.settingsAddButton.tooltipText = getString(R.string.pass_add_new)
+        binding.settingsAddButton.setOnClickListener { showAddPasswordDialog() }
         binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.settingsRecyclerView.adapter = adapter
 
@@ -77,7 +82,6 @@ class PasswordVaultActivity : FragmentActivity() {
                     entries to snapshot
                 }.collect { (entries, snapshot) ->
                     val rows = ArrayList<SettingRow>()
-                    rows += SettingRow.Header("p_h_add", getString(R.string.pass_group_actions))
                     rows += SettingRow.SwitchRow(
                         id = "p_prompt_save",
                         title = getString(R.string.pass_prompt_save_toggle),
@@ -86,17 +90,6 @@ class PasswordVaultActivity : FragmentActivity() {
                         onToggle = { checked ->
                             lifecycleScope.launch { preferences.setPromptSavePassword(checked) }
                         }
-                    )
-                    rows += SettingRow.ActionRow(
-                        id = "p_add",
-                        title = getString(R.string.pass_add_new),
-                        summary = getString(R.string.pass_add_new_desc),
-                        onClick = { showAddPasswordDialog() }
-                    )
-                    rows += SettingRow.ActionRow(
-                        id = "p_add_never",
-                        title = getString(R.string.pass_never_save_add),
-                        onClick = { showAddNeverSaveDomainDialog() }
                     )
                     rows += SettingRow.Header(
                         "p_h_list",
@@ -142,6 +135,12 @@ class PasswordVaultActivity : FragmentActivity() {
                             )
                         }
                     }
+                    rows += SettingRow.ActionRow(
+                        id = "p_add_never",
+                        title = getString(R.string.pass_never_save_add),
+                        iconRes = R.drawable.ic_sym_add,
+                        onClick = { showAddNeverSaveDomainDialog() }
+                    )
                     adapter.submitList(rows)
                 }
             }

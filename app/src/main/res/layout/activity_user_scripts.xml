@@ -27,6 +27,7 @@
             android:tint="@color/md_theme_onSurface" />
 
         <LinearLayout
+            android:id="@+id/scriptsTitleContainer"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/space_xs"
@@ -95,38 +96,58 @@
         android:id="@+id/scriptsBodyContainer"
         android:layout_width="match_parent"
         android:layout_height="0dp"
-        android:layout_weight="1">
+        android:layout_weight="1"
+        android:background="@color/md_theme_surface"
+        android:clipChildren="true"
+        android:clipToPadding="true">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/scriptsRecyclerView"
+        <FrameLayout
+            android:id="@+id/scriptsContentPage"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:paddingBottom="@dimen/space_xl" />
+            android:layout_height="match_parent">
 
-        <ScrollView
-            android:id="@+id/editorScrollView"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clipToPadding="false"
-            android:fillViewport="true"
-            android:visibility="gone">
-
-            <EditText
-                android:id="@+id/editorCodeInput"
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/scriptsRecyclerView"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:background="@null"
-                android:gravity="top|start"
-                android:hint="@string/script_editor_code_hint"
-                android:importantForAutofill="no"
-                android:inputType="textMultiLine|textNoSuggestions"
-                android:lineSpacingMultiplier="1.35"
-                android:padding="@dimen/space_lg"
-                android:textColor="@color/md_theme_onSurface"
-                android:textColorHint="@color/md_theme_onSurfaceVariant"
-                android:textSize="13sp"
-                android:typeface="monospace" />
-        </ScrollView>
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:paddingBottom="@dimen/space_xl" />
+
+            <ScrollView
+                android:id="@+id/editorScrollView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clipToPadding="false"
+                android:fillViewport="true"
+                android:visibility="gone">
+
+                <EditText
+                    android:id="@+id/editorCodeInput"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@null"
+                    android:gravity="top|start"
+                    android:hint="@string/script_editor_code_hint"
+                    android:importantForAutofill="no"
+                    android:inputType="textMultiLine|textNoSuggestions"
+                    android:lineSpacingMultiplier="1.35"
+                    android:padding="@dimen/space_lg"
+                    android:textColor="@color/md_theme_onSurface"
+                    android:textColorHint="@color/md_theme_onSurfaceVariant"
+                    android:textSize="13sp"
+                    android:typeface="monospace" />
+            </ScrollView>
+        </FrameLayout>
+
+        <ImageView
+            android:id="@+id/scriptsTransitionSnapshot"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="false"
+            android:contentDescription="@null"
+            android:focusable="false"
+            android:importantForAccessibility="no"
+            android:scaleType="matrix"
+            android:visibility="gone" />
     </FrameLayout>
 </LinearLayout>

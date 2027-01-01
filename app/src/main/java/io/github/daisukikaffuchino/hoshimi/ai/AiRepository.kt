@@ -5,6 +5,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.entity.AiBackendEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.AiMessageEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.AiSuggestionEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.AiThreadEntity
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.security.FieldCrypto
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -25,14 +26,15 @@ import javax.inject.Singleton
 
 /**
  * Manages AI assistant backends (Keystore AES-GCM encrypted API keys), conversation threads,
- * messages (including reasoning chains), quick suggestions, and OpenAI-compatible SSE streaming
- * over Hoshimi's proxy-synchronized [OkHttpClient].
+ * messages (including reasoning chains), quick prompt templates, global system prompt,
+ * and SSE streaming for both OpenAI-compatible and Anthropic Messages endpoints.
  */
 @Singleton
 class AiRepository @Inject constructor(
     private val aiDao: AiDao,
     private val fieldCrypto: FieldCrypto,
-    private val okHttpClient: OkHttpClient
+    private val okHttpClient: OkHttpClient,
+    private val preferences: BrowserPreferences
 ) {
     private val activeCallRef = AtomicReference<Call?>(null)
 
@@ -44,15 +46,45 @@ class AiRepository @Inject constructor(
 
     fun observeSuggestions(): Flow<List<AiSuggestionEntity>> = aiDao.observeSuggestions()
 
+    suspend fun getMessagesSnapshot(threadId: String): List<AiMessageEntity> = withContext(Dispatchers.IO) {
+        aiDao.getMessages(threadId)
+    }
+
+    suspend fun getSystemPrompt(): String = preferences.settingsFlow.first().aiSystemPrompt
+
+    suspend fun setSystemPrompt(prompt: String) = preferences.setAiSystemPrompt(prompt)
+
+    suspend fun saveSuggestion(
+        existingId: String? = null,
+        name: String,
+        content: String
+    ): AiSuggestionEntity = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis()
+        val id = existingId?.takeIf { it.isNotBlank() } ?: "sug_${UUID.randomUUID()}"
+        val entity = AiSuggestionEntity(
+            id = id,
+            name = name.trim(),
+            content = content.trim(),
+            updatedAt = now,
+            createdAt = now
+        )
+        aiDao.upsertSuggestion(entity)
+        entity
+    }
+
+    suspend fun deleteSuggestion(id: String) = withContext(Dispatchers.IO) {
+        aiDao.deleteSuggestion(id)
+    }
+
     suspend fun ensureDefaultSuggestions() = withContext(Dispatchers.IO) {
         val current = aiDao.observeSuggestions().first()
         if (current.isNotEmpty()) return@withContext
         val now = System.currentTimeMillis()
         val defaults = listOf(
-            "sug_summary" to ("总结要点" to "请用简洁的中文分条总结以下网页核心内容："),
+            "sug_summary" to ("总结要点" to "请用简洁的中文分条总结以下内容的核心要点："),
             "sug_translate" to ("精译中文" to "请将以下网页内容自然、准确地翻译成中文："),
-            "sug_explain" to ("解释概念" to "请通俗易懂地解释以下内容中的关键技术或术语："),
-            "sug_actions" to ("提取清单" to "请从以下内容中提炼可执行的步骤或注意事项清单：")
+            "sug_explain" to ("解释概念" to "请通俗地解释以下内容中的关键概念或术语："),
+            "sug_actions" to ("提取清单" to "请从以下内容中提炼可执行的步骤或注意事项：")
         )
         defaults.forEachIndexed { idx, (id, pair) ->
             aiDao.upsertSuggestion(
@@ -71,18 +103,26 @@ class AiRepository @Inject constructor(
         name: String,
         baseUrl: String,
         plaintextApiKey: String,
-        modelId: String
+        modelId: String,
+        protocol: AiApiProtocol,
+        existing: AiBackendEntity? = null
     ): AiBackendEntity = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
-        val normalizedUrl = normalizeChatEndpoint(baseUrl)
-        val encryptedToken = if (plaintextApiKey.isNotEmpty()) fieldCrypto.encrypt(plaintextApiKey) else ""
+        val normalizedUrl = normalizeEndpoint(baseUrl, protocol)
+        val encryptedToken = when {
+            plaintextApiKey.isNotEmpty() -> fieldCrypto.encrypt(plaintextApiKey)
+            existing != null -> existing.tokenEnc
+            else -> ""
+        }
+        val resolvedModel = modelId.trim().ifBlank { protocol.defaultModelId }
         val entity = AiBackendEntity(
-            id = "ai_be_${UUID.randomUUID()}",
-            name = name.trim().ifBlank { modelId.trim().ifBlank { "OpenAI Compatible" } },
+            id = existing?.id ?: "ai_be_${UUID.randomUUID()}",
+            name = name.trim().ifBlank { protocol.defaultName },
             url = normalizedUrl,
             tokenEnc = encryptedToken,
-            models = modelId.trim().ifBlank { "gpt-4o-mini" },
-            createdAt = now,
+            models = resolvedModel,
+            flags = protocol.flagValue,
+            createdAt = existing?.createdAt ?: now,
             updatedAt = now
         )
         aiDao.upsertBackend(entity)
@@ -110,6 +150,10 @@ class AiRepository @Inject constructor(
         aiDao.deleteThread(id)
     }
 
+    suspend fun pruneEmptyThreads() = withContext(Dispatchers.IO) {
+        aiDao.deleteEmptyThreads()
+    }
+
     fun cancelActiveStream() {
         activeCallRef.getAndSet(null)?.cancel()
     }
@@ -122,21 +166,26 @@ class AiRepository @Inject constructor(
         onError: (String) -> Unit
     ) = withContext(Dispatchers.IO) {
         val now = System.currentTimeMillis()
+        val trimmedPrompt = userPrompt.trim()
         val userMsg = AiMessageEntity(
             id = "ai_msg_${UUID.randomUUID()}",
             threadId = threadId,
-            content = userPrompt.trim(),
+            content = trimmedPrompt,
             role = "user",
             updatedAt = now
         )
         aiDao.upsertMessage(userMsg)
+        val existingThread = aiDao.getThread(threadId)
+        val resolvedTitle = existingThread?.name
+            ?.takeIf { it.isNotBlank() && it != "新对话" }
+            ?: trimmedPrompt.take(36)
         aiDao.upsertThread(
             AiThreadEntity(
                 id = threadId,
-                name = userPrompt.trim().take(36),
-                preview = userPrompt.trim().take(80),
+                name = resolvedTitle,
+                preview = trimmedPrompt.take(80),
                 updatedAt = now,
-                createdAt = now
+                createdAt = existingThread?.createdAt ?: now
             )
         )
 
@@ -153,31 +202,19 @@ class AiRepository @Inject constructor(
             )
         )
 
+        val protocol = AiApiProtocol.fromFlags(backend.flags)
         val history = aiDao.getMessages(threadId).filter { it.id != assistantId }
-        val messagesJson = JSONArray()
-        if (!pageContext.isNullOrBlank()) {
-            messagesJson.put(
-                JSONObject().apply {
-                    put("role", "system")
-                    put("content", "你是星见浏览器内置的轻量 AI 助手。以下是用户当前浏览网页的上下文信息，请据此准确回答：\n\n${pageContext.take(6000)}")
-                }
-            )
-        }
-        history.takeLast(14).forEach { msg ->
-            messagesJson.put(
-                JSONObject().apply {
-                    put("role", msg.role)
-                    put("content", msg.content)
-                }
-            )
-        }
+        val customSystemPrompt = preferences.settingsFlow.first().aiSystemPrompt
+        val composedSystem = AiPromptTemplates.buildSystemMessage(customSystemPrompt, pageContext)
+        val model = backend.models?.split(',')?.firstOrNull()?.trim().orEmpty()
+            .ifBlank { protocol.defaultModelId }
 
-        val model = backend.models?.split(',')?.firstOrNull()?.trim().orEmpty().ifBlank { "gpt-4o-mini" }
-        val payload = JSONObject().apply {
-            put("model", model)
-            put("stream", true)
-            put("messages", messagesJson)
-        }.toString()
+        val payload = buildRequestPayload(
+            protocol = protocol,
+            model = model,
+            systemPrompt = composedSystem,
+            history = history.takeLast(14)
+        )
 
         val apiKey = if (backend.tokenEnc.isNotBlank()) {
             runCatching { fieldCrypto.decrypt(backend.tokenEnc) }.getOrDefault("")
@@ -192,14 +229,24 @@ class AiRepository @Inject constructor(
             .build()
 
         val call = try {
-            val endpoint = normalizeChatEndpoint(backend.url)
+            val endpoint = normalizeEndpoint(backend.url, protocol)
             val reqBuilder = Request.Builder()
                 .url(endpoint)
                 .header("Accept", "text/event-stream")
                 .header("Content-Type", "application/json")
                 .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
-            if (apiKey.isNotEmpty()) {
-                reqBuilder.header("Authorization", "Bearer $apiKey")
+            when (protocol) {
+                AiApiProtocol.OPENAI_COMPAT -> {
+                    if (apiKey.isNotEmpty()) {
+                        reqBuilder.header("Authorization", "Bearer $apiKey")
+                    }
+                }
+                AiApiProtocol.ANTHROPIC -> {
+                    reqBuilder.header("anthropic-version", ANTHROPIC_API_VERSION)
+                    if (apiKey.isNotEmpty()) {
+                        reqBuilder.header("x-api-key", apiKey)
+                    }
+                }
             }
             streamClient.newCall(reqBuilder.build())
         } catch (t: Throwable) {
@@ -299,12 +346,113 @@ class AiRepository @Inject constructor(
     }
 
     companion object {
+        const val ANTHROPIC_API_VERSION = "2023-06-01"
+        private const val ANTHROPIC_MAX_TOKENS = 4096
+        private val VERSIONED_PATH_REGEX = Regex(".*/v\\d+(?:beta\\d*|alpha\\d*)?$", RegexOption.IGNORE_CASE)
+
+        fun normalizeEndpoint(rawUrl: String, protocol: AiApiProtocol): String = when (protocol) {
+            AiApiProtocol.OPENAI_COMPAT -> normalizeChatEndpoint(rawUrl)
+            AiApiProtocol.ANTHROPIC -> normalizeAnthropicEndpoint(rawUrl)
+        }
+
         fun normalizeChatEndpoint(rawUrl: String): String {
             val trimmed = rawUrl.trim().trimEnd('/')
-            if (trimmed.isEmpty()) return "https://api.openai.com/v1/chat/completions"
-            if (trimmed.endsWith("/chat/completions")) return trimmed
-            if (trimmed.endsWith("/v1")) return "$trimmed/chat/completions"
+            if (trimmed.isEmpty()) return "${AiApiProtocol.OPENAI_COMPAT.defaultBaseUrl}/chat/completions"
+            if (trimmed.endsWith("/chat/completions", ignoreCase = true)) return trimmed
+            if (trimmed.endsWith("/openai", ignoreCase = true) || VERSIONED_PATH_REGEX.matches(trimmed)) {
+                return "$trimmed/chat/completions"
+            }
             return "$trimmed/v1/chat/completions"
+        }
+
+        fun normalizeAnthropicEndpoint(rawUrl: String): String {
+            val trimmed = rawUrl.trim().trimEnd('/')
+            if (trimmed.isEmpty()) return "${AiApiProtocol.ANTHROPIC.defaultBaseUrl}/messages"
+            if (trimmed.endsWith("/messages", ignoreCase = true)) return trimmed
+            if (VERSIONED_PATH_REGEX.matches(trimmed)) {
+                return "$trimmed/messages"
+            }
+            return "$trimmed/v1/messages"
+        }
+
+        fun stripEndpointSuffix(endpointUrl: String, protocol: AiApiProtocol): String {
+            val trimmed = endpointUrl.trim().trimEnd('/')
+            val suffix = when (protocol) {
+                AiApiProtocol.OPENAI_COMPAT -> "/chat/completions"
+                AiApiProtocol.ANTHROPIC -> "/messages"
+            }
+            return if (trimmed.endsWith(suffix, ignoreCase = true)) {
+                trimmed.dropLast(suffix.length)
+            } else {
+                trimmed
+            }
+        }
+
+        internal fun buildRequestPayload(
+            protocol: AiApiProtocol,
+            model: String,
+            systemPrompt: String?,
+            history: List<AiMessageEntity>
+        ): String = when (protocol) {
+            AiApiProtocol.OPENAI_COMPAT -> {
+                val messagesJson = JSONArray()
+                if (!systemPrompt.isNullOrBlank()) {
+                    messagesJson.put(
+                        JSONObject().apply {
+                            put("role", "system")
+                            put("content", systemPrompt)
+                        }
+                    )
+                }
+                history.forEach { msg ->
+                    messagesJson.put(
+                        JSONObject().apply {
+                            put("role", msg.role)
+                            put("content", msg.content)
+                        }
+                    )
+                }
+                JSONObject().apply {
+                    put("model", model)
+                    put("stream", true)
+                    put("messages", messagesJson)
+                }.toString()
+            }
+
+            AiApiProtocol.ANTHROPIC -> {
+                val messagesJson = JSONArray()
+                // Anthropic Messages API requires alternating roles starting with "user".
+                val normalized = ArrayList<Pair<String, String>>()
+                for (msg in history) {
+                    val role = if (msg.role == "assistant") "assistant" else "user"
+                    val content = msg.content.trim()
+                    if (content.isEmpty()) continue
+                    if (normalized.isEmpty() && role != "user") continue
+                    if (normalized.isNotEmpty() && normalized.last().first == role) {
+                        val prev = normalized.removeAt(normalized.lastIndex)
+                        normalized += role to "${prev.second}\n\n$content"
+                    } else {
+                        normalized += role to content
+                    }
+                }
+                normalized.forEach { (role, content) ->
+                    messagesJson.put(
+                        JSONObject().apply {
+                            put("role", role)
+                            put("content", content)
+                        }
+                    )
+                }
+                JSONObject().apply {
+                    put("model", model)
+                    put("max_tokens", ANTHROPIC_MAX_TOKENS)
+                    put("stream", true)
+                    if (!systemPrompt.isNullOrBlank()) {
+                        put("system", systemPrompt)
+                    }
+                    put("messages", messagesJson)
+                }.toString()
+            }
         }
     }
 }

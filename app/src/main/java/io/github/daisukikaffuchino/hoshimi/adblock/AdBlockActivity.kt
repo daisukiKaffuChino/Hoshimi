@@ -233,6 +233,7 @@ class AdBlockActivity : FragmentActivity() {
             id = "ab_add_rule",
             title = getString(R.string.adblock_add_custom_rule),
             summary = getString(R.string.adblock_add_custom_rule_desc),
+            iconRes = R.drawable.ic_sym_add,
             onClick = { showAddCustomRuleDialog() }
         )
 
@@ -241,12 +242,14 @@ class AdBlockActivity : FragmentActivity() {
             id = "ab_add_preset",
             title = getString(R.string.adblock_add_preset),
             summary = "EasyList / EasyList China / EasyPrivacy",
+            iconRes = R.drawable.ic_sym_add,
             onClick = { showPresetSubscriptionDialog() }
         )
         rows += SettingRow.ActionRow(
             id = "ab_add_sub",
             title = getString(R.string.adblock_add_custom_sub),
             summary = getString(R.string.adblock_add_custom_sub_desc),
+            iconRes = R.drawable.ic_sym_add,
             onClick = { showCustomSubscriptionDialog() }
         )
         subscriptions.forEach { sub ->

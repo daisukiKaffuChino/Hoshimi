@@ -27,8 +27,6 @@
     <string name="cd_find_close">关闭页内查找</string>
     <string name="security_https_desc">HTTPS 安全连接</string>
     <string name="security_http_desc">不安全的 HTTP 连接</string>
-    <string name="security_internal_desc">星见浏览器内部页面</string>
-    <string name="cd_omnibox_scan">扫一扫</string>
     <string name="cd_omnibox_go">前往</string>
     <string name="cd_omnibox_fill">填入地址栏</string>
     <string name="cd_page_history">标签页历史</string>
@@ -66,47 +64,29 @@
     <string name="site_scripts_dialog_title">作用于 %1$s 的脚本</string>
     <string name="site_scripts_empty">当前站点暂无匹配的脚本</string>
     <string name="cd_site_scripts_add">添加脚本</string>
-    <string name="tab_history_dialog_title">浏览记录</string>
-    <string name="tab_history_open_all">全部历史</string>
     <string name="page_qr_dialog_title">页面二维码</string>
     <string name="page_qr_copy_link">复制链接</string>
     <string name="site_settings_header_title">网站设定</string>
     <string name="site_opt_reset_short">重置</string>
     <string name="site_opt_reset_confirm">确定重置「%1$s」的所有网站设定？</string>
     <string name="site_opt_enable_for_domain">启用 \"%1$s\" 的网站设定</string>
-    <string name="site_opt_default_suffix">%1$s (默认)</string>
 
     <string name="tabs_sheet_title">标签页 (%1$d)</string>
     <string name="tabs_limit_reached_toast">最多只能打开 %1$d 个标签页</string>
     <string name="tabs_new_normal">新建</string>
     <string name="tabs_new_incognito">新建无痕标签</string>
-    <string name="tabs_close_sheet">完成</string>
     <string name="tab_home_title">主页</string>
     <string name="tab_badge_incognito">无痕</string>
     <string name="tab_badge_frozen">后台休眠</string>
 
-    <string name="menu_home">主页</string>
-    <string name="menu_reload">刷新</string>
-    <string name="menu_stop">停止</string>
-    <string name="menu_add_bookmark">添加书签</string>
-    <string name="menu_remove_bookmark">取消书签</string>
     <string name="menu_bookmark_added">已添加到书签</string>
-    <string name="menu_bookmark_removed">已移出书签</string>
-    <string name="menu_desktop_on">桌面版: 开</string>
-    <string name="menu_desktop_off">桌面版: 关</string>
-    <string name="menu_bookmarks_history">书签与历史</string>
-    <string name="menu_downloads">下载管理</string>
     <string name="menu_sniffed_media">嗅探媒体 (%1$d)</string>
     <string name="menu_sniffed_media_empty">嗅探媒体 (无)</string>
     <string name="menu_mark_ad">标记广告</string>
-    <string name="menu_adblock_rules">广告拦截 (%1$d)</string>
-    <string name="menu_userscripts">脚本管理</string>
     <string name="menu_script_commands">脚本命令 (%1$d)</string>
     <string name="menu_script_commands_empty">脚本命令 (无)</string>
-    <string name="menu_page_tools">网页工具箱</string>
     <string name="menu_tools_short">工具箱</string>
     <string name="menu_ai_assistant">AI 助手</string>
-    <string name="menu_site_settings_short">站点设置</string>
     <string name="menu_settings_short">设置</string>
     <string name="menu_bookmark_short">添加书签</string>
     <string name="menu_bookmark_added_short">编辑书签</string>
@@ -118,7 +98,6 @@
     <string name="back_press_again_to_exit_toast">再按一次返回退出</string>
     <string name="bookmark_dialog_add_title">添加书签</string>
     <string name="bookmark_dialog_edit_title">编辑书签</string>
-    <string name="bookmark_dialog_folder_label">文件夹</string>
     <string name="bookmark_dialog_choose_folder">选择文件夹</string>
     <string name="bookmark_dialog_pin_home">添加到主页收藏</string>
     <string name="bookmark_dialog_delete">删除</string>
@@ -128,21 +107,11 @@
     <string name="menu_downloads_short">下载</string>
     <string name="menu_desktop_short">桌面版</string>
     <string name="menu_adblock_short">拦截 (%1$d)</string>
-    <string name="menu_scripts_short">脚本</string>
     <string name="menu_scan_qr">扫一扫</string>
     <string name="menu_password_vault">密码库</string>
-    <string name="menu_site_settings">当前站点设置 (%1$s)</string>
 
     <string name="find_in_page_hint">页内查找…</string>
     <string name="tools_dialog_title">网页工具箱</string>
-    <string name="tool_read_mode">阅读模式</string>
-    <string name="tool_read_aloud">朗读当前页</string>
-    <string name="tool_find_in_page">页内查找</string>
-    <string name="tool_translate">翻译网页</string>
-    <string name="tool_translate_restore">恢复网页原文</string>
-    <string name="tool_free_select">自由选词</string>
-    <string name="tool_save_mht">保存离线网页 (.mht)</string>
-    <string name="tool_print_pdf">打印 / 另存为 PDF</string>
     <string name="tool_autofill_password">填充本站保存密码</string>
     <string name="tool_save_password">为本站保存密码</string>
 
@@ -173,7 +142,7 @@
     <string name="settings_caiyun_token_title">彩云小译 Token</string>
     <string name="settings_caiyun_token_unset">未配置，使用彩云翻译前需填写</string>
     <string name="settings_caiyun_token_set">已配置（%1$s）</string>
-    <string name="settings_caiyun_token_hint">输入彩云小译 API Token（留空清除）</string>
+    <string name="settings_caiyun_token_hint">输入 API Token，留空清除</string>
     <string name="settings_translation_subpage">翻译设置</string>
     <string name="settings_translation_group_defaults">默认翻译选项</string>
     <string name="settings_translation_group_providers">接口配置</string>
@@ -205,7 +174,7 @@
     <string name="toolbox_view_source">源码</string>
     <string name="toolbox_network_log">网络日志</string>
     <string name="network_log_empty_toast">这个页面没有网络日志。</string>
-    <string name="network_log_hint">点击或长按条目可拦截域名或链接、打开、下载或复制。</string>
+    <string name="network_log_hint">点击条目可拦截、放行、下载或复制链接</string>
     <string name="network_log_filter_all">全部</string>
     <string name="network_log_filter_blocked">已拦截</string>
     <string name="network_log_filter_script">脚本</string>
@@ -240,7 +209,6 @@
     <string name="translate_failed_toast">翻译失败，请稍后重试</string>
     <string name="translate_paused_toast">连续多次请求失败，翻译已暂停</string>
     <string name="translate_nothing_toast">当前页面没有可翻译的文本</string>
-    <string name="mht_saved_toast">已保存离线网页：%1$s</string>
     <string name="mht_saved_saf_toast">已保存离线网页</string>
     <string name="mht_failed_toast">保存离线网页失败</string>
     <string name="pdf_fallback_saf_toast">当前设备无系统打印服务，请选择 PDF 保存位置</string>
@@ -250,15 +218,13 @@
     <string name="desktop_mode_unavailable_toast">当前页面不支持切换桌面版</string>
     <string name="readmode_internal_unavailable_toast">当前页面不支持阅读模式</string>
     <string name="page_tool_internal_unavailable_toast">当前页面不支持此操作</string>
-    <string name="free_select_title">自由选词（已解除网页禁止复制限制）</string>
+    <string name="free_select_title">自由选词</string>
     <string name="free_select_copy_all">复制全部</string>
 
     <string name="img_menu_title">图片操作</string>
     <string name="img_action_save">保存图片</string>
     <string name="img_action_view">查看原图</string>
-    <string name="img_action_copy_url">复制图片链接</string>
-    <string name="img_action_share">分享图片链接</string>
-    <string name="img_action_block">屏蔽此图片 (加入拦截规则)</string>
+    <string name="img_action_block">屏蔽此图片</string>
     <string name="img_action_search">以图搜图…</string>
     <string name="img_search_dialog_title">选择以图搜图引擎</string>
 
@@ -266,9 +232,7 @@
     <string name="pdf_jump_title">跳转到指定页码</string>
 
     <string name="pass_vault_title">密码库</string>
-    <string name="pass_group_actions">新增凭据</string>
-    <string name="pass_add_new">+ 添加账号密码</string>
-    <string name="pass_add_new_desc">本地加密保存，需验证身份后查看</string>
+    <string name="pass_add_new">添加账号密码</string>
     <string name="pass_group_saved">已保存凭据 (%1$d)</string>
     <string name="pass_tap_to_unlock">点击验证身份后查看或复制</string>
     <string name="pass_biometric_title">验证身份以查看密码</string>
@@ -282,19 +246,16 @@
     <string name="settings_vault_manage_desc">管理已保存的网站账号与密码</string>
 
     <string name="scanner_title">扫一扫</string>
-    <string name="scanner_close">返回</string>
     <string name="scanner_gallery">相册</string>
     <string name="scanner_hint">将二维码 / 条形码置于框内自动识别</string>
     <string name="scanner_torch_off">打开手电筒</string>
     <string name="scanner_torch_on">关闭手电筒</string>
-    <string name="scanner_permission_denied">需要相机权限才能扫码（仍可使用右上角相册扫码）</string>
+    <string name="scanner_permission_denied">未授予相机权限，可使用右上角相册扫码</string>
     <string name="scanner_no_code_found">图片中未识别到二维码或条形码</string>
     <string name="scanner_result_title">扫描结果</string>
     <string name="scanner_action_search">搜索内容</string>
     <string name="scanner_action_copy">复制</string>
     <string name="scanner_action_rescan">继续扫码</string>
-    <string name="menu_site_settings_unavailable">当前页不支持分站点设置</string>
-    <string name="menu_settings">浏览器设置</string>
 
     <string name="adblock_title">广告拦截与规则订阅</string>
     <string name="adblock_group_status">拦截引擎状态</string>
@@ -303,9 +264,9 @@
     <string name="adblock_sync_all">立即更新订阅</string>
     <string name="adblock_sync_all_desc">检查并更新所有已启用的规则订阅</string>
     <string name="adblock_group_subscriptions">规则订阅</string>
-    <string name="adblock_add_preset">+ 添加常用预设订阅</string>
-    <string name="adblock_add_custom_sub">+ 添加自定义订阅链接</string>
-    <string name="adblock_add_custom_sub_desc">输入 EasyList / ABP 格式的 HTTP(S) 规则列表地址</string>
+    <string name="adblock_add_preset">添加常用预设订阅</string>
+    <string name="adblock_add_custom_sub">添加自定义订阅链接</string>
+    <string name="adblock_add_custom_sub_desc">支持 EasyList / ABP 规则订阅链接</string>
     <string name="adblock_sub_name_hint">订阅名称</string>
     <string name="adblock_sub_added_toast">已添加并同步订阅：%1$s</string>
     <string name="adblock_syncing_toast">正在同步广告规则订阅…</string>
@@ -313,22 +274,19 @@
     <string name="adblock_enable">启用订阅</string>
     <string name="adblock_disable">禁用订阅</string>
     <string name="adblock_group_custom_rules">自定义与标记规则 (%1$d)</string>
-    <string name="adblock_add_custom_rule">+ 手动添加规则</string>
+    <string name="adblock_add_custom_rule">手动添加规则</string>
     <string name="adblock_add_custom_rule_desc">支持 ||domain^、@@||白名单^、domain##selector</string>
-    <string name="adblock_tap_to_delete">点击删除此规则</string>
-    <string name="adblock_tap_to_restore">点击撤销/恢复被隐藏元素（删除此规则）</string>
+    <string name="adblock_tap_to_restore">点击删除规则并恢复元素</string>
     <string name="adblock_clear_all_custom">清空全部自定义/标记规则</string>
     <string name="adblock_clear_all_custom_desc">恢复所有通过「标记广告」隐藏的页面元素</string>
-    <string name="adblock_clear_all_custom_confirm">确定清除全部自定义与标记规则？所有手动隐藏的元素将恢复显示。</string>
+    <string name="adblock_clear_all_custom_confirm">清除后将恢复所有手动隐藏的元素，确定继续？</string>
     <string name="adblock_delete_rule_title">撤销并恢复元素</string>
     <string name="adblock_rule_saved_toast">广告拦截规则已保存并生效</string>
     <string name="adblock_rule_restored_toast">已删除规则，返回页面即恢复显示</string>
-    <string name="adblock_mark_started_toast">请点击网页中的广告元素进行标记</string>
     <string name="adblock_mark_unavailable_toast">内部页面不支持标记广告</string>
     <string name="menu_mark_ad_exit">退出标记</string>
     <string name="admark_prompt_hint">请点击广告区域来标记</string>
     <string name="admark_selector_matches">%1$s（%2$d 处匹配）</string>
-    <string name="admark_no_selector">无法为该节点生成选择器</string>
     <string name="admark_action_expand">扩大</string>
     <string name="admark_action_shrink">缩小</string>
     <string name="admark_action_preview">预览</string>
@@ -336,26 +294,15 @@
     <string name="admark_action_cancel">取消</string>
     <string name="cd_admark_move">移动工具栏位置</string>
     <string name="settings_adblock_manage">管理广告拦截订阅与规则</string>
-    <string name="settings_adblock_manage_desc">查看拦截统计、EasyList 订阅与手动标记恢复</string>
-    <string name="settings_userscripts_manage">脚本管理</string>
-    <string name="settings_userscripts_manage_desc">安装、启停与管理 .user.js 脚本</string>
+    <string name="settings_adblock_manage_desc">管理拦截订阅、统计与自定义规则</string>
     <string name="site_opt_marked_ads">本站手动标记规则 (%1$d 条)</string>
     <string name="site_opt_marked_ads_desc">点击查看或撤销恢复已隐藏的页面元素</string>
 
     <string name="userscripts_title">脚本管理</string>
-    <string name="userscripts_group_install">安装新脚本</string>
-    <string name="userscripts_install_from_url">+ 从链接安装 (.user.js)</string>
-    <string name="userscripts_install_from_url_desc">下载并预览权限后安装油猴脚本</string>
-    <string name="userscripts_install_from_code">+ 粘贴脚本代码安装</string>
-    <string name="userscripts_install_from_code_desc">直接粘贴含 // ==UserScript== 头的源码</string>
-    <string name="userscripts_group_installed">已安装脚本 (%1$d)</string>
-    <string name="userscripts_empty_title">暂未安装用户脚本</string>
-    <string name="userscripts_empty_desc">浏览网页点击 .user.js 链接或在上方手动添加</string>
-    <string name="userscripts_manage_script">查看权限与删除 · %1$s</string>
+    <string name="userscripts_empty_desc">可点击网页 .user.js 链接或右上角添加</string>
     <string name="userscripts_no_special_grants">仅基础运行权限</string>
     <string name="userscripts_fetching_toast">正在获取脚本信息…</string>
     <string name="userscripts_fetch_failed_toast">无法解析该 .user.js 脚本</string>
-    <string name="userscripts_invalid_header_toast">未检测到有效的 // ==UserScript== 元数据头</string>
     <string name="userscripts_install_confirm_title">安装用户脚本确认</string>
     <string name="userscripts_install_button">确认安装</string>
     <string name="userscripts_download_only_button">仅下载文件</string>
@@ -380,7 +327,6 @@
     <string name="download_open_failed">无法打开该文件</string>
     <string name="download_dialog_title">下载文件</string>
     <string name="download_dialog_builtin">内置多线程下载</string>
-    <string name="download_dialog_external_prefix">外部下载器：%1$s</string>
     <string name="download_blob_started_toast">正在导出 Blob 文件：%1$s</string>
     <string name="download_blob_done_toast">Blob 文件已保存</string>
     <string name="download_blob_failed_toast">Blob 导出失败：%1$s</string>
@@ -394,18 +340,14 @@
     <string name="library_tab_bookmarks">书签</string>
     <string name="library_tab_history">历史</string>
     <string name="bookmarks_root_folder">书签根目录</string>
-    <string name="bookmarks_add_folder">+ 文件夹</string>
-    <string name="bookmarks_add_item">+ 书签</string>
+    <string name="bookmarks_add_folder">新建文件夹</string>
+    <string name="bookmarks_add_item">添加书签</string>
     <string name="bookmarks_folder_name_hint">文件夹名称</string>
     <string name="bookmarks_title_hint">标题（可选）</string>
     <string name="bookmarks_url_hint">网址，例如 https://example.com</string>
-    <string name="bookmarks_folder_subtitle">文件夹</string>
     <string name="bookmarks_empty">当前文件夹为空</string>
-    <string name="home_shortcut_add_title">添加到主页</string>
-    <string name="home_shortcut_edit_title">编辑快捷方式</string>
     <string name="home_shortcut_action_edit">编辑</string>
     <string name="home_shortcut_action_delete">删除</string>
-    <string name="home_shortcut_saved_toast">已保存</string>
     <string name="home_shortcut_invalid_url">请输入有效的网址</string>
     <string name="empty_bookmarks_subtitle">收藏的网页和文件夹会显示在这里</string>
     <string name="history_search_hint">搜索历史记录…</string>
@@ -428,43 +370,29 @@
 
     <string name="settings_title">设置</string>
     <string name="settings_cat_general">常规</string>
-    <string name="settings_cat_general_desc">搜索引擎、文字缩放、桌面版与快捷按钮</string>
     <string name="settings_cat_privacy">隐私与安全</string>
-    <string name="settings_cat_privacy_desc">广告拦截、脚本、密码与网页权限</string>
-    <string name="settings_cat_network">网络</string>
     <string name="settings_cat_about">关于 Hoshimi</string>
-    <string name="settings_adblock_state_on">广告拦截已开启</string>
-    <string name="settings_adblock_state_off">广告拦截已关闭</string>
-    <string name="settings_group_general">常规与搜索</string>
     <string name="settings_group_web">网页与隐私</string>
     <string name="settings_group_network">网络代理</string>
-    <string name="settings_group_data">数据管理</string>
     <string name="settings_search_engine">默认搜索引擎</string>
     <string name="settings_text_zoom">网页字体大小</string>
-    <string name="settings_desktop_mode">默认桌面版模式</string>
-    <string name="settings_desktop_mode_desc">全局请求桌面版 User-Agent</string>
     <string name="settings_adblock">广告拦截</string>
     <string name="settings_adblock_desc">启用规则拦截与页面元素隐藏</string>
     <string name="settings_javascript">启用 JavaScript</string>
     <string name="settings_cookies">允许 Cookie</string>
-    <string name="settings_images">自动加载图片</string>
     <string name="settings_proxy">网络代理</string>
-    <string name="settings_proxy_direct">直连（未启用代理）</string>
-    <string name="settings_proxy_dialog_hint">支持 http://、https://、socks5:// 格式，留空恢复直连</string>
+    <string name="settings_proxy_direct">直连</string>
+    <string name="settings_proxy_dialog_hint">http:// 或 socks5://，留空直连</string>
     <string name="settings_proxy_invalid">代理格式无效，示例：http://127.0.0.1:7890</string>
     <string name="settings_proxy_applied">代理配置已同步应用</string>
-    <string name="settings_clear_history">清除浏览历史</string>
-    <string name="settings_clear_history_desc">清空全部本地访问记录</string>
-    <string name="settings_cleared_toast">已清除</string>
     <string name="settings_search_hint">搜索设置…</string>
     <string name="settings_backup_manage">备份与导入导出</string>
-    <string name="settings_backup_manage_desc">本地备份恢复，以及书签和密码导入导出</string>
+    <string name="settings_backup_manage_desc">备份恢复与书签、密码导入导出</string>
     <string name="settings_ai_manage">AI 助手</string>
     <string name="settings_ai_manage_desc">配置模型接口并结合网页对话</string>
 
     <string name="about_group_app">应用信息</string>
     <string name="about_group_oss">开源与许可</string>
-    <string name="about_version_format">版本 %1$s (%2$d)</string>
     <string name="about_developer_title">开发者</string>
     <string name="about_build_type_title">构建类型</string>
     <string name="about_webview_kernel_title">内核版本</string>
@@ -496,7 +424,7 @@
     <string name="welcome_perm_subtitle">开启通知即可启程，其他权限按需选用</string>
     <string name="welcome_perm_required_tag">必需</string>
     <string name="welcome_perm_notif_title">通知权限</string>
-    <string name="welcome_perm_notif_desc">展示文件下载进度、完成提醒与网页朗读控制</string>
+    <string name="welcome_perm_notif_desc">用于显示下载进度与朗读控制</string>
     <string name="welcome_perm_default_browser_title">设为默认浏览器</string>
     <string name="welcome_perm_default_browser_desc">从其他应用打开链接时直接使用星见</string>
     <string name="welcome_perm_action_allow">授权</string>
@@ -520,12 +448,10 @@
     <string name="userscripts_add_new">新建脚本</string>
     <string name="userscripts_add_download">下载脚本</string>
     <string name="userscripts_add_import">导入脚本</string>
-    <string name="userscripts_group_scripts">脚本</string>
     <string name="userscripts_group_builtin">内置脚本</string>
     <string name="userscripts_group_user">用户脚本</string>
     <string name="userscripts_builtin_devtools_desc">离线前端调试面板 · 1.0</string>
     <string name="userscripts_user_empty">暂无用户脚本</string>
-    <string name="userscripts_empty_kaomoji">¯\\_(ツ)_/¯</string>
     <string name="userscripts_delete_confirm">确定删除脚本“%1$s”吗？</string>
     <string name="userscripts_import_failed">未能解析所选脚本文件</string>
     <string name="script_detail_title">编辑</string>
@@ -552,9 +478,19 @@
     <string name="backup_title">备份与导入导出</string>
     <string name="backup_group_zip">本地备份</string>
     <string name="backup_zip_export">导出备份</string>
-    <string name="backup_zip_export_desc">导出书签、站点设置、偏好、脚本与广告规则</string>
+    <string name="backup_zip_export_desc">设密码打包书签、设置、脚本与规则</string>
     <string name="backup_zip_import">恢复备份</string>
-    <string name="backup_zip_import_desc">从之前导出的备份文件恢复数据</string>
+    <string name="backup_zip_import_desc">从本地备份压缩包恢复数据</string>
+    <string name="backup_zip_password_set_title">设置压缩包密码</string>
+    <string name="backup_zip_password_enter_title">输入压缩包密码</string>
+    <string name="backup_zip_password_hint">密码</string>
+    <string name="backup_zip_password_confirm_hint">确认密码</string>
+    <string name="backup_zip_password_empty">请输入密码</string>
+    <string name="backup_zip_password_mismatch">两次输入的密码不一致</string>
+    <string name="backup_zip_password_wrong">密码错误</string>
+    <string name="backup_zip_password_next">下一步</string>
+    <string name="backup_zip_invalid_archive">不是有效的星见备份文件</string>
+    <string name="backup_zip_unsupported_encryption">暂不支持该加密方式的压缩包</string>
     <string name="backup_zip_export_ok">备份已导出</string>
     <string name="backup_zip_import_summary">恢复完成：书签 %1$d，站点配置 %2$d，脚本 %3$d，广告规则 %4$d</string>
     <string name="backup_group_bookmarks">书签</string>
@@ -565,7 +501,7 @@
     <string name="backup_bookmarks_export_ok">已导出 %1$d 条书签</string>
     <string name="backup_bookmarks_import_ok">已导入 %1$d 条书签</string>
     <string name="backup_group_passwords">密码</string>
-    <string name="backup_passwords_export">导出密码 (CSV)</string>
+    <string name="backup_passwords_export">导出密码为 CSV</string>
     <string name="backup_passwords_export_desc">验证身份后导出通用 CSV 文件</string>
     <string name="backup_passwords_import">从 CSV 导入密码</string>
     <string name="backup_passwords_import_desc">导入后自动加密保存至密码库</string>
@@ -583,8 +519,6 @@
     <string name="widget_search_label">星见搜索</string>
     <string name="widget_search_transparent_label">星见搜索 · 透明</string>
     <string name="widget_search_hint">探索星空</string>
-    <string name="tool_pin_shortcut">添加到桌面快捷方式</string>
-    <string name="tool_ai_assistant">问 AI（结合当前页）</string>
     <string name="shortcut_pinned_toast">已请求添加到桌面快捷方式</string>
     <string name="shortcut_unsupported_toast">当前桌面不支持固定快捷方式</string>
 
@@ -592,14 +526,52 @@
     <string name="ai_no_backend_configured">未配置模型 · 点击右上角配置</string>
     <string name="ai_threads_button">会话</string>
     <string name="ai_config_button">配置</string>
-    <string name="ai_new_thread">+ 新建对话</string>
-    <string name="ai_add_backend">+ 添加模型接口</string>
+    <string name="ai_new_thread">新建对话</string>
+    <string name="ai_threads_empty">暂无历史对话</string>
+    <string name="ai_new_thread_started_toast">已开始新对话</string>
+    <string name="ai_already_new_thread_toast">当前已是新对话</string>
+    <string name="ai_delete_current_thread">删除当前对话</string>
+    <string name="ai_thread_deleted_toast">对话已删除</string>
+    <string name="ai_menu_backends">模型接口</string>
+    <string name="ai_menu_system_prompt">系统提示词</string>
+    <string name="ai_menu_templates">提示词模板</string>
+    <string name="ai_menu_export">导出对话</string>
+    <string name="ai_add_backend">添加接口</string>
+    <string name="ai_backends_empty">暂无已配置的模型接口</string>
+    <string name="ai_add_backend_title">添加模型接口</string>
+    <string name="ai_edit_backend_title">编辑模型接口</string>
+    <string name="ai_edit_current_backend">编辑当前接口</string>
+    <string name="ai_backend_switched_toast">已切换：%1$s</string>
+    <string name="ai_backend_deleted_toast">接口已删除</string>
+    <string name="ai_field_name">名称</string>
+    <string name="ai_field_endpoint">接口地址</string>
+    <string name="ai_field_endpoint_required">请输入接口地址</string>
+    <string name="ai_field_model">模型</string>
+    <string name="ai_field_api_key">API Key</string>
+    <string name="ai_field_api_key_keep_helper">留空则保留原密钥</string>
+    <string name="ai_system_prompt_hint">输入全局系统提示词</string>
+    <string name="ai_system_prompt_saved_toast">系统提示词已保存</string>
+    <string name="ai_system_prompt_cleared_toast">已清空系统提示词</string>
+    <string name="ai_template_add">新建模板</string>
+    <string name="ai_templates_empty">暂无提示词模板</string>
+    <string name="ai_template_add_title">新建提示词模板</string>
+    <string name="ai_template_edit_title">编辑提示词模板</string>
+    <string name="ai_template_name_hint">模板名称</string>
+    <string name="ai_template_content_hint">提示词内容</string>
+    <string name="ai_template_vars_hint">可用变量：{{title}} {{url}} {{content}} {{date}} {{input}}</string>
+    <string name="ai_template_name_required">请输入模板名称</string>
+    <string name="ai_template_content_required">请输入提示词内容</string>
+    <string name="ai_template_saved_toast">模板已保存</string>
+    <string name="ai_template_deleted_toast">模板已删除</string>
+    <string name="ai_export_format_md">Markdown (.md)</string>
+    <string name="ai_export_format_txt">纯文本 (.txt)</string>
+    <string name="ai_export_empty_toast">当前对话为空</string>
+    <string name="ai_export_done_toast">对话已导出</string>
+    <string name="ai_export_failed_toast">导出对话失败</string>
     <string name="ai_backend_saved_toast">接口配置已保存</string>
     <string name="ai_configure_backend_first">请先配置模型接口</string>
     <string name="ai_context_attached">已附带网页上下文：%1$s</string>
     <string name="ai_input_hint">输入问题或点击上方快捷提示词…</string>
-    <string name="ai_send_button">发送</string>
-    <string name="ai_stop_button">停止</string>
     <string name="cd_ai_send">发送消息</string>
     <string name="cd_ai_stop">停止生成</string>
     <string name="ai_empty_title">星见 AI 助手</string>
@@ -609,11 +581,9 @@
     <string name="ai_reasoning_collapsed">展开思考过程</string>
     <string name="ai_reasoning_expanded">收起思考过程</string>
 
-    <string name="site_settings_title">站点设置 · %1$s</string>
     <string name="site_group_content">内容与渲染</string>
     <string name="site_group_behavior">导航与拦截</string>
     <string name="site_group_permissions">站点权限</string>
-    <string name="site_group_actions">重置</string>
     <string name="site_opt_javascript">JavaScript</string>
     <string name="site_opt_cookies">Cookies</string>
     <string name="site_opt_images">加载图片</string>
@@ -632,7 +602,6 @@
     <string name="site_opt_microphone">麦克风权限</string>
     <string name="site_opt_clipboard">剪贴板权限</string>
     <string name="site_opt_reset">重置为全局默认</string>
-    <string name="site_opt_reset_desc">移除该域名的所有个性化配置</string>
     <string name="site_reset_toast">已恢复全局默认设置</string>
 
     <string name="incognito_banner_isolated">无痕模式 · 不留浏览记录与 Cookie</string>
@@ -652,7 +621,6 @@
 
     <string name="script_editor_title">新建脚本</string>
     <string name="script_editor_edit_title">编辑脚本</string>
-    <string name="script_editor_edit_action">编辑源码</string>
     <string name="script_editor_saved_toast">已保存脚本：%1$s</string>
     <string name="script_editor_help">帮助</string>
     <string name="script_editor_save">保存</string>
@@ -681,7 +649,7 @@
     <string name="settings_ua_custom_hint">输入自定义 User-Agent</string>
 
     <string name="settings_clear_data">清除数据</string>
-    <string name="settings_clear_data_desc">选择要清除的缓存、Cookie、历史与密码</string>
+    <string name="settings_clear_data_desc">清除缓存、Cookie、历史与密码</string>
     <string name="settings_clear_on_exit">退出时清除数据</string>
     <string name="settings_clear_on_exit_none">不清除</string>
     <string name="settings_clear_opt_cache">缓存</string>
@@ -747,33 +715,29 @@
     <string name="settings_advanced_group">高级选项</string>
     <string name="settings_force_zoom">强制缩放</string>
     <string name="settings_auto_show_sniff">自动展示嗅探按钮</string>
-    <string name="settings_auto_show_sniff_desc">检测到音视频资源时在左下角显示快捷入口</string>
+    <string name="settings_auto_show_sniff_desc">检测到媒体时显示快捷按钮</string>
     <string name="settings_web_debug">允许调试网页</string>
     <string name="settings_disable_custom_tabs">禁用 Custom Tabs</string>
-    <string name="settings_disable_custom_tabs_desc">跳过第三方应用通过 Custom Tabs 打开链接时的中转页</string>
+    <string name="settings_disable_custom_tabs_desc">直接打开第三方应用链接，不使用中转页</string>
     <string name="settings_ignore_ssl">忽略 SSL 证书警告</string>
     <string name="settings_ignore_ssl_desc">请小心，忽略 SSL 证书警告可能会使你的连接不安全</string>
     <string name="settings_ignore_ssl_confirm_title">启用忽略 SSL 证书警告？</string>
-    <string name="settings_ignore_ssl_confirm_msg">启用后将自动跳过无效或过期的 HTTPS 证书拦截，可能带来中间人攻击风险。</string>
+    <string name="settings_ignore_ssl_confirm_msg">开启后将跳过无效证书拦截，存在安全风险。</string>
 
     <string name="settings_cat_appearance">外观</string>
     <string name="settings_appearance_group_color">主题与色彩</string>
     <string name="settings_appearance_group_layout">主页与排版</string>
     <string name="settings_theme_color">应用主题色</string>
-    <string name="settings_theme_color_picker_title">传统色</string>
-    <string name="settings_theme_color_sample">示例</string>
     <string name="settings_general_group_browsing">浏览与标识</string>
     <string name="settings_general_group_data">拦截与数据</string>
     <string name="settings_general_group_startup">标签与启动</string>
-    <string name="settings_customize_group_video">视频播放</string>
     <string name="settings_video_gestures">视频播放器手势</string>
-    <string name="settings_video_orientation">全屏视频方向</string>
 
     <string name="video_exit_fullscreen">退出全屏</string>
     <string name="video_speed_title">播放速度</string>
     <string name="video_speed_desc">播放速度，当前 %1$s</string>
     <string name="video_orientation_title">全屏视频方向</string>
-    <string name="video_orientation_auto">自动（跟随视频比例）</string>
+    <string name="video_orientation_auto">自动</string>
     <string name="video_orientation_landscape">横屏</string>
     <string name="video_orientation_portrait">竖屏</string>
     <string name="video_pip_desc">画中画</string>
@@ -839,6 +803,7 @@
     <string name="download_clear_completed_message">确定要清空所有已完成的下载记录吗？</string>
     <string name="download_delete_with_file">同时删除已下载的文件</string>
     <string name="download_meta_waiting">等待下载</string>
+    <string name="download_meta_waiting_network">等待网络连接</string>
     <string name="download_meta_paused">%1$s · 已暂停</string>
     <string name="download_meta_failed">下载失败：%1$s</string>
     <string name="download_meta_failed_simple">下载失败</string>
@@ -905,8 +870,6 @@
     <string name="site_perm_open_app_no_handler">找不到相关应用来打开链接</string>
     <string name="site_perm_request_redirect">允许页面重定向到 %1$s 吗？</string>
     <string name="site_perm_allow_once">允许一次</string>
-    <string name="site_perm_always_allow">始终允许</string>
-    <string name="site_perm_request_clipboard">是否允许 %1$s 写入剪贴板？</string>
     <string name="site_perm_clipboard_preview">内容：%1$s</string>
     <string name="site_perm_clipboard_copied_toast">已复制文本</string>
     <string name="site_perm_allow_btn">允许</string>
@@ -941,7 +904,7 @@
     <string name="tab_action_close_below">关闭之后标签页</string>
 
     <string name="cookie_policy_allow">允许</string>
-    <string name="cookie_policy_block_third_party">允许（第三方除外）</string>
+    <string name="cookie_policy_block_third_party">仅拦截第三方</string>
     <string name="cookie_policy_block">禁止</string>
 
     <string name="settings_force_web_dark">强制网页暗色</string>
@@ -984,7 +947,7 @@
     <string name="settings_ua_ipad">iPad</string>
     <string name="settings_ua_macos">macOS</string>
     <string name="settings_ua_windows_ie">Windows IE</string>
-    <string name="settings_desktop_ua_title">电脑版模式标识 (UA)</string>
+    <string name="settings_desktop_ua_title">电脑版标识</string>
     <string name="settings_desktop_ua_linux_chrome">Linux Chrome（默认）</string>
     <string name="settings_desktop_ua_windows_chrome">Windows Chrome</string>
     <string name="settings_desktop_ua_macos_safari">macOS Safari</string>
@@ -993,7 +956,7 @@
     <string name="settings_cat_developer">开发模式</string>
     <string name="dev_group_playground">功能测试页</string>
     <string name="dev_open_test_page">打开综合测试网页</string>
-    <string name="dev_test_page_idle_desc">启动本地 127.0.0.1 调试服务并打开综合测试页</string>
+    <string name="dev_test_page_idle_desc">启动本地测试服务并打开测试页</string>
     <string name="dev_test_page_running_desc">运行中 · %1$s</string>
     <string name="dev_stop_test_server">停止本地测试服务</string>
     <string name="dev_stop_test_server_desc">释放本地回环端口</string>
@@ -1008,11 +971,11 @@
     <string name="dev_reset_hints_desc">重置长按无痕按钮等首次使用提示</string>
     <string name="dev_reset_hints_toast">已重置一次性提示标记</string>
     <string name="dev_clear_caches">清理图标与共享图片缓存</string>
-    <string name="dev_clear_caches_desc">清空 Favicon 缓存与 shared_images 临时目录</string>
+    <string name="dev_clear_caches_desc">清空网站图标与分享图片缓存</string>
     <string name="dev_clear_caches_toast">已清理图标缓存与 %1$d 个临时图片文件</string>
     <string name="dev_group_diagnostics">调试与诊断</string>
     <string name="dev_runtime_info">运行时与 WebView 诊断</string>
-    <string name="dev_runtime_info_desc">查看内核特性支持、内存、数据库计数与代理状态</string>
+    <string name="dev_runtime_info_desc">查看内核特性、内存与数据库状态</string>
     <string name="dev_runtime_info_title">运行时诊断</string>
     <string name="dev_copy_all">复制全部</string>
 
@@ -1060,8 +1023,8 @@
     <string name="userscripts_update_failed_toast">检查更新失败</string>
     <string name="script_detail_group_deps">依赖资源</string>
     <string name="script_dep_builtin">内置资源</string>
-    <string name="script_dep_cached">已缓存（点击重新下载）</string>
-    <string name="script_dep_missing">资源缺失（点击下载）</string>
+    <string name="script_dep_cached">已缓存 · 点击重新下载</string>
+    <string name="script_dep_missing">未缓存 · 点击下载</string>
     <string name="script_dep_download_confirm">资源不存在，脚本可能无法正常运行。你想要下载此资源吗？</string>
     <string name="script_dep_redownload_confirm">重新下载该依赖资源吗？</string>
     <string name="script_dep_downloaded_toast">依赖资源已下载</string>
@@ -1094,9 +1057,9 @@
 
     <string name="video_external_player_title">外置视频播放器</string>
     <string name="video_external_player_desc">使用外置播放器播放</string>
-    <string name="video_external_player_unavailable">当前视频不支持外置播放（未找到直链）</string>
+    <string name="video_external_player_unavailable">未找到可外置播放的视频直链</string>
     <string name="video_external_player_no_app">未找到可用的外置视频播放器</string>
 
     <string name="settings_volume_key_scroll">使用音量键翻页</string>
-    <string name="settings_volume_key_scroll_desc">浏览网页时按音量上下键平滑翻页（朗读及全屏视频时自动让出）</string>
+    <string name="settings_volume_key_scroll_desc">浏览网页时用音量键上下翻页</string>
 </resources>

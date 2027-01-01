@@ -112,55 +112,49 @@
         </LinearLayout>
     </LinearLayout>
 
-    <!-- Breadcrumb & Actions -->
+    <!-- Folder Breadcrumb (visible when inside a folder) -->
     <LinearLayout
         android:id="@+id/bookmarksActionBar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingStart="@dimen/list_gutter"
-        android:paddingEnd="@dimen/space_xs"
-        android:paddingVertical="@dimen/space_xs">
+        android:paddingHorizontal="@dimen/list_gutter"
+        android:paddingVertical="@dimen/space_xs"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="@dimen/icon_size_sm"
+            android:layout_height="@dimen/icon_size_sm"
+            android:layout_marginEnd="@dimen/space_sm"
+            android:contentDescription="@null"
+            android:importantForAccessibility="no"
+            android:src="@drawable/ic_sym_arrow_back"
+            android:tint="@color/md_theme_onSurfaceVariant" />
 
         <TextView
             android:id="@+id/breadcrumbText"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:background="?attr/selectableItemBackground"
             android:ellipsize="start"
             android:gravity="center_vertical"
             android:minHeight="@dimen/touch_target_min"
-            android:paddingEnd="@dimen/space_sm"
             android:singleLine="true"
             android:text="@string/bookmarks_root_folder"
             android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
             android:textColor="@color/md_theme_onSurfaceVariant" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/addFolderButton"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="@dimen/touch_target_min"
-            android:text="@string/bookmarks_add_folder"
-            android:textColor="?attr/colorPrimary" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/addBookmarkButton"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:minHeight="@dimen/touch_target_min"
-            android:text="@string/bookmarks_add_item"
-            android:textColor="?attr/colorPrimary" />
     </LinearLayout>
 
     <View
+        android:id="@+id/bookmarksActionDivider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="@color/md_theme_outlineVariant" />
+        android:background="@color/md_theme_outlineVariant"
+        android:visibility="gone" />
 
     <FrameLayout
         android:layout_width="match_parent"
@@ -212,6 +206,18 @@
             android:layout_height="match_parent"
             android:clipToPadding="false"
             android:paddingHorizontal="@dimen/list_gutter"
-            android:paddingVertical="10dp" />
+            android:paddingTop="10dp"
+            android:paddingBottom="88dp" />
+
+        <com.google.android.material.floatingactionbutton.FloatingActionButton
+            android:id="@+id/bookmarksFab"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|end"
+            android:layout_margin="@dimen/space_lg"
+            android:contentDescription="@string/bookmarks_add_item"
+            app:backgroundTint="?attr/colorPrimaryContainer"
+            app:srcCompat="@drawable/ic_sym_add"
+            app:tint="?attr/colorOnPrimaryContainer" />
     </FrameLayout>
 </LinearLayout>

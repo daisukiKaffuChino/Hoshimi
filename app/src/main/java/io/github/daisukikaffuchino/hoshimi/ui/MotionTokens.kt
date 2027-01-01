@@ -323,11 +323,12 @@ object MotionTokens {
     }
 
     /**
-     * Flicker-free Shared-Axis X transition for in-place Settings category navigation.
+     * Flicker-free Shared-Axis X transition for in-place single-Activity page navigation
+     * (Settings categories, UserScripts list/detail/editor).
      * The incoming page stays fully opaque (`alpha = 1f`) beneath an opaque outgoing snapshot
      * that slides and fades away, eliminating mid-transition blank frames and brightness dips.
      */
-    fun animateSettingsPageTransition(
+    fun animateInPlacePageTransition(
         incomingPage: View,
         outgoingSnapshotView: ImageView,
         snapshotBitmap: Bitmap,
@@ -340,7 +341,7 @@ object MotionTokens {
         titleView.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(incomingPage.context)) {
-            cancelSettingsPageTransition(incomingPage, outgoingSnapshotView, titleView)
+            cancelInPlacePageTransition(incomingPage, outgoingSnapshotView, titleView)
             onFinished()
             return
         }
@@ -386,7 +387,7 @@ object MotionTokens {
             .start()
     }
 
-    fun cancelSettingsPageTransition(
+    fun cancelInPlacePageTransition(
         incomingPage: View,
         outgoingSnapshotView: ImageView,
         titleView: View

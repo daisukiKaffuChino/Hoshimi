@@ -2,6 +2,7 @@ package io.github.daisukikaffuchino.hoshimi.ui
 
 import android.content.Context
 import android.text.InputType
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.widget.LinearLayout
@@ -20,12 +21,21 @@ object MaterialDialogInputs {
         initialValue: String = "",
         inputType: Int = InputType.TYPE_CLASS_TEXT,
         isPassword: Boolean = false,
-        topMarginDp: Int = 0
+        topMarginDp: Int = 0,
+        singleLine: Boolean = true,
+        minLines: Int = 1,
+        maxLines: Int = 1
     ): Pair<TextInputLayout, TextInputEditText> {
         val layout = LayoutInflater.from(context)
             .inflate(R.layout.view_dialog_text_input, null, false) as TextInputLayout
         val edit = layout.findViewById<TextInputEditText>(R.id.dialogTextInputEdit)
         layout.hint = hint
+        edit.isSingleLine = singleLine
+        if (!singleLine) {
+            edit.minLines = minLines.coerceAtLeast(2)
+            edit.maxLines = maxLines.coerceAtLeast(minLines)
+            edit.gravity = Gravity.TOP or Gravity.START
+        }
         edit.inputType = if (isPassword) {
             InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
         } else {

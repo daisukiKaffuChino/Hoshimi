@@ -25,8 +25,8 @@ class SiteSettingsResolverTest {
         val global = BrowserSettingsSnapshot(
             adBlockEnabled = true,
             javascriptEnabled = true,
-            acceptCookies = true,
-            loadImages = true,
+            cookiePolicy = BrowserSettingsSnapshot.COOKIE_ALLOW_ALL,
+            imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_ALL,
             desktopMode = false,
             textZoomPercent = 100
         )
@@ -183,7 +183,7 @@ class SiteSettingsResolverTest {
     }
 
     @Test
-    fun resolvesThreeStateCookiePolicyAndLegacyBooleanJson() {
+    fun resolvesThreeStateCookiePolicy() {
         val blockThirdParty = BrowserSettingsSnapshot(
             cookiePolicy = BrowserSettingsSnapshot.COOKIE_BLOCK_THIRD_PARTY
         )
@@ -203,10 +203,6 @@ class SiteSettingsResolverTest {
             SiteSettingsResolver.resolve("example.com", blockAll, SiteConfig(enabled = true, cookies = CookiePolicy.ALLOW)).cookies
         )
 
-        val legacyFalse = SiteConfig.fromJson("""{"enabled":true,"cookies":false}""")
-        assertEquals(CookiePolicy.BLOCK, legacyFalse.cookies)
-        val legacyTrue = SiteConfig.fromJson("""{"enabled":true,"cookies":true}""")
-        assertEquals(CookiePolicy.ALLOW, legacyTrue.cookies)
         val thirdParty = SiteConfig.fromJson("""{"enabled":true,"cookies":"block_third_party"}""")
         assertEquals(CookiePolicy.BLOCK_THIRD_PARTY, thirdParty.cookies)
         assertEquals(thirdParty, SiteConfig.fromJson(thirdParty.toJson()))
@@ -222,9 +218,9 @@ class SiteSettingsResolverTest {
 
     @Test
     fun resolvesThreeWayImageLoadModeAndPerSiteOverride() {
-        val all = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_ALL, loadImages = true)
-        val none = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_NONE, loadImages = false)
-        val wifiOnly = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY, loadImages = true)
+        val all = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_ALL)
+        val none = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_NONE)
+        val wifiOnly = BrowserSettingsSnapshot(imageLoadMode = BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY)
 
         assertTrue(SiteSettingsResolver.resolve("example.com", all, null, isWifiConnected = false).images)
         assertFalse(SiteSettingsResolver.resolve("example.com", none, null, isWifiConnected = true).images)
@@ -241,19 +237,19 @@ class SiteSettingsResolverTest {
     }
 
     @Test
-    fun deserializesLegacyBooleanAndStringPermissionModes() {
-        val legacyJson = """
+    fun deserializesStringPermissionModes() {
+        val json = """
             {
               "enabled": true,
-              "pageRedirection": false,
-              "openApp": true,
-              "location": false,
-              "camera": true,
+              "pageRedirection": "block",
+              "openApp": "allow",
+              "location": "block",
+              "camera": "allow",
               "microphone": "ask",
               "clipboard": "block"
             }
         """.trimIndent()
-        val parsed = SiteConfig.fromJson(legacyJson)
+        val parsed = SiteConfig.fromJson(json)
         assertEquals(SitePermissionMode.BLOCK, parsed.pageRedirection)
         assertEquals(SitePermissionMode.ALLOW, parsed.openApp)
         assertEquals(SitePermissionMode.BLOCK, parsed.location)

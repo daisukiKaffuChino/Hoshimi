@@ -48,11 +48,17 @@ interface AiDao {
     @Upsert
     suspend fun upsertThread(thread: AiThreadEntity)
 
+    @Query("SELECT * FROM threads WHERE id = :id LIMIT 1")
+    suspend fun getThread(id: String): AiThreadEntity?
+
     @Query("SELECT * FROM threads ORDER BY updated_at DESC")
     fun observeThreads(): Flow<List<AiThreadEntity>>
 
     @Query("DELETE FROM threads WHERE id = :id")
     suspend fun deleteThread(id: String)
+
+    @Query("DELETE FROM threads WHERE id NOT IN (SELECT DISTINCT thread_id FROM messages)")
+    suspend fun deleteEmptyThreads()
 
     @Upsert
     suspend fun upsertMessage(message: AiMessageEntity)
@@ -68,4 +74,7 @@ interface AiDao {
 
     @Query("SELECT * FROM suggestions ORDER BY updated_at DESC")
     fun observeSuggestions(): Flow<List<AiSuggestionEntity>>
+
+    @Query("DELETE FROM suggestions WHERE id = :id")
+    suspend fun deleteSuggestion(id: String)
 }

@@ -21,7 +21,7 @@ import java.util.UUID
 
 /**
  * Unified bookmark create/edit dialog shared by [BookmarksFragment] and `ShellActivity`.
- * Supports flat folder selection, inline `+ 新建文件夹` creation with case-insensitive duplicate
+ * Supports flat folder selection, inline folder creation with case-insensitive duplicate
  * checking, RFC 3986 URL canonical duplicate checking using [BookmarkUrlNormalizer], pin-to-home
  * toggling, and optional delete callback.
  */
@@ -70,66 +70,60 @@ object BookmarkEditorDialog {
             updateFolderLabel()
 
             editorBinding.bookmarkFolderRow.setOnClickListener {
-                val labels = ArrayList<String>(allFolders.size + 2)
-                labels += rootLabel
-                allFolders.forEach { labels += it.title }
-                labels += context.getString(R.string.bookmarks_add_folder)
+                val labels = ArrayList<String>(allFolders.size + 1)
+                labels += if (selectedFolderId == null) "✓ $rootLabel" else rootLabel
+                allFolders.forEach { folder ->
+                    labels += if (folder.id == selectedFolderId) "✓ ${folder.title}" else folder.title
+                }
 
                 MaterialAlertDialogBuilder(context)
                     .setTitle(R.string.bookmark_dialog_choose_folder)
                     .setItems(labels.toTypedArray()) { _, which ->
-                        when (which) {
-                            0 -> {
-                                selectedFolderId = null
-                                updateFolderLabel()
-                            }
-                            labels.lastIndex -> {
-                                val (folderField, folderInput) = MaterialDialogInputs.createField(
-                                    context = context,
-                                    hint = context.getString(R.string.bookmarks_folder_name_hint)
-                                )
-                                val wrap = MaterialDialogInputs.createContainer(context, folderField)
-                                MaterialAlertDialogBuilder(context)
-                                    .setTitle(R.string.bookmarks_add_folder)
-                                    .setView(wrap)
-                                    .setPositiveButton(android.R.string.ok) { _, _ ->
-                                        val name = folderInput.text?.toString()?.trim().orEmpty()
-                                        if (name.isEmpty()) return@setPositiveButton
-                                        if (allFolders.any { it.title.trim().equals(name, ignoreCase = true) }) {
-                                            Toast.makeText(
-                                                context,
-                                                R.string.bookmarks_folder_duplicate_toast,
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                            return@setPositiveButton
-                                        }
-                                        val now = System.currentTimeMillis()
-                                        val newFolder = BookmarkFolderEntity(
-                                            id = "fld-${UUID.randomUUID()}",
-                                            title = name,
-                                            parentFolderId = null,
-                                            createdAt = now,
-                                            lastUpdatedAt = now
-                                        )
-                                        scope.launch {
-                                            withContext(Dispatchers.IO) {
-                                                bookmarkDao.upsertFolder(newFolder)
-                                            }
-                                            if (!isAlive()) return@launch
-                                            allFolders += newFolder
-                                            selectedFolderId = newFolder.id
-                                            updateFolderLabel()
-                                        }
-                                    }
-                                    .setNegativeButton(android.R.string.cancel, null)
-                                    .show()
-                            }
-                            else -> {
-                                selectedFolderId = allFolders[which - 1].id
-                                updateFolderLabel()
-                            }
-                        }
+                        selectedFolderId = if (which == 0) null else allFolders[which - 1].id
+                        updateFolderLabel()
                     }
+                    .setPositiveButton(R.string.bookmarks_add_folder) { _, _ ->
+                        val (folderField, folderInput) = MaterialDialogInputs.createField(
+                            context = context,
+                            hint = context.getString(R.string.bookmarks_folder_name_hint)
+                        )
+                        val wrap = MaterialDialogInputs.createContainer(context, folderField)
+                        MaterialAlertDialogBuilder(context)
+                            .setTitle(R.string.bookmarks_add_folder)
+                            .setView(wrap)
+                            .setPositiveButton(android.R.string.ok) { _, _ ->
+                                val name = folderInput.text?.toString()?.trim().orEmpty()
+                                if (name.isEmpty()) return@setPositiveButton
+                                if (allFolders.any { it.title.trim().equals(name, ignoreCase = true) }) {
+                                    Toast.makeText(
+                                        context,
+                                        R.string.bookmarks_folder_duplicate_toast,
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    return@setPositiveButton
+                                }
+                                val now = System.currentTimeMillis()
+                                val newFolder = BookmarkFolderEntity(
+                                    id = "fld-${UUID.randomUUID()}",
+                                    title = name,
+                                    parentFolderId = null,
+                                    createdAt = now,
+                                    lastUpdatedAt = now
+                                )
+                                scope.launch {
+                                    withContext(Dispatchers.IO) {
+                                        bookmarkDao.upsertFolder(newFolder)
+                                    }
+                                    if (!isAlive()) return@launch
+                                    allFolders += newFolder
+                                    selectedFolderId = newFolder.id
+                                    updateFolderLabel()
+                                }
+                            }
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .show()
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
                     .show()
             }
 
