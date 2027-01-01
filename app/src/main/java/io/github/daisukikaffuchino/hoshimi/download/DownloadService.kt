@@ -186,7 +186,11 @@ class DownloadService : Service() {
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
             .setContentText(
-                if (progress >= 0) "$progress% · $activeCount" else getString(R.string.download_notif_running)
+                when {
+                    progress < 0 -> getString(R.string.download_notif_running)
+                    activeCount <= 1 -> "$progress%"
+                    else -> getString(R.string.download_notif_progress_multi, progress, activeCount)
+                }
             )
             .setOngoing(true)
             .setOnlyAlertOnce(true)

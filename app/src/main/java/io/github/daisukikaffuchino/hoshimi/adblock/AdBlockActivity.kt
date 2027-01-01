@@ -120,30 +120,24 @@ class AdBlockActivity : FragmentActivity() {
         )
         val selectedIntervalIdx = autoUpdateDaysList.indexOf(settings.adBlockAutoUpdateDays).takeIf { it >= 0 } ?: 2
         val lastSyncText = if (settings.adBlockLastAutoSyncMs > 0L) {
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(settings.adBlockLastAutoSyncMs))
+            getString(
+                R.string.adblock_last_sync_format,
+                SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(settings.adBlockLastAutoSyncMs))
+            )
         } else {
             getString(R.string.adblock_never_updated)
         }
 
-        rows += SettingRow.Header("ab_h_stats", getString(R.string.adblock_group_status))
-        rows += SettingRow.ActionRow(
+        rows += SettingRow.AdBlockStatsRow(
             id = "ab_summary",
-            title = getString(
-                R.string.adblock_blocked_traffic_summary,
-                displayTotalBlocked,
-                savedFormatted
-            ),
-            summary = getString(
-                R.string.adblock_stats_title,
-                stats.networkBlockCount,
-                stats.cosmeticRuleCount
-            ) + " · " + getString(
-                R.string.adblock_stats_summary,
-                stats.networkExceptionCount,
-                blockedCount
-            ),
-            onClick = { syncAllNow() }
+            totalBlocked = displayTotalBlocked,
+            savedBytesLabel = savedFormatted,
+            networkRuleCount = stats.networkBlockCount,
+            cosmeticRuleCount = stats.cosmeticRuleCount,
+            exceptionRuleCount = stats.networkExceptionCount,
+            sessionBlockedCount = blockedCount
         )
+        rows += SettingRow.Header("ab_h_stats", getString(R.string.adblock_group_status))
         rows += SettingRow.SwitchRow(
             id = "ab_builtin_enabled",
             title = getString(R.string.adblock_builtin_title),
@@ -160,7 +154,7 @@ class AdBlockActivity : FragmentActivity() {
         rows += SettingRow.SingleChoiceRow(
             id = "ab_auto_update",
             title = getString(R.string.adblock_auto_update_title),
-            currentLabel = "${autoUpdateLabels[selectedIntervalIdx]} · $lastSyncText",
+            currentLabel = autoUpdateLabels[selectedIntervalIdx],
             options = autoUpdateLabels,
             selectedIndex = selectedIntervalIdx,
             onSelected = { idx ->
@@ -173,7 +167,7 @@ class AdBlockActivity : FragmentActivity() {
         rows += SettingRow.ActionRow(
             id = "ab_sync_all",
             title = getString(R.string.adblock_sync_all),
-            summary = getString(R.string.adblock_sync_all_desc),
+            summary = lastSyncText,
             onClick = { syncAllNow() }
         )
 
@@ -254,13 +248,10 @@ class AdBlockActivity : FragmentActivity() {
         )
         subscriptions.forEach { sub ->
             val enabled = (sub.flag and AdBlockManager.FLAG_DISABLED) == 0
-            val stateLabel = getString(
-                if (enabled) R.string.adblock_status_enabled else R.string.adblock_status_disabled
-            )
             rows += SettingRow.SwitchRow(
                 id = "sub_${sub.id}",
                 title = sub.title,
-                summary = "$stateLabel · ${sub.content}",
+                summary = sub.content,
                 checked = enabled,
                 onToggle = { isChecked ->
                     lifecycleScope.launch {

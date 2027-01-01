@@ -762,7 +762,7 @@ class SettingsActivity : FragmentActivity() {
             SettingRow.ActionRow(
                 id = "translation_settings",
                 title = getString(R.string.settings_translation_subpage),
-                summary = "${translateProviderLabel(snapshot.translateProvider)} · ${WebPageTranslator.findLanguage(snapshot.translateTargetLang).label}",
+                summary = "${translateProviderLabel(snapshot.translateProvider)} / ${WebPageTranslator.findLanguage(snapshot.translateTargetLang).label}",
                 onClick = { openCategory(SettingsCategory.TRANSLATION_SETTINGS) },
                 showChevron = true
             ),
@@ -1816,7 +1816,7 @@ class SettingsActivity : FragmentActivity() {
         if ((mask and BrowserSettingsSnapshot.VIDEO_GESTURE_BRIGHTNESS) != 0) parts += getString(R.string.video_gesture_brightness)
         if ((mask and BrowserSettingsSnapshot.VIDEO_GESTURE_VOLUME) != 0) parts += getString(R.string.video_gesture_volume)
         if ((mask and BrowserSettingsSnapshot.VIDEO_GESTURE_HOLD_SPEED) != 0) parts += getString(R.string.video_gesture_hold_speed)
-        return if (parts.isEmpty()) getString(R.string.video_gestures_none) else parts.joinToString(" · ")
+        return if (parts.isEmpty()) getString(R.string.video_gestures_none) else parts.joinToString("、")
     }
 
     private fun showVideoGesturesDialog(currentMask: Int) {

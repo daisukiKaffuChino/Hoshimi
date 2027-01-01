@@ -22,6 +22,18 @@ sealed interface SettingRow {
         val versionText: String
     ) : SettingRow
 
+    data class AdBlockStatsRow(
+        override val id: String,
+        val totalBlocked: Long,
+        val savedBytesLabel: String,
+        val networkRuleCount: Int,
+        val cosmeticRuleCount: Int,
+        val exceptionRuleCount: Int,
+        val sessionBlockedCount: Int
+    ) : SettingRow {
+        override val title: String get() = ""
+    }
+
     data class GleaningRow(
         override val id: String,
         val content: String,

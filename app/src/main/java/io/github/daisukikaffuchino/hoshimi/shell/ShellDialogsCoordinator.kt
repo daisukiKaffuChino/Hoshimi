@@ -657,7 +657,7 @@ class ShellDialogsCoordinator(
         DeviceAuthHelper.authenticate(
             activity = activity,
             title = activity.getString(R.string.pass_biometric_title),
-            subtitle = "${entry.url} · ${entry.username}",
+            subtitle = "${entry.url} (${entry.username})",
             onSuccess = {
                 if (activity.isFinishing || activity.isDestroyed || wv.isDestroyedSafely) return@authenticate
                 val liveDomain = SiteSettingsResolver.extractDomain(wv.url).orEmpty().lowercase()

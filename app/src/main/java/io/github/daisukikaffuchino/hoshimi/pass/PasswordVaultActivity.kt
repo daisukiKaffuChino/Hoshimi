@@ -98,8 +98,8 @@ class PasswordVaultActivity : FragmentActivity() {
                     entries.forEach { entry ->
                         rows += SettingRow.ActionRow(
                             id = "p_${entry.id}",
-                            title = "${entry.url} · ${entry.username}",
-                            summary = getString(R.string.pass_tap_to_unlock),
+                            title = entry.url,
+                            summary = entry.username,
                             onClick = { authenticateAndOpenEntry(entry) }
                         )
                     }

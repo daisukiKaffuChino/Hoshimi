@@ -22,7 +22,11 @@ object SettingsSearchLocator {
 
         val hits = ArrayList<SearchHit>()
         allRows.forEachIndexed { index, row ->
-            if (row is SettingRow.Header || row is SettingRow.BrandHeroRow || row is SettingRow.GleaningRow) return@forEachIndexed
+            if (row is SettingRow.Header ||
+                row is SettingRow.BrandHeroRow ||
+                row is SettingRow.AdBlockStatsRow ||
+                row is SettingRow.GleaningRow
+            ) return@forEachIndexed
             val (title, summary) = extractText(row)
             val haystack = "$title $summary ${row.id}".lowercase()
             if (tokens.all { haystack.contains(it) }) {
@@ -50,6 +54,7 @@ object SettingsSearchLocator {
     private fun extractText(row: SettingRow): Pair<String, String> = when (row) {
         is SettingRow.Header -> row.title to ""
         is SettingRow.BrandHeroRow -> row.title to row.versionText
+        is SettingRow.AdBlockStatsRow -> "" to ""
         is SettingRow.GleaningRow -> row.content to row.source
         is SettingRow.SwitchRow -> row.title to row.summary
         is SettingRow.ActionRow -> row.title to row.summary

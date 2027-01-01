@@ -187,7 +187,7 @@ class AiAssistantActivity : FragmentActivity() {
     private fun updateBackendSubtitle() {
         val be = selectedBackend
         binding.aiBackendSubtitle.text = if (be != null) {
-            "${be.name} · ${be.models.orEmpty()}"
+            be.models?.takeIf { it.isNotBlank() } ?: be.name
         } else {
             getString(R.string.ai_no_backend_configured)
         }
@@ -373,7 +373,12 @@ class AiAssistantActivity : FragmentActivity() {
         } else {
             val options = backends.map { be ->
                 val mark = if (be.id == selectedBackend?.id) "✓ " else ""
-                "$mark${be.name} · ${be.models.orEmpty()}"
+                val model = be.models.orEmpty().trim()
+                if (model.isNotEmpty() && model != be.name) {
+                    "$mark${be.name} ($model)"
+                } else {
+                    "$mark${be.name}"
+                }
             }.toTypedArray()
             builder.setItems(options) { _, which ->
                 val chosen = backends[which]

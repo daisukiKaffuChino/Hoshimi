@@ -817,14 +817,14 @@ class DownloadsActivity : FragmentActivity() {
             }
             DownloadState.QUEUED -> {
                 if (safeDownloaded > 0L) {
-                    "$sizeSummary · ${ctx.getString(R.string.download_meta_waiting)}"
+                    "$sizeSummary  ${ctx.getString(R.string.download_meta_waiting)}"
                 } else {
                     ctx.getString(R.string.download_meta_waiting)
                 }
             }
             DownloadState.WAITING_NETWORK -> {
                 if (safeDownloaded > 0L) {
-                    "$sizeSummary · ${ctx.getString(R.string.download_meta_waiting_network)}"
+                    "$sizeSummary  ${ctx.getString(R.string.download_meta_waiting_network)}"
                 } else {
                     ctx.getString(R.string.download_meta_waiting_network)
                 }

@@ -158,7 +158,7 @@ class TabListAdapter(
             }
             if (badges.isNotEmpty()) {
                 binding.tabBadge.visibility = View.VISIBLE
-                binding.tabBadge.text = badges.joinToString(" · ")
+                binding.tabBadge.text = badges.joinToString("  ")
                 if (isIncognito) {
                     binding.tabBadge.setBackgroundResource(R.drawable.bg_tab_count_incognito)
                     binding.tabBadge.setTextColor(ContextCompat.getColor(ctx, R.color.hoshimi_incognito_accent))

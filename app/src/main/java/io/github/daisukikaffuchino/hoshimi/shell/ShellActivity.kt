@@ -1618,7 +1618,7 @@ class ShellActivity : FragmentActivity(),
         )
         val total = state.totalSegments.coerceAtLeast(1)
         val pos = (state.currentIndex + 1).coerceIn(1, total)
-        binding.readAloudProgress.text = "$pos/$total · $statusLabel"
+        binding.readAloudProgress.text = "$statusLabel $pos/$total"
         binding.readAloudPlayPauseButton.setImageResource(
             if (state.isPlaying) R.drawable.ic_sym_pause else R.drawable.ic_sym_play_arrow
         )

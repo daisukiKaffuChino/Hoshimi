@@ -234,7 +234,6 @@
     <string name="pass_vault_title">密码库</string>
     <string name="pass_add_new">添加账号密码</string>
     <string name="pass_group_saved">已保存凭据 (%1$d)</string>
-    <string name="pass_tap_to_unlock">点击验证身份后查看或复制</string>
     <string name="pass_biometric_title">验证身份以查看密码</string>
     <string name="pass_copy_password">复制密码</string>
     <string name="pass_copied_toast">已复制到剪贴板</string>
@@ -259,10 +258,14 @@
 
     <string name="adblock_title">广告拦截与规则订阅</string>
     <string name="adblock_group_status">拦截引擎状态</string>
-    <string name="adblock_stats_title">网络规则 %1$d 条 · 元素隐藏 %2$d 条</string>
-    <string name="adblock_stats_summary">白名单 %1$d 条 · 本次会话已拦截 %2$d 次广告请求</string>
+    <string name="adblock_stat_blocked_label">已拦截广告</string>
+    <string name="adblock_stat_saved_label">节省流量</string>
+    <string name="adblock_stat_network_label">网络规则</string>
+    <string name="adblock_stat_cosmetic_label">元素隐藏</string>
+    <string name="adblock_stat_allow_label">白名单</string>
+    <string name="adblock_stat_session_format">本次会话拦截 %1$d 次</string>
+    <string name="adblock_last_sync_format">上次更新：%1$s</string>
     <string name="adblock_sync_all">立即更新订阅</string>
-    <string name="adblock_sync_all_desc">检查并更新所有已启用的规则订阅</string>
     <string name="adblock_group_subscriptions">规则订阅</string>
     <string name="adblock_add_preset">添加常用预设订阅</string>
     <string name="adblock_add_custom_sub">添加自定义订阅链接</string>
@@ -333,6 +336,7 @@
     <string name="download_sniffed_dialog_title">当前页嗅探到的媒体资源</string>
     <string name="download_notif_preparing">正在准备下载…</string>
     <string name="download_notif_running">正在下载…</string>
+    <string name="download_notif_progress_multi">%1$d%%（共 %2$d 个任务）</string>
     <string name="download_notif_multi_title">正在下载 %1$d 个文件</string>
     <string name="download_timeout_title">后台下载已安全暂停</string>
     <string name="download_timeout_text">已达到系统前台服务配额，点击继续下载</string>
@@ -417,7 +421,7 @@
     <string name="welcome_disagree_toast">需同意协议后方可使用星见浏览器</string>
     <string name="welcome_agree_continue">同意并继续</string>
     <string name="welcome_theme_title">选择主题色</string>
-    <string name="welcome_theme_subtitle">随时可在「设置 · 外观」中再次调整</string>
+    <string name="welcome_theme_subtitle">随时可在「设置 - 外观」中调整</string>
     <string name="welcome_theme_group_ink">和纸墨色</string>
     <string name="welcome_theme_group_trad">传统色</string>
     <string name="welcome_perm_title">通知与准备</string>
@@ -450,16 +454,16 @@
     <string name="userscripts_add_import">导入脚本</string>
     <string name="userscripts_group_builtin">内置脚本</string>
     <string name="userscripts_group_user">用户脚本</string>
-    <string name="userscripts_builtin_devtools_desc">离线前端调试面板 · 1.0</string>
+    <string name="userscripts_builtin_devtools_desc">离线前端调试面板</string>
     <string name="userscripts_user_empty">暂无用户脚本</string>
     <string name="userscripts_delete_confirm">确定删除脚本“%1$s”吗？</string>
     <string name="userscripts_import_failed">未能解析所选脚本文件</string>
     <string name="script_detail_title">编辑</string>
     <string name="script_detail_run_at">运行时机</string>
     <string name="script_detail_run_at_default">跟随脚本默认（%1$s）</string>
-    <string name="script_detail_run_at_start">document-start · 文档解析前</string>
-    <string name="script_detail_run_at_end">document-end · DOM 就绪时</string>
-    <string name="script_detail_run_at_idle">document-idle · 页面加载后</string>
+    <string name="script_detail_run_at_start">文档解析前 (document-start)</string>
+    <string name="script_detail_run_at_end">DOM 就绪时 (document-end)</string>
+    <string name="script_detail_run_at_idle">页面加载后 (document-idle)</string>
     <string name="script_detail_group_match">匹配</string>
     <string name="script_detail_add_match">添加匹配</string>
     <string name="script_detail_group_exclude">排除</string>
@@ -517,13 +521,13 @@
     <string name="cd_pdf_zoom_out">缩小</string>
     <string name="cd_pdf_zoom_in">放大</string>
     <string name="widget_search_label">星见搜索</string>
-    <string name="widget_search_transparent_label">星见搜索 · 透明</string>
+    <string name="widget_search_transparent_label">星见搜索（透明）</string>
     <string name="widget_search_hint">探索星空</string>
     <string name="shortcut_pinned_toast">已请求添加到桌面快捷方式</string>
     <string name="shortcut_unsupported_toast">当前桌面不支持固定快捷方式</string>
 
     <string name="ai_title">AI 助手</string>
-    <string name="ai_no_backend_configured">未配置模型 · 点击右上角配置</string>
+    <string name="ai_no_backend_configured">点击配置模型</string>
     <string name="ai_threads_button">会话</string>
     <string name="ai_config_button">配置</string>
     <string name="ai_new_thread">新建对话</string>
@@ -604,8 +608,8 @@
     <string name="site_opt_reset">重置为全局默认</string>
     <string name="site_reset_toast">已恢复全局默认设置</string>
 
-    <string name="incognito_banner_isolated">无痕模式 · 不留浏览记录与 Cookie</string>
-    <string name="incognito_banner_degraded">无痕模式 · 不保存历史与标签</string>
+    <string name="incognito_banner_isolated">不会保存浏览记录与 Cookie</string>
+    <string name="incognito_banner_degraded">不会保存浏览历史与标签页</string>
     <string name="incognito_banner_exit">退出无痕</string>
     <string name="cd_incognito_indicator">无痕模式（点按退出）</string>
     <string name="incognito_exit_dialog_title">无痕模式</string>
@@ -757,8 +761,8 @@
     <string name="color_picker_in_use">使用中</string>
     <string name="color_picker_group_washi">和纸墨色</string>
     <string name="color_picker_group_nippon">传统色</string>
-    <string name="color_picker_apply_format">应用 · %1$s</string>
-    <string name="color_picker_apply_current">当前已使用 · %1$s</string>
+    <string name="color_picker_apply_format">应用 %1$s</string>
+    <string name="color_picker_apply_current">当前已使用：%1$s</string>
 
     <string name="download_field_filename">文件名</string>
     <string name="download_field_size">文件大小：%1$s</string>
@@ -804,12 +808,12 @@
     <string name="download_delete_with_file">同时删除已下载的文件</string>
     <string name="download_meta_waiting">等待下载</string>
     <string name="download_meta_waiting_network">等待网络连接</string>
-    <string name="download_meta_paused">%1$s · 已暂停</string>
+    <string name="download_meta_paused">"%1$s  已暂停"</string>
     <string name="download_meta_failed">下载失败：%1$s</string>
     <string name="download_meta_failed_simple">下载失败</string>
     <string name="download_meta_canceled">已取消</string>
-    <string name="download_meta_speed_only">%1$s · %2$s/s</string>
-    <string name="download_meta_speed_eta">%1$s · %2$s/s · 剩余 %3$s</string>
+    <string name="download_meta_speed_only">"%1$s  %2$s/s"</string>
+    <string name="download_meta_speed_eta">"%1$s  %2$s/s  剩余 %3$s"</string>
     <string name="download_meta_unknown_speed">%1$s</string>
     <string name="downloads_cleared_toast">已清空 %1$d 条已完成记录</string>
     <string name="downloads_none_completed_toast">没有已完成的记录</string>
@@ -818,8 +822,6 @@
     <string name="cd_downloads_more">更多选项</string>
     <string name="cd_downloads_task_action">任务操作</string>
 
-    <string name="adblock_status_enabled">已启用</string>
-    <string name="adblock_status_disabled">已禁用</string>
     <string name="adblock_sub_duplicate_toast">该订阅链接已存在</string>
     <string name="adblock_sub_added_badge">（已添加）</string>
     <string name="adblock_sync_now">立即更新</string>
@@ -957,7 +959,7 @@
     <string name="dev_group_playground">功能测试页</string>
     <string name="dev_open_test_page">打开综合测试网页</string>
     <string name="dev_test_page_idle_desc">启动本地测试服务并打开测试页</string>
-    <string name="dev_test_page_running_desc">运行中 · %1$s</string>
+    <string name="dev_test_page_running_desc">运行中：%1$s</string>
     <string name="dev_stop_test_server">停止本地测试服务</string>
     <string name="dev_stop_test_server_desc">释放本地回环端口</string>
     <string name="dev_server_stopped_toast">本地测试服务已停止</string>
@@ -994,7 +996,6 @@
     <string name="pass_never_save_remove_confirm">恢复对「%1$s」提示保存密码吗？</string>
     <string name="pass_never_save_added_toast">已将 %1$s 加入不保存列表</string>
 
-    <string name="adblock_blocked_traffic_summary">已拦截 %1$d 个广告，共节省 %2$s</string>
     <string name="adblock_builtin_title">启用内建规则</string>
     <string name="adblock_builtin_desc">内建规则仅拦截常见广告</string>
     <string name="adblock_auto_update_title">自动更新</string>
@@ -1023,8 +1024,8 @@
     <string name="userscripts_update_failed_toast">检查更新失败</string>
     <string name="script_detail_group_deps">依赖资源</string>
     <string name="script_dep_builtin">内置资源</string>
-    <string name="script_dep_cached">已缓存 · 点击重新下载</string>
-    <string name="script_dep_missing">未缓存 · 点击下载</string>
+    <string name="script_dep_cached">已缓存，点击重新下载</string>
+    <string name="script_dep_missing">未缓存，点击下载</string>
     <string name="script_dep_download_confirm">资源不存在，脚本可能无法正常运行。你想要下载此资源吗？</string>
     <string name="script_dep_redownload_confirm">重新下载该依赖资源吗？</string>
     <string name="script_dep_downloaded_toast">依赖资源已下载</string>

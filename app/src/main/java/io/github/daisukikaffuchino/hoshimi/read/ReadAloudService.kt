@@ -350,7 +350,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
 
     private fun buildNotification(): Notification {
         val progressText = if (segments.isNotEmpty()) {
-            "${currentIndex + 1}/${segments.size} · ${speechRate}x"
+            "${currentIndex + 1}/${segments.size}  ${speechRate}x"
         } else {
             getString(R.string.readaloud_preparing)
         }

@@ -20,6 +20,7 @@ import com.google.android.material.slider.Slider
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemAboutBrandHeroBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemAboutGleaningBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.ItemAdblockStatsCardBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingActionBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingHeaderBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingSliderBinding
@@ -131,6 +132,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     override fun getItemViewType(position: Int): Int = when (getItem(position)) {
         is SettingRow.Header -> TYPE_HEADER
         is SettingRow.BrandHeroRow -> TYPE_BRAND_HERO
+        is SettingRow.AdBlockStatsRow -> TYPE_ADBLOCK_STATS
         is SettingRow.GleaningRow -> TYPE_GLEANING
         is SettingRow.SwitchRow -> TYPE_SWITCH
         is SettingRow.ActionRow, is SettingRow.SingleChoiceRow -> TYPE_ACTION
@@ -142,6 +144,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         return when (viewType) {
             TYPE_HEADER -> HeaderHolder(ItemSettingHeaderBinding.inflate(inflater, parent, false))
             TYPE_BRAND_HERO -> BrandHeroHolder(ItemAboutBrandHeroBinding.inflate(inflater, parent, false))
+            TYPE_ADBLOCK_STATS -> AdBlockStatsHolder(ItemAdblockStatsCardBinding.inflate(inflater, parent, false))
             TYPE_GLEANING -> GleaningHolder(ItemAboutGleaningBinding.inflate(inflater, parent, false))
             TYPE_SWITCH -> SwitchHolder(ItemSettingSwitchBinding.inflate(inflater, parent, false))
             TYPE_SLIDER -> SliderHolder(ItemSettingSliderBinding.inflate(inflater, parent, false))
@@ -154,10 +157,14 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         val row = getItem(position)
         when (row) {
             is SettingRow.Header -> {
-                val showTopDivider = position > 0 && getItem(position - 1) !is SettingRow.BrandHeroRow
+                val prev = if (position > 0) getItem(position - 1) else null
+                val showTopDivider = prev != null &&
+                    prev !is SettingRow.BrandHeroRow &&
+                    prev !is SettingRow.AdBlockStatsRow
                 (holder as HeaderHolder).bind(row, showTopDivider)
             }
             is SettingRow.BrandHeroRow -> (holder as BrandHeroHolder).bind(row)
+            is SettingRow.AdBlockStatsRow -> (holder as AdBlockStatsHolder).bind(row)
             is SettingRow.GleaningRow -> (holder as GleaningHolder).bind(row)
             is SettingRow.SwitchRow -> (holder as SwitchHolder).bind(row)
             is SettingRow.ActionRow -> (holder as ActionHolder).bindAction(row)
@@ -226,6 +233,22 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             binding.brandHeroTitle.text = row.title
             binding.brandHeroSubtitle.text = row.subtitle
             binding.brandHeroVersion.text = row.versionText
+        }
+    }
+
+    private class AdBlockStatsHolder(private val binding: ItemAdblockStatsCardBinding) :
+        RecyclerView.ViewHolder(binding.root) {
+        fun bind(row: SettingRow.AdBlockStatsRow) {
+            val ctx = binding.root.context
+            binding.adblockStatBlockedValue.text = row.totalBlocked.toString()
+            binding.adblockStatSavedValue.text = row.savedBytesLabel
+            binding.adblockStatNetworkValue.text = row.networkRuleCount.toString()
+            binding.adblockStatCosmeticValue.text = row.cosmeticRuleCount.toString()
+            binding.adblockStatAllowValue.text = row.exceptionRuleCount.toString()
+            binding.adblockStatSessionLabel.text = ctx.getString(
+                R.string.adblock_stat_session_format,
+                row.sessionBlockedCount
+            )
         }
     }
 
@@ -490,6 +513,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         private const val TYPE_SLIDER = 3
         private const val TYPE_BRAND_HERO = 4
         private const val TYPE_GLEANING = 5
+        private const val TYPE_ADBLOCK_STATS = 6
         private const val PAYLOAD_HIGHLIGHT = "highlight"
     }
 }
