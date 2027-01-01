@@ -92,7 +92,9 @@ sealed interface SettingRow {
         val isAvatarIcon: Boolean = false,
         val trailingSwatchColor: Int? = null,
         val clickable: Boolean = true,
-        val enabled: Boolean = true
+        val enabled: Boolean = true,
+        val summaryMaxLines: Int = 3,
+        val summaryMonospace: Boolean = false
     ) : SettingRow {
         override fun equals(other: Any?): Boolean =
             other is ActionRow && id == other.id && title == other.title &&
@@ -101,7 +103,9 @@ sealed interface SettingRow {
                 isAvatarIcon == other.isAvatarIcon &&
                 trailingSwatchColor == other.trailingSwatchColor &&
                 clickable == other.clickable &&
-                enabled == other.enabled
+                enabled == other.enabled &&
+                summaryMaxLines == other.summaryMaxLines &&
+                summaryMonospace == other.summaryMonospace
 
         override fun hashCode(): Int {
             var r = id.hashCode()
@@ -114,6 +118,8 @@ sealed interface SettingRow {
             r = 31 * r + (trailingSwatchColor ?: 0)
             r = 31 * r + clickable.hashCode()
             r = 31 * r + enabled.hashCode()
+            r = 31 * r + summaryMaxLines
+            r = 31 * r + summaryMonospace.hashCode()
             return r
         }
     }

@@ -1031,6 +1031,7 @@ class TabManager(
         }
         rotateInternalBridgeSession(entry)
         installPageHelpersScript(entry, record.url)
+        syncPrivacyAndAdvancedScript(entry)
 
         // Enforce adaptive live WebView memory cap BEFORE mounting heavy page content.
         val victims = freezePool.markLive(record.id, activeTabId = record.id)
@@ -1216,20 +1217,7 @@ class TabManager(
         if (entry.tabId == activeTabId) {
             activeOriginSnapshot.set(resolvedOrigin)
         }
-        val extraHeaders = if (resolved.isHttpOrHttpsUrl()) {
-            val global = globalSettingsProvider()
-            buildMap {
-                if (global.doNotTrack) put("DNT", "1")
-                if (global.globalPrivacyControl) put("Sec-GPC", "1")
-            }
-        } else {
-            emptyMap()
-        }
-        if (extraHeaders.isNotEmpty()) {
-            entry.webView.loadUrl(resolved, extraHeaders.toMutableMap())
-        } else {
-            entry.webView.loadUrl(resolved)
-        }
+        entry.webView.loadUrl(resolved)
         updateTabMetadata(entry.tabId, url = resolved)
     }
 
@@ -1449,6 +1437,10 @@ class TabManager(
         if (entry.registeredPrivacyFlags == flags) return
         clearPrivacyScriptHandler(entry)
         entry.registeredPrivacyFlags = flags
+        entry.webView.defaultPrivacyHeaders = buildMap {
+            if (g.doNotTrack) put("DNT", "1")
+            if (g.globalPrivacyControl) put("Sec-GPC", "1")
+        }
         if (flags == 0) return
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
 

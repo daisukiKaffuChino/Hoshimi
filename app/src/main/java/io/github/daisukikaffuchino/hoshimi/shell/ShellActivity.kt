@@ -89,10 +89,8 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.BuildConfig
 import io.github.daisukikaffuchino.hoshimi.HoshimiApplication
 import io.github.daisukikaffuchino.hoshimi.R
-import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockActivity
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
 import io.github.daisukikaffuchino.hoshimi.ai.AiAssistantActivity
-import io.github.daisukikaffuchino.hoshimi.backup.BackupRestoreActivity
 import io.github.daisukikaffuchino.hoshimi.bridge.BookmarkSnapshotItem
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeBootstrapScript
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeGrant
@@ -132,12 +130,10 @@ import io.github.daisukikaffuchino.hoshimi.onboarding.OnboardingStore
 import io.github.daisukikaffuchino.hoshimi.onboarding.WelcomeActivity
 import io.github.daisukikaffuchino.hoshimi.library.BookmarkUrlNormalizer
 import io.github.daisukikaffuchino.hoshimi.library.LibraryActivity
-import io.github.daisukikaffuchino.hoshimi.network.NetworkLogActivity
 import io.github.daisukikaffuchino.hoshimi.network.NetworkLogStore
 import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
 import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
 import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
-import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultActivity
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudService
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudUiState
@@ -157,7 +153,6 @@ import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionParser
 import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionService
 import io.github.daisukikaffuchino.hoshimi.settings.BrowserDataCleaner
 import io.github.daisukikaffuchino.hoshimi.settings.SettingsActivity
-import io.github.daisukikaffuchino.hoshimi.settings.SiteSettingsActivity
 import io.github.daisukikaffuchino.hoshimi.shortcut.WebShortcutHelper
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
@@ -707,11 +702,31 @@ class ShellActivity : FragmentActivity(),
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (customFullscreenView != null && supportsPictureInPicture()) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S &&
+            customFullscreenView != null &&
+            supportsPictureInPicture()
+        ) {
             runCatching {
-                enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                enterPictureInPictureMode(buildPictureInPictureParams(autoEnter = false))
             }
         }
+    }
+
+    private fun buildPictureInPictureParams(autoEnter: Boolean): PictureInPictureParams {
+        val builder = PictureInPictureParams.Builder()
+        val sourceRect = android.graphics.Rect()
+        if (binding.fullscreenContainer.getGlobalVisibleRect(sourceRect) && !sourceRect.isEmpty) {
+            builder.setSourceRectHint(sourceRect)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            builder.setAutoEnterEnabled(autoEnter)
+        }
+        return builder.build()
+    }
+
+    private fun updatePictureInPictureParams(autoEnter: Boolean) {
+        if (!supportsPictureInPicture()) return
+        runCatching { setPictureInPictureParams(buildPictureInPictureParams(autoEnter)) }
     }
 
     override fun onPictureInPictureModeChanged(
@@ -1391,7 +1406,7 @@ class ShellActivity : FragmentActivity(),
 
         binding.menuAdBlockTile.setOnClickListener {
             hideMenuOverlay()
-            startActivity(AdBlockActivity.createIntent(this))
+            startActivity(SettingsActivity.createAdBlockIntent(this))
         }
 
         binding.menuToolsTile.setOnClickListener {
@@ -1447,7 +1462,7 @@ class ShellActivity : FragmentActivity(),
             if (tab == null || networkLogStore.countForTab(tab.id) == 0) {
                 Toast.makeText(this, R.string.network_log_empty_toast, Toast.LENGTH_SHORT).show()
             } else {
-                startActivity(NetworkLogActivity.createIntent(this, tab.id, url, tab.isIncognito))
+                startActivity(SettingsActivity.createNetworkLogIntent(this, tab.id, url, tab.isIncognito))
             }
         }
 
@@ -1544,7 +1559,7 @@ class ShellActivity : FragmentActivity(),
 
         binding.menuVaultButton.setOnClickListener {
             hideMenuOverlay()
-            startActivity(PasswordVaultActivity.createIntent(this))
+            startActivity(SettingsActivity.createPasswordVaultIntent(this))
         }
 
         binding.menuSniffedMediaButton.setOnClickListener {
@@ -2312,7 +2327,7 @@ class ShellActivity : FragmentActivity(),
             ShellIntents.ACTION_OPEN_ADBLOCK -> {
                 if (!isInternal) return false
                 ensureTabExists()
-                startActivity(AdBlockActivity.createIntent(this))
+                startActivity(SettingsActivity.createAdBlockIntent(this))
                 true
             }
 
@@ -2333,7 +2348,7 @@ class ShellActivity : FragmentActivity(),
             ShellIntents.ACTION_OPEN_VAULT -> {
                 if (!isInternal) return false
                 ensureTabExists()
-                startActivity(PasswordVaultActivity.createIntent(this))
+                startActivity(SettingsActivity.createPasswordVaultIntent(this))
                 true
             }
 
@@ -2354,7 +2369,7 @@ class ShellActivity : FragmentActivity(),
             ShellIntents.ACTION_OPEN_BACKUP -> {
                 if (!isInternal) return false
                 ensureTabExists()
-                startActivity(BackupRestoreActivity.createIntent(this))
+                startActivity(SettingsActivity.createBackupRestoreIntent(this))
                 true
             }
 
@@ -2392,7 +2407,7 @@ class ShellActivity : FragmentActivity(),
                     ?.takeIf { it.isNotBlank() }
                     ?: currentExternalDomain()
                 if (explicitDomain != null) {
-                    startActivity(SiteSettingsActivity.createIntent(this, explicitDomain))
+                    startActivity(SettingsActivity.createSiteSettingsIntent(this, explicitDomain))
                 }
                 true
             }
@@ -4023,7 +4038,7 @@ class ShellActivity : FragmentActivity(),
             onPipRequested = {
                 if (supportsPictureInPicture()) {
                     runCatching {
-                        enterPictureInPictureMode(PictureInPictureParams.Builder().build())
+                        enterPictureInPictureMode(buildPictureInPictureParams(autoEnter = true))
                     }
                 }
             },
@@ -4050,6 +4065,11 @@ class ShellActivity : FragmentActivity(),
         overlay.attachCustomView(view)
         binding.fullscreenContainer.postDelayed({ overlay.refreshVideoInfoAndOrientation() }, 450L)
         binding.fullscreenContainer.visibility = View.VISIBLE
+        binding.fullscreenContainer.post {
+            if (!isDestroyed && !isFinishing && customFullscreenView != null) {
+                updatePictureInPictureParams(autoEnter = true)
+            }
+        }
         binding.browserContent.visibility = View.GONE
         binding.readAloudBar.visibility = View.GONE
         binding.readAloudTopDivider.visibility = View.GONE
@@ -4087,6 +4107,7 @@ class ShellActivity : FragmentActivity(),
         binding.browserContent.visibility = View.VISIBLE
         customFullscreenOverlay = null
         customFullscreenView = null
+        updatePictureInPictureParams(autoEnter = false)
         val cb = customViewCallback
         customViewCallback = null
         runCatching { cb?.onCustomViewHidden() }

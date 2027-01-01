@@ -4,7 +4,9 @@
     android:id="@+id/pickerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#FF232D42">
+    android:background="#FF232D42"
+    android:clickable="true"
+    android:focusable="true">
 
     <!-- Full-bleed color hero stage (Nippon Colors editorial aesthetic) -->
     <LinearLayout

@@ -194,7 +194,7 @@
                 android:textSize="11sp" />
         </LinearLayout>
 
-        <!-- Optional mini live browser preview pill (shown in ThemeColorPickerActivity, hidden in WelcomeActivity) -->
+        <!-- Optional mini live browser preview pill (shown in ThemeColorPickerFragment, hidden in WelcomeActivity) -->
         <LinearLayout
             android:id="@+id/heroMiniPreview"
             android:layout_width="wrap_content"

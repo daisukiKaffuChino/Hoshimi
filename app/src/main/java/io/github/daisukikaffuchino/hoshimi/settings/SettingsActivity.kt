@@ -5,15 +5,17 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
+import android.webkit.WebSettings
 import android.webkit.WebView
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -22,24 +24,22 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
-import androidx.core.view.WindowInsetsCompat
+import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
+import androidx.webkit.WebViewFeature
+import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.BuildConfig
 import io.github.daisukikaffuchino.hoshimi.R
-import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockActivity
-import io.github.daisukikaffuchino.hoshimi.ai.AiAssistantActivity
-import io.github.daisukikaffuchino.hoshimi.backup.BackupRestoreActivity
-import androidx.webkit.WebViewFeature
+import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockFragment
+import io.github.daisukikaffuchino.hoshimi.backup.BackupRestoreFragment
 import io.github.daisukikaffuchino.hoshimi.cache.FaviconCache
 import io.github.daisukikaffuchino.hoshimi.data.db.HoshimiDatabase
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SiteConfDao
@@ -48,25 +48,29 @@ import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
 import io.github.daisukikaffuchino.hoshimi.dev.DebugLabServer
-import io.github.daisukikaffuchino.hoshimi.download.DownloadsActivity
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
 import io.github.daisukikaffuchino.hoshimi.legal.LegalDocuments
+import io.github.daisukikaffuchino.hoshimi.network.NetworkLogFragment
 import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
 import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
 import io.github.daisukikaffuchino.hoshimi.onboarding.OnboardingStore
 import io.github.daisukikaffuchino.hoshimi.onboarding.WelcomeActivity
-import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultActivity
-import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
+import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultFragment
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.search.SearchHistoryStore
+import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
-import com.google.android.material.checkbox.MaterialCheckBox
 import io.github.daisukikaffuchino.hoshimi.ui.InPlacePageTransitionController
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
+import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
+import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -78,19 +82,20 @@ import javax.inject.Inject
 
 /**
  * Self-built global Settings screen (`FragmentActivity` + `RecyclerView`/`ListAdapter`).
- * Organized as a classic 6-category hub (`通用 / 定制 / 隐私 / 高级 / 脚本 / 关于`)
- * with subpages and global cross-category search.
+ * Organized as a clean hub (`常规 / 外观 / 隐私与安全 / 广告拦截 / 脚本 / 高级 / 关于`)
+ * with focused subpages and global cross-category search.
  */
 @AndroidEntryPoint
-class SettingsActivity : FragmentActivity() {
+class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
 
     enum class SettingsCategory {
         HOME,
-        APPEARANCE,
         GENERAL,
+        UA_SETTINGS,
         SEARCH_SETTINGS,
         TRANSLATION_SETTINGS,
         SITE_SETTINGS_LIST,
+        APPEARANCE,
         PRIVACY,
         ADVANCED,
         DEVELOPER,
@@ -135,8 +140,21 @@ class SettingsActivity : FragmentActivity() {
     private var currentSearchQuery: String = ""
     private var currentGleaning: GleaningEntry? = null
     private var cachedWebViewKernelSummary: String? = null
+    private var defaultWebViewUserAgent: String? = null
     private var suppressSearchWatcher: Boolean = false
     private var hasRenderedInitialRows: Boolean = false
+    private var standaloneMode: Boolean = false
+    private var pendingFragmentTag: String? = null
+    private var fragmentLifecycleCallbacks: FragmentManager.FragmentLifecycleCallbacks? = null
+    private val hideSettingsRootRunnable = Runnable {
+        if (!standaloneMode &&
+            !isFinishing &&
+            !isDestroyed &&
+            supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer) != null
+        ) {
+            binding.settingsRoot.visibility = View.INVISIBLE
+        }
+    }
     private lateinit var pageTransition: InPlacePageTransitionController
     private val savedScrollPositions = HashMap<SettingsCategory, Pair<Int, Int>>()
 
@@ -157,11 +175,18 @@ class SettingsActivity : FragmentActivity() {
         }
     }
 
-    private val themeColorPickerLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == RESULT_OK) {
-            recreate()
+    private val pickDownloadDirectory = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { treeUri: Uri? ->
+        if (treeUri != null) {
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    treeUri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            }
+            updatePref { preferences.setDownloadTreeUri(treeUri.toString()) }
+            Toast.makeText(this, R.string.downloads_dir_updated, Toast.LENGTH_SHORT).show()
         }
     }
 
@@ -170,6 +195,36 @@ class SettingsActivity : FragmentActivity() {
         binding = ActivitySettingsBinding.inflate(layoutInflater)
         setContentView(binding.root)
         enableEdgeToEdgeAndSyncBars()
+
+        val standaloneDest = SettingsStandaloneDestination.fromWireKey(
+            intent?.getStringExtra(EXTRA_STANDALONE_DEST)
+        )
+        standaloneMode = savedInstanceState?.getBoolean(STATE_STANDALONE_MODE, false)
+            ?: (standaloneDest != null)
+
+        setupFragmentHostListeners()
+        setupBackDispatcher()
+
+        if (standaloneMode) {
+            if (savedInstanceState == null) {
+                val siteDomain = intent?.getStringExtra(EXTRA_SITE_DOMAIN)
+                if (standaloneDest == null || !SettingsStandalonePolicy.isRouteValid(standaloneDest, siteDomain)) {
+                    finish()
+                    return
+                }
+                if (standaloneDest.requiresSecureWindow) {
+                    window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                }
+                binding.settingsRoot.visibility = View.GONE
+                binding.settingsFragmentContainer.visibility = View.VISIBLE
+                installStandaloneRootFragment(standaloneDest)
+            } else {
+                binding.settingsRoot.visibility = View.GONE
+                binding.settingsFragmentContainer.visibility = View.VISIBLE
+            }
+            syncHostWindowPolicy()
+            return
+        }
 
         currentCategory = savedInstanceState
             ?.getString(STATE_CATEGORY)
@@ -192,14 +247,18 @@ class SettingsActivity : FragmentActivity() {
 
         updateHeaderTitle()
         updateSearchBarVisibility()
-        setupBackDispatcher()
         setupSearchLocator()
         binding.settingsRoot.applySystemBarInsets(
             headerView = binding.settingsHeader,
             contentView = binding.settingsRecyclerView,
             includeIme = true
         )
+        syncHostWindowPolicy()
+        if (supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer) != null) {
+            binding.settingsRoot.visibility = View.INVISIBLE
+        }
         observeSettings()
+        preloadDefaultWebViewUserAgent()
 
         intent?.getStringExtra(EXTRA_HIGHLIGHT_ROW_ID)?.takeIf { it.isNotBlank() }?.let { rowId ->
             binding.settingsRecyclerView.postDelayed({ jumpAndHighlightRow(rowId) }, 160L)
@@ -209,10 +268,12 @@ class SettingsActivity : FragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_CATEGORY, currentCategory.name)
+        outState.putBoolean(STATE_STANDALONE_MODE, standaloneMode)
     }
 
     override fun onResume() {
         super.onResume()
+        if (standaloneMode) return
         lifecycleScope.launch {
             val latestCount = searchHistoryStore.count()
             if (latestCount != searchHistoryCount) {
@@ -226,10 +287,157 @@ class SettingsActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        if (::binding.isInitialized) {
+            binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
+        }
+        fragmentLifecycleCallbacks?.let {
+            supportFragmentManager.unregisterFragmentLifecycleCallbacks(it)
+            fragmentLifecycleCallbacks = null
+        }
         if (::pageTransition.isInitialized) {
             pageTransition.cancel()
         }
         super.onDestroy()
+    }
+
+    override fun navigateBackFromFragment() {
+        onBackPressedDispatcher.onBackPressed()
+    }
+
+    override fun openAdBlockFragment() {
+        openHostFragment(AdBlockFragment.newInstance(), tag = TAG_ADBLOCK)
+    }
+
+    override fun onThemeColorApplied() {
+        if (!standaloneMode) {
+            binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
+            binding.settingsRoot.visibility = View.VISIBLE
+        }
+        if (!supportFragmentManager.isStateSaved && supportFragmentManager.backStackEntryCount > 0) {
+            supportFragmentManager.popBackStackImmediate()
+        }
+        recreate()
+    }
+
+    private fun setupFragmentHostListeners() {
+        supportFragmentManager.addOnBackStackChangedListener {
+            pendingFragmentTag = null
+            syncHostWindowPolicy()
+        }
+        val callbacks = object : FragmentManager.FragmentLifecycleCallbacks() {
+            override fun onFragmentStarted(fm: FragmentManager, f: Fragment) {
+                if (f.id == R.id.settingsFragmentContainer) {
+                    pendingFragmentTag = null
+                    syncHostWindowPolicy()
+                }
+            }
+
+            override fun onFragmentResumed(fm: FragmentManager, f: Fragment) {
+                if (f.id == R.id.settingsFragmentContainer) {
+                    syncHostWindowPolicy()
+                }
+            }
+
+            override fun onFragmentViewDestroyed(fm: FragmentManager, f: Fragment) {
+                if (!standaloneMode &&
+                    supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer) == null
+                ) {
+                    binding.settingsFragmentContainer.visibility = View.GONE
+                    binding.settingsRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+                }
+            }
+        }
+        fragmentLifecycleCallbacks = callbacks
+        supportFragmentManager.registerFragmentLifecycleCallbacks(callbacks, false)
+    }
+
+    private fun installStandaloneRootFragment(dest: SettingsStandaloneDestination) {
+        val (fragment, tag) = when (dest) {
+            SettingsStandaloneDestination.ADBLOCK -> AdBlockFragment.newInstance() to TAG_ADBLOCK
+            SettingsStandaloneDestination.BACKUP_RESTORE -> BackupRestoreFragment.newInstance() to TAG_BACKUP_RESTORE
+            SettingsStandaloneDestination.PASSWORD_VAULT -> PasswordVaultFragment.newInstance() to TAG_PASSWORD_VAULT
+            SettingsStandaloneDestination.SITE_SETTINGS -> {
+                val domain = SettingsStandalonePolicy.normalizeSiteDomain(intent?.getStringExtra(EXTRA_SITE_DOMAIN)).orEmpty()
+                SiteSettingsFragment.newInstance(domain) to TAG_SITE_SETTINGS
+            }
+            SettingsStandaloneDestination.NETWORK_LOG -> {
+                val tabId = intent?.getStringExtra(EXTRA_TAB_ID).orEmpty()
+                val pageUrl = intent?.getStringExtra(EXTRA_PAGE_URL).orEmpty()
+                val isIncognito = intent?.getBooleanExtra(EXTRA_IS_INCOGNITO, false) ?: false
+                NetworkLogFragment.newInstance(tabId, pageUrl, isIncognito) to TAG_NETWORK_LOG
+            }
+        }
+        supportFragmentManager.beginTransaction()
+            .setReorderingAllowed(true)
+            .replace(R.id.settingsFragmentContainer, fragment, tag)
+            .commitNow()
+        ViewCompat.requestApplyInsets(binding.settingsFragmentContainer)
+    }
+
+    private fun openHostFragment(fragment: Fragment, tag: String) {
+        if (supportFragmentManager.isStateSaved) return
+        val currentTop = supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer)
+        if (currentTop?.tag == tag || pendingFragmentTag == tag) return
+        pendingFragmentTag = tag
+        hideSearchInputKeyboard()
+        binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
+        if (fragment is PasswordVaultFragment) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        binding.settingsFragmentContainer.visibility = View.VISIBLE
+        ViewCompat.requestApplyInsets(binding.settingsFragmentContainer)
+        val reducedMotion = MotionTokens.isReducedMotionEnabled(this)
+        val tx = supportFragmentManager.beginTransaction()
+            .setReorderingAllowed(true)
+        if (!reducedMotion) {
+            tx.setCustomAnimations(
+                R.anim.frag_enter,
+                R.anim.frag_exit,
+                R.anim.frag_pop_enter,
+                R.anim.frag_pop_exit
+            )
+        }
+        tx.replace(R.id.settingsFragmentContainer, fragment, tag)
+            .addToBackStack(tag)
+            .commit()
+        if (!standaloneMode) {
+            val hideDelayMs = if (reducedMotion) 0L else MotionTokens.DURATION_ENTER + 30L
+            binding.settingsRoot.postDelayed(hideSettingsRootRunnable, hideDelayMs)
+        }
+    }
+
+    private fun hideSearchInputKeyboard() {
+        if (standaloneMode) return
+        val imm = getSystemService(InputMethodManager::class.java)
+        imm?.hideSoftInputFromWindow(binding.settingsSearchInput.windowToken, 0)
+        binding.settingsSearchInput.clearFocus()
+        binding.settingsRoot.requestFocus()
+    }
+
+    private fun syncHostWindowPolicy() {
+        val topFragment = supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer)
+        val hasFragment = topFragment != null
+        if (hasFragment) {
+            binding.settingsFragmentContainer.visibility = View.VISIBLE
+            if (!standaloneMode) {
+                binding.settingsRoot.importantForAccessibility =
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            }
+        } else if (!standaloneMode) {
+            binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
+            binding.settingsRoot.visibility = View.VISIBLE
+            binding.settingsRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        }
+
+        if (topFragment is PasswordVaultFragment) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+
+        if (topFragment !is ThemeColorPickerFragment) {
+            syncEdgeToEdgeSystemBars()
+        }
     }
 
     private fun setupBackDispatcher() {
@@ -237,6 +445,19 @@ class SettingsActivity : FragmentActivity() {
             this,
             object : OnBackPressedCallback(true) {
                 override fun handleOnBackPressed() {
+                    pendingFragmentTag = null
+                    if (supportFragmentManager.backStackEntryCount > 0) {
+                        if (!standaloneMode && supportFragmentManager.backStackEntryCount == 1) {
+                            binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
+                            binding.settingsRoot.visibility = View.VISIBLE
+                        }
+                        supportFragmentManager.popBackStack()
+                        return
+                    }
+                    if (standaloneMode) {
+                        finish()
+                        return
+                    }
                     if (currentCategory == SettingsCategory.HOME && currentSearchQuery.isNotEmpty()) {
                         clearSearchState(hideKeyboard = true)
                         renderVisibleRows()
@@ -244,6 +465,7 @@ class SettingsActivity : FragmentActivity() {
                     }
                     when (currentCategory) {
                         SettingsCategory.OSS_LICENSES -> openCategory(SettingsCategory.ABOUT)
+                        SettingsCategory.UA_SETTINGS,
                         SettingsCategory.SEARCH_SETTINGS,
                         SettingsCategory.TRANSLATION_SETTINGS,
                         SettingsCategory.SITE_SETTINGS_LIST -> openCategory(SettingsCategory.GENERAL)
@@ -314,12 +536,13 @@ class SettingsActivity : FragmentActivity() {
 
     private fun categoryDepth(category: SettingsCategory): Int = when (category) {
         SettingsCategory.HOME -> 0
-        SettingsCategory.APPEARANCE,
         SettingsCategory.GENERAL,
+        SettingsCategory.APPEARANCE,
         SettingsCategory.PRIVACY,
         SettingsCategory.ADVANCED,
         SettingsCategory.DEVELOPER,
         SettingsCategory.ABOUT -> 1
+        SettingsCategory.UA_SETTINGS,
         SettingsCategory.SEARCH_SETTINGS,
         SettingsCategory.TRANSLATION_SETTINGS,
         SettingsCategory.SITE_SETTINGS_LIST,
@@ -382,11 +605,12 @@ class SettingsActivity : FragmentActivity() {
     private fun updateHeaderTitle() {
         binding.settingsTitle.text = when (currentCategory) {
             SettingsCategory.HOME -> getString(R.string.settings_title)
-            SettingsCategory.APPEARANCE -> getString(R.string.settings_cat_appearance)
             SettingsCategory.GENERAL -> getString(R.string.settings_cat_general)
+            SettingsCategory.UA_SETTINGS -> getString(R.string.settings_ua_title)
             SettingsCategory.SEARCH_SETTINGS -> getString(R.string.settings_search_subpage)
             SettingsCategory.TRANSLATION_SETTINGS -> getString(R.string.settings_translation_subpage)
             SettingsCategory.SITE_SETTINGS_LIST -> getString(R.string.settings_site_settings_list)
+            SettingsCategory.APPEARANCE -> getString(R.string.settings_cat_appearance)
             SettingsCategory.PRIVACY -> getString(R.string.settings_cat_privacy)
             SettingsCategory.ADVANCED -> getString(R.string.settings_cat_advanced)
             SettingsCategory.DEVELOPER -> getString(R.string.settings_cat_developer)
@@ -457,13 +681,36 @@ class SettingsActivity : FragmentActivity() {
         }
     }
 
+    private fun preloadDefaultWebViewUserAgent() {
+        val appContext = applicationContext
+        lifecycleScope.launch {
+            val resolved = withContext(Dispatchers.Default) {
+                runCatching { WebSettings.getDefaultUserAgent(appContext) }
+                    .getOrNull()
+                    ?.takeIf { it.isNotBlank() }
+                    ?: SiteSettingsResolver.ANDROID_USER_AGENT
+            }
+            if (isDestroyed || isFinishing) return@launch
+            defaultWebViewUserAgent = resolved
+            latestSnapshot?.let { snapshot ->
+                rebuildModels(snapshot)
+                if (currentCategory == SettingsCategory.UA_SETTINGS ||
+                    (currentCategory == SettingsCategory.HOME && currentSearchQuery.isNotEmpty())
+                ) {
+                    renderVisibleRows()
+                }
+            }
+        }
+    }
+
     private fun rebuildModels(snapshot: BrowserSettingsSnapshot) {
         val homeRows = buildHomeRows()
-        val appearanceRows = buildAppearanceRows(snapshot)
         val generalRows = buildGeneralRows(snapshot)
+        val uaRows = buildUaRows(snapshot)
         val searchRows = buildSearchRows(snapshot)
         val translationRows = buildTranslationRows(snapshot)
         val siteListRows = buildSiteSettingsListRows()
+        val appearanceRows = buildAppearanceRows(snapshot)
         val privacyRows = buildPrivacyRows(snapshot)
         val advancedRows = buildAdvancedRows(snapshot)
         val developerRows = if (BuildConfig.DEBUG) buildDeveloperRows(snapshot) else emptyList()
@@ -472,11 +719,12 @@ class SettingsActivity : FragmentActivity() {
 
         currentCategoryRows = when (currentCategory) {
             SettingsCategory.HOME -> homeRows
-            SettingsCategory.APPEARANCE -> appearanceRows
             SettingsCategory.GENERAL -> generalRows
+            SettingsCategory.UA_SETTINGS -> uaRows
             SettingsCategory.SEARCH_SETTINGS -> searchRows
             SettingsCategory.TRANSLATION_SETTINGS -> translationRows
             SettingsCategory.SITE_SETTINGS_LIST -> siteListRows
+            SettingsCategory.APPEARANCE -> appearanceRows
             SettingsCategory.PRIVACY -> privacyRows
             SettingsCategory.ADVANCED -> advancedRows
             SettingsCategory.DEVELOPER -> if (BuildConfig.DEBUG) developerRows else homeRows
@@ -493,10 +741,11 @@ class SettingsActivity : FragmentActivity() {
                 searchable += row
             }
         }
-        register(SettingsCategory.APPEARANCE, appearanceRows)
         register(SettingsCategory.GENERAL, generalRows)
+        register(SettingsCategory.UA_SETTINGS, uaRows)
         register(SettingsCategory.SEARCH_SETTINGS, searchRows)
         register(SettingsCategory.TRANSLATION_SETTINGS, translationRows)
+        register(SettingsCategory.APPEARANCE, appearanceRows)
         register(SettingsCategory.PRIVACY, privacyRows)
         register(SettingsCategory.ADVANCED, advancedRows)
         if (BuildConfig.DEBUG) {
@@ -507,9 +756,12 @@ class SettingsActivity : FragmentActivity() {
             aboutRows.filterNot { it is SettingRow.BrandHeroRow || it is SettingRow.GleaningRow }
         )
 
-        // Include top-level entry to UserScripts so global search matches "脚本".
-        homeRows.firstOrNull { it.id == "cat_scripts" }?.let { scriptsRow ->
-            searchable += scriptsRow
+        // Include top-level hub entries hosted outside category lists so global search matches them directly.
+        listOf("cat_adblock", "cat_scripts").forEach { entryId ->
+            homeRows.firstOrNull { it.id == entryId }?.let { row ->
+                indexMap[row.id] = SettingsCategory.HOME
+                searchable += row
+            }
         }
 
         categoryByRowId = indexMap
@@ -519,17 +771,17 @@ class SettingsActivity : FragmentActivity() {
     private fun buildHomeRows(): List<SettingRow> {
         val rows = mutableListOf<SettingRow>(
             SettingRow.ActionRow(
-                id = "cat_appearance",
-                title = getString(R.string.settings_cat_appearance),
-                onClick = { openCategory(SettingsCategory.APPEARANCE) },
-                iconRes = R.drawable.ic_sym_palette,
-                showChevron = true
-            ),
-            SettingRow.ActionRow(
                 id = "cat_general",
                 title = getString(R.string.settings_cat_general),
                 onClick = { openCategory(SettingsCategory.GENERAL) },
                 iconRes = R.drawable.ic_sym_tune,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "cat_appearance",
+                title = getString(R.string.settings_cat_appearance),
+                onClick = { openCategory(SettingsCategory.APPEARANCE) },
+                iconRes = R.drawable.ic_sym_palette,
                 showChevron = true
             ),
             SettingRow.ActionRow(
@@ -540,24 +792,24 @@ class SettingsActivity : FragmentActivity() {
                 showChevron = true
             ),
             SettingRow.ActionRow(
-                id = "cat_advanced",
-                title = getString(R.string.settings_cat_advanced),
-                onClick = { openCategory(SettingsCategory.ADVANCED) },
-                iconRes = R.drawable.ic_sym_build,
+                id = "cat_adblock",
+                title = getString(R.string.settings_adblock),
+                onClick = { openHostFragment(AdBlockFragment.newInstance(), tag = TAG_ADBLOCK) },
+                iconRes = R.drawable.ic_sym_block,
                 showChevron = true
             ),
             SettingRow.ActionRow(
                 id = "cat_scripts",
                 title = getString(R.string.settings_cat_scripts),
                 onClick = { startActivity(UserScriptsActivity.createIntent(this)) },
-                iconRes = R.drawable.ic_sym_code,
+                iconRes = R.drawable.ic_sym_extension,
                 showChevron = true
             ),
             SettingRow.ActionRow(
-                id = "cat_about",
-                title = getString(R.string.settings_cat_about),
-                onClick = { openCategory(SettingsCategory.ABOUT) },
-                iconRes = R.drawable.ic_sym_info,
+                id = "cat_advanced",
+                title = getString(R.string.settings_cat_advanced),
+                onClick = { openCategory(SettingsCategory.ADVANCED) },
+                iconRes = R.drawable.ic_sym_handyman,
                 showChevron = true
             )
         )
@@ -570,6 +822,13 @@ class SettingsActivity : FragmentActivity() {
                 showChevron = true
             )
         }
+        rows += SettingRow.ActionRow(
+            id = "cat_about",
+            title = getString(R.string.settings_cat_about),
+            onClick = { openCategory(SettingsCategory.ABOUT) },
+            iconRes = R.drawable.ic_sym_info,
+            showChevron = true
+        )
         return rows
     }
 
@@ -585,20 +844,6 @@ class SettingsActivity : FragmentActivity() {
         val nightLabel = nightOptions.firstOrNull { it.first == snapshot.nightMode }?.second
             ?: getString(R.string.settings_night_follow)
 
-        val homeOptions = listOf(
-            BrowserSettingsSnapshot.HOME_DEFAULT to getString(R.string.settings_home_default),
-            BrowserSettingsSnapshot.HOME_BLANK to getString(R.string.settings_home_blank),
-            BrowserSettingsSnapshot.HOME_CUSTOM to getString(R.string.settings_home_custom)
-        )
-        val homeLabel = if (snapshot.homePageMode == BrowserSettingsSnapshot.HOME_CUSTOM &&
-            snapshot.customHomePageUrl.isNotBlank()
-        ) {
-            snapshot.customHomePageUrl
-        } else {
-            homeOptions.firstOrNull { it.first == snapshot.homePageMode }?.second
-                ?: getString(R.string.settings_home_default)
-        }
-
         val orientOptions = listOf(
             BrowserSettingsSnapshot.ORIENTATION_AUTO to getString(R.string.settings_orientation_auto),
             BrowserSettingsSnapshot.ORIENTATION_PORTRAIT to getString(R.string.settings_orientation_portrait),
@@ -613,7 +858,7 @@ class SettingsActivity : FragmentActivity() {
                 id = "theme_color",
                 title = getString(R.string.settings_theme_color),
                 summary = currentColor.kanji,
-                onClick = { themeColorPickerLauncher.launch(ThemeColorPickerActivity.createIntent(this)) },
+                onClick = { openHostFragment(ThemeColorPickerFragment.newInstance(), tag = TAG_THEME_COLOR_PICKER) },
                 trailingSwatchColor = currentColor.previewDotForNightMode(isNight),
                 showChevron = true
             ),
@@ -626,7 +871,7 @@ class SettingsActivity : FragmentActivity() {
                 onSelected = { idx ->
                     val mode = nightOptions[idx].first
                     lifecycleScope.launch {
-                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                        withContext(Dispatchers.IO) {
                             preferences.setNightMode(mode)
                         }
                         AppNightModeHelper.applyAndRecreateIfNeeded(this@SettingsActivity, mode)
@@ -651,12 +896,6 @@ class SettingsActivity : FragmentActivity() {
                 onCommitted = { alpha -> updatePref { preferences.setWebOverlayAlpha(alpha) } }
             ),
             SettingRow.Header("h_appear_layout", getString(R.string.settings_appearance_group_layout)),
-            SettingRow.ActionRow(
-                id = "home_page",
-                title = getString(R.string.settings_home_page),
-                summary = homeLabel,
-                onClick = { showHomePageDialog(snapshot, homeOptions) }
-            ),
             SettingRow.SliderRow(
                 id = "text_zoom",
                 title = getString(R.string.settings_text_zoom),
@@ -691,30 +930,43 @@ class SettingsActivity : FragmentActivity() {
         )
     }
 
-    private fun buildGeneralRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
-        val uaOptions = listOf(
-            BrowserSettingsSnapshot.UA_DEFAULT to getString(R.string.settings_ua_default),
-            BrowserSettingsSnapshot.UA_ANDROID to getString(R.string.settings_ua_android),
-            BrowserSettingsSnapshot.UA_ANDROID_TABLET to getString(R.string.settings_ua_android_tablet),
-            BrowserSettingsSnapshot.UA_IPHONE to getString(R.string.settings_ua_iphone),
-            BrowserSettingsSnapshot.UA_IPAD to getString(R.string.settings_ua_ipad),
-            BrowserSettingsSnapshot.UA_DESKTOP to getString(R.string.settings_ua_desktop),
-            BrowserSettingsSnapshot.UA_MACOS to getString(R.string.settings_ua_macos),
-            BrowserSettingsSnapshot.UA_WINDOWS_IE to getString(R.string.settings_ua_windows_ie),
-            BrowserSettingsSnapshot.UA_CUSTOM to getString(R.string.settings_ua_custom)
-        )
-        val uaLabel = uaOptions.firstOrNull { it.first == snapshot.userAgentMode }?.second
-            ?: getString(R.string.settings_ua_default)
+    private fun uaModeOptions(): List<Pair<String, String>> = listOf(
+        BrowserSettingsSnapshot.UA_DEFAULT to getString(R.string.settings_ua_default),
+        BrowserSettingsSnapshot.UA_ANDROID to getString(R.string.settings_ua_android),
+        BrowserSettingsSnapshot.UA_ANDROID_TABLET to getString(R.string.settings_ua_android_tablet),
+        BrowserSettingsSnapshot.UA_IPHONE to getString(R.string.settings_ua_iphone),
+        BrowserSettingsSnapshot.UA_IPAD to getString(R.string.settings_ua_ipad),
+        BrowserSettingsSnapshot.UA_DESKTOP to getString(R.string.settings_ua_desktop),
+        BrowserSettingsSnapshot.UA_MACOS to getString(R.string.settings_ua_macos),
+        BrowserSettingsSnapshot.UA_WINDOWS_IE to getString(R.string.settings_ua_windows_ie),
+        BrowserSettingsSnapshot.UA_CUSTOM to getString(R.string.settings_ua_custom)
+    )
 
-        val desktopUaOptions = listOf(
-            BrowserSettingsSnapshot.DESKTOP_UA_LINUX_CHROME to getString(R.string.settings_desktop_ua_linux_chrome),
-            BrowserSettingsSnapshot.DESKTOP_UA_WINDOWS_CHROME to getString(R.string.settings_desktop_ua_windows_chrome),
-            BrowserSettingsSnapshot.DESKTOP_UA_MACOS_SAFARI to getString(R.string.settings_desktop_ua_macos_safari),
-            BrowserSettingsSnapshot.DESKTOP_UA_WINDOWS_IE to getString(R.string.settings_desktop_ua_windows_ie),
-            BrowserSettingsSnapshot.DESKTOP_UA_CUSTOM to getString(R.string.settings_ua_custom)
+    private fun desktopUaModeOptions(): List<Pair<String, String>> = listOf(
+        BrowserSettingsSnapshot.DESKTOP_UA_LINUX_CHROME to getString(R.string.settings_desktop_ua_linux_chrome),
+        BrowserSettingsSnapshot.DESKTOP_UA_WINDOWS_CHROME to getString(R.string.settings_desktop_ua_windows_chrome),
+        BrowserSettingsSnapshot.DESKTOP_UA_MACOS_SAFARI to getString(R.string.settings_desktop_ua_macos_safari),
+        BrowserSettingsSnapshot.DESKTOP_UA_WINDOWS_IE to getString(R.string.settings_desktop_ua_windows_ie),
+        BrowserSettingsSnapshot.DESKTOP_UA_CUSTOM to getString(R.string.settings_ua_custom)
+    )
+
+    private fun buildGeneralRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
+        val homeOptions = listOf(
+            BrowserSettingsSnapshot.HOME_DEFAULT to getString(R.string.settings_home_default),
+            BrowserSettingsSnapshot.HOME_BLANK to getString(R.string.settings_home_blank),
+            BrowserSettingsSnapshot.HOME_CUSTOM to getString(R.string.settings_home_custom)
         )
-        val desktopUaLabel = desktopUaOptions.firstOrNull { it.first == snapshot.desktopUserAgentMode }?.second
-            ?: getString(R.string.settings_desktop_ua_linux_chrome)
+        val homeLabel = if (snapshot.homePageMode == BrowserSettingsSnapshot.HOME_CUSTOM &&
+            snapshot.customHomePageUrl.isNotBlank()
+        ) {
+            snapshot.customHomePageUrl
+        } else {
+            homeOptions.firstOrNull { it.first == snapshot.homePageMode }?.second
+                ?: getString(R.string.settings_home_default)
+        }
+
+        val uaLabel = uaModeOptions().firstOrNull { it.first == snapshot.userAgentMode }?.second
+            ?: getString(R.string.settings_ua_default)
 
         val restoreOptions = listOf(
             BrowserSettingsSnapshot.RESTORE_DISABLED to getString(R.string.settings_restore_disabled),
@@ -727,6 +979,12 @@ class SettingsActivity : FragmentActivity() {
         return listOf(
             SettingRow.Header("h_gen_browsing", getString(R.string.settings_general_group_browsing)),
             SettingRow.ActionRow(
+                id = "home_page",
+                title = getString(R.string.settings_home_page),
+                summary = homeLabel,
+                onClick = { showHomePageDialog(snapshot, homeOptions) }
+            ),
+            SettingRow.ActionRow(
                 id = "search_settings",
                 title = getString(R.string.settings_search_subpage),
                 summary = currentSearchEngineLabel(snapshot.defaultSearchEngineUrl),
@@ -734,16 +992,25 @@ class SettingsActivity : FragmentActivity() {
                 showChevron = true
             ),
             SettingRow.ActionRow(
-                id = "user_agent",
+                id = "ua_settings",
                 title = getString(R.string.settings_ua_title),
                 summary = uaLabel,
-                onClick = { showUserAgentDialog(snapshot, uaOptions) }
+                onClick = { openCategory(SettingsCategory.UA_SETTINGS) },
+                showChevron = true
+            ),
+            SettingRow.Header("h_gen_features", getString(R.string.settings_general_group_features)),
+            SettingRow.ActionRow(
+                id = "translation_settings",
+                title = getString(R.string.settings_translation_subpage),
+                summary = "${translateProviderLabel(snapshot.translateProvider)} / ${WebPageTranslator.findLanguage(snapshot.translateTargetLang).label}",
+                onClick = { openCategory(SettingsCategory.TRANSLATION_SETTINGS) },
+                showChevron = true
             ),
             SettingRow.ActionRow(
-                id = "desktop_user_agent",
-                title = getString(R.string.settings_desktop_ua_title),
-                summary = desktopUaLabel,
-                onClick = { showDesktopUserAgentDialog(snapshot, desktopUaOptions) }
+                id = "download_dir",
+                title = getString(R.string.settings_download_dir),
+                summary = formatDownloadDirSummary(snapshot.downloadTreeUri),
+                onClick = { showDownloadDirectoryDialog() }
             ),
             SettingRow.ActionRow(
                 id = "site_settings_list",
@@ -752,69 +1019,14 @@ class SettingsActivity : FragmentActivity() {
                 onClick = { openCategory(SettingsCategory.SITE_SETTINGS_LIST) },
                 showChevron = true
             ),
-            SettingRow.ActionRow(
-                id = "ai_manage",
-                title = getString(R.string.settings_ai_manage),
-                summary = getString(R.string.settings_ai_manage_desc),
-                onClick = { startActivity(AiAssistantActivity.createIntent(this)) },
-                showChevron = true
-            ),
-            SettingRow.ActionRow(
-                id = "translation_settings",
-                title = getString(R.string.settings_translation_subpage),
-                summary = "${translateProviderLabel(snapshot.translateProvider)} / ${WebPageTranslator.findLanguage(snapshot.translateTargetLang).label}",
-                onClick = { openCategory(SettingsCategory.TRANSLATION_SETTINGS) },
-                showChevron = true
-            ),
             SettingRow.Header("h_gen_data", getString(R.string.settings_general_group_data)),
-            SettingRow.SwitchRow(
-                id = "adblock",
-                title = getString(R.string.settings_adblock),
-                summary = getString(R.string.settings_adblock_desc),
-                checked = snapshot.adBlockEnabled,
-                onToggle = { checked -> updatePref { preferences.setAdBlockEnabled(checked) } }
-            ),
-            SettingRow.ActionRow(
-                id = "adblock_manage",
-                title = getString(R.string.settings_adblock_manage),
-                summary = getString(R.string.settings_adblock_manage_desc),
-                onClick = { startActivity(AdBlockActivity.createIntent(this)) },
-                showChevron = true
-            ),
-            SettingRow.ActionRow(
-                id = "vault_manage",
-                title = getString(R.string.settings_vault_manage),
-                summary = getString(R.string.settings_vault_manage_desc),
-                onClick = { startActivity(PasswordVaultActivity.createIntent(this)) },
-                showChevron = true
-            ),
-            SettingRow.ActionRow(
-                id = "download_dir",
-                title = getString(R.string.settings_download_dir),
-                summary = snapshot.downloadTreeUri.ifBlank { getString(R.string.settings_download_dir_desc) },
-                onClick = { startActivity(DownloadsActivity.createIntent(this)) },
-                showChevron = true
-            ),
             SettingRow.ActionRow(
                 id = "backup_manage",
                 title = getString(R.string.settings_backup_manage),
                 summary = getString(R.string.settings_backup_manage_desc),
-                onClick = { startActivity(BackupRestoreActivity.createIntent(this)) },
+                onClick = { openHostFragment(BackupRestoreFragment.newInstance(), tag = TAG_BACKUP_RESTORE) },
                 showChevron = true
             ),
-            SettingRow.ActionRow(
-                id = "clear_data",
-                title = getString(R.string.settings_clear_data),
-                summary = getString(R.string.settings_clear_data_desc),
-                onClick = { showClearDataDialog() }
-            ),
-            SettingRow.ActionRow(
-                id = "clear_on_exit",
-                title = getString(R.string.settings_clear_on_exit),
-                summary = describeClearMask(snapshot.clearOnExitMask),
-                onClick = { showClearOnExitDialog(snapshot.clearOnExitMask) }
-            ),
-            SettingRow.Header("h_gen_startup", getString(R.string.settings_general_group_startup)),
             SettingRow.SingleChoiceRow(
                 id = "startup_restore",
                 title = getString(R.string.settings_startup_restore),
@@ -839,6 +1051,92 @@ class SettingsActivity : FragmentActivity() {
                 onClick = { requestDefaultBrowserRole() }
             )
         )
+    }
+
+    private fun buildUaRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
+        val uaOptions = uaModeOptions()
+        val uaLabel = uaOptions.firstOrNull { it.first == snapshot.userAgentMode }?.second
+            ?: getString(R.string.settings_ua_default)
+        val desktopUaOptions = desktopUaModeOptions()
+        val desktopUaLabel = desktopUaOptions.firstOrNull { it.first == snapshot.desktopUserAgentMode }?.second
+            ?: getString(R.string.settings_desktop_ua_linux_chrome)
+
+        val defaultMobileUa = defaultWebViewUserAgent ?: SiteSettingsResolver.ANDROID_USER_AGENT
+        val effectiveNormalUa = SiteSettingsResolver.effectiveUserAgent(
+            config = SiteSettingsResolver.resolve(
+                domain = "",
+                global = snapshot.copy(desktopMode = false),
+                override = null
+            ),
+            defaultMobileUa = defaultMobileUa
+        )
+        val effectiveDesktopUa = SiteSettingsResolver.resolveDesktopUserAgent(snapshot)
+
+        return listOf(
+            SettingRow.Header("h_ua_normal", getString(R.string.settings_ua_group_normal)),
+            SettingRow.ActionRow(
+                id = "user_agent",
+                title = getString(R.string.settings_ua_normal_title),
+                summary = uaLabel,
+                onClick = { showUserAgentDialog(snapshot, uaOptions) }
+            ),
+            SettingRow.ActionRow(
+                id = "ua_preview",
+                title = getString(R.string.settings_ua_preview_title),
+                summary = effectiveNormalUa,
+                summaryMaxLines = Int.MAX_VALUE,
+                summaryMonospace = true,
+                onClick = { copyUserAgentToClipboard(effectiveNormalUa) }
+            ),
+            SettingRow.Header("h_ua_desktop", getString(R.string.settings_ua_group_desktop)),
+            SettingRow.ActionRow(
+                id = "desktop_user_agent",
+                title = getString(R.string.settings_desktop_ua_title),
+                summary = desktopUaLabel,
+                onClick = { showDesktopUserAgentDialog(snapshot, desktopUaOptions) }
+            ),
+            SettingRow.ActionRow(
+                id = "desktop_ua_preview",
+                title = getString(R.string.settings_desktop_ua_preview_title),
+                summary = effectiveDesktopUa,
+                summaryMaxLines = Int.MAX_VALUE,
+                summaryMonospace = true,
+                onClick = { copyUserAgentToClipboard(effectiveDesktopUa) }
+            )
+        )
+    }
+
+    private fun copyUserAgentToClipboard(userAgent: String) {
+        val cm = getSystemService(ClipboardManager::class.java)
+        cm?.setPrimaryClip(ClipData.newPlainText("User-Agent", userAgent))
+        Toast.makeText(this, R.string.settings_ua_copied_toast, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun formatDownloadDirSummary(treeUri: String): String {
+        val trimmed = treeUri.trim()
+        if (trimmed.isEmpty()) return getString(R.string.settings_download_dir_desc)
+        val decoded = runCatching { Uri.decode(trimmed) }.getOrDefault(trimmed)
+        val treePart = decoded.substringAfter("/tree/", missingDelimiterValue = decoded)
+        return treePart.removePrefix("primary:").ifBlank { decoded }
+    }
+
+    private fun showDownloadDirectoryDialog() {
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.downloads_dir_dialog_title)
+            .setItems(
+                arrayOf(
+                    getString(R.string.downloads_dir_option_mediastore),
+                    getString(R.string.downloads_dir_option_saf)
+                )
+            ) { _, which ->
+                if (which == 0) {
+                    updatePref { preferences.setDownloadTreeUri("") }
+                    Toast.makeText(this, R.string.downloads_dir_reset_mediastore, Toast.LENGTH_SHORT).show()
+                } else {
+                    pickDownloadDirectory.launchSafely(this, null)
+                }
+            }
+            .show()
     }
 
     private fun buildSearchRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> = listOf(
@@ -892,7 +1190,9 @@ class SettingsActivity : FragmentActivity() {
             SettingRow.ActionRow(
                 id = "site_cfg_${entity.domain}",
                 title = entity.domain,
-                onClick = { startActivity(SiteSettingsActivity.createIntent(this, entity.domain)) },
+                onClick = {
+                    openHostFragment(SiteSettingsFragment.newInstance(entity.domain), tag = TAG_SITE_SETTINGS)
+                },
                 iconRes = R.drawable.ic_sym_public,
                 showChevron = true
             )
@@ -900,34 +1200,27 @@ class SettingsActivity : FragmentActivity() {
     }
 
     private fun buildPrivacyRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> = listOf(
+        SettingRow.Header("h_privacy_data", getString(R.string.settings_privacy_group_data)),
+        SettingRow.ActionRow(
+            id = "vault_manage",
+            title = getString(R.string.settings_vault_manage),
+            summary = getString(R.string.settings_vault_manage_desc),
+            onClick = { openHostFragment(PasswordVaultFragment.newInstance(), tag = TAG_PASSWORD_VAULT) },
+            showChevron = true
+        ),
+        SettingRow.ActionRow(
+            id = "clear_data",
+            title = getString(R.string.settings_clear_data),
+            summary = getString(R.string.settings_clear_data_desc),
+            onClick = { showClearDataDialog() }
+        ),
+        SettingRow.ActionRow(
+            id = "clear_on_exit",
+            title = getString(R.string.settings_clear_on_exit),
+            summary = describeClearMask(snapshot.clearOnExitMask),
+            onClick = { showClearOnExitDialog(snapshot.clearOnExitMask) }
+        ),
         SettingRow.Header("h_privacy_protect", getString(R.string.settings_privacy_group_protect)),
-        SettingRow.SwitchRow(
-            id = "dnt",
-            title = getString(R.string.settings_dnt),
-            checked = snapshot.doNotTrack,
-            onToggle = { checked -> updatePref { preferences.setDoNotTrack(checked) } }
-        ),
-        SettingRow.SwitchRow(
-            id = "disable_webrtc",
-            title = getString(R.string.settings_disable_webrtc),
-            summary = getString(R.string.settings_disable_webrtc_desc),
-            checked = snapshot.disableWebRtc,
-            onToggle = { checked -> updatePref { preferences.setDisableWebRtc(checked) } }
-        ),
-        SettingRow.SwitchRow(
-            id = "gpc",
-            title = getString(R.string.settings_gpc),
-            summary = getString(R.string.settings_gpc_desc),
-            checked = snapshot.globalPrivacyControl,
-            onToggle = { checked -> updatePref { preferences.setGlobalPrivacyControl(checked) } }
-        ),
-        SettingRow.Header("h_privacy_content", getString(R.string.settings_group_web)),
-        SettingRow.SwitchRow(
-            id = "javascript",
-            title = getString(R.string.settings_javascript),
-            checked = snapshot.javascriptEnabled,
-            onToggle = { checked -> updatePref { preferences.setJavascriptEnabled(checked) } }
-        ),
         SettingRow.SingleChoiceRow(
             id = "cookies",
             title = getString(R.string.settings_cookies),
@@ -944,28 +1237,80 @@ class SettingsActivity : FragmentActivity() {
             selectedIndex = snapshot.cookiePolicy.coerceIn(0, 2),
             onSelected = { idx -> updatePref { preferences.setCookiePolicy(idx) } }
         ),
-        SettingRow.SingleChoiceRow(
-            id = "images",
-            title = getString(R.string.image_mode_dialog_title),
-            currentLabel = when (snapshot.imageLoadMode) {
-                BrowserSettingsSnapshot.IMAGE_MODE_NONE -> getString(R.string.image_mode_none)
-                BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY -> getString(R.string.image_mode_wifi_only)
-                else -> getString(R.string.image_mode_all)
-            },
-            options = listOf(
-                getString(R.string.image_mode_all),
-                getString(R.string.image_mode_none),
-                getString(R.string.image_mode_wifi_only)
-            ),
-            selectedIndex = snapshot.imageLoadMode.coerceIn(0, 2),
-            onSelected = { idx -> updatePref { preferences.setImageLoadMode(idx) } }
+        SettingRow.SwitchRow(
+            id = "dnt",
+            title = getString(R.string.settings_dnt),
+            checked = snapshot.doNotTrack,
+            onToggle = { checked -> updatePref { preferences.setDoNotTrack(checked) } }
+        ),
+        SettingRow.SwitchRow(
+            id = "gpc",
+            title = getString(R.string.settings_gpc),
+            summary = getString(R.string.settings_gpc_desc),
+            checked = snapshot.globalPrivacyControl,
+            onToggle = { checked -> updatePref { preferences.setGlobalPrivacyControl(checked) } }
+        ),
+        SettingRow.SwitchRow(
+            id = "disable_webrtc",
+            title = getString(R.string.settings_disable_webrtc),
+            summary = getString(R.string.settings_disable_webrtc_desc),
+            checked = snapshot.disableWebRtc,
+            onToggle = { checked -> updatePref { preferences.setDisableWebRtc(checked) } }
+        ),
+        SettingRow.Header("h_privacy_security", getString(R.string.settings_privacy_group_security)),
+        SettingRow.SwitchRow(
+            id = "ignore_ssl",
+            title = getString(R.string.settings_ignore_ssl),
+            summary = getString(R.string.settings_ignore_ssl_desc),
+            checked = snapshot.ignoreSslErrors,
+            onToggle = { checked ->
+                if (checked) {
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.settings_ignore_ssl_confirm_title)
+                        .setMessage(R.string.settings_ignore_ssl_confirm_msg)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            updatePref { preferences.setIgnoreSslErrors(true) }
+                        }
+                        .setNegativeButton(android.R.string.cancel) { _, _ ->
+                            revertSwitchVisual("ignore_ssl")
+                        }
+                        .setOnCancelListener {
+                            revertSwitchVisual("ignore_ssl")
+                        }
+                        .show()
+                } else {
+                    updatePref { preferences.setIgnoreSslErrors(false) }
+                }
+            }
         )
     )
 
     private fun buildAdvancedRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
         val currentProxyLabel = snapshot.customProxySpec.ifBlank { getString(R.string.settings_proxy_direct) }
         return listOf(
-            SettingRow.Header("h_advanced", getString(R.string.settings_advanced_group)),
+            SettingRow.Header("h_advanced_web", getString(R.string.settings_advanced_group_web)),
+            SettingRow.SwitchRow(
+                id = "javascript",
+                title = getString(R.string.settings_javascript),
+                checked = snapshot.javascriptEnabled,
+                onToggle = { checked -> updatePref { preferences.setJavascriptEnabled(checked) } }
+            ),
+            SettingRow.SingleChoiceRow(
+                id = "images",
+                title = getString(R.string.image_mode_dialog_title),
+                currentLabel = when (snapshot.imageLoadMode) {
+                    BrowserSettingsSnapshot.IMAGE_MODE_NONE -> getString(R.string.image_mode_none)
+                    BrowserSettingsSnapshot.IMAGE_MODE_WIFI_ONLY -> getString(R.string.image_mode_wifi_only)
+                    else -> getString(R.string.image_mode_all)
+                },
+                options = listOf(
+                    getString(R.string.image_mode_all),
+                    getString(R.string.image_mode_none),
+                    getString(R.string.image_mode_wifi_only)
+                ),
+                selectedIndex = snapshot.imageLoadMode.coerceIn(0, 2),
+                onSelected = { idx -> updatePref { preferences.setImageLoadMode(idx) } }
+            ),
             SettingRow.SwitchRow(
                 id = "force_zoom",
                 title = getString(R.string.settings_force_zoom),
@@ -987,6 +1332,20 @@ class SettingsActivity : FragmentActivity() {
                 onToggle = { checked -> updatePref { preferences.setAutoShowSniffButton(checked) } }
             ),
             SettingRow.SwitchRow(
+                id = "disable_custom_tabs",
+                title = getString(R.string.settings_disable_custom_tabs),
+                summary = getString(R.string.settings_disable_custom_tabs_desc),
+                checked = snapshot.disableCustomTabs,
+                onToggle = { checked -> updatePref { preferences.setDisableCustomTabs(checked) } }
+            ),
+            SettingRow.Header("h_advanced_network", getString(R.string.settings_advanced_group_network)),
+            SettingRow.ActionRow(
+                id = "custom_proxy",
+                title = getString(R.string.settings_proxy),
+                summary = currentProxyLabel,
+                onClick = { showProxyDialog(snapshot.customProxySpec) }
+            ),
+            SettingRow.SwitchRow(
                 id = "web_debug",
                 title = getString(R.string.settings_web_debug),
                 checked = snapshot.webDebuggingEnabled,
@@ -1001,47 +1360,6 @@ class SettingsActivity : FragmentActivity() {
                             .show()
                     }
                 }
-            ),
-            SettingRow.SwitchRow(
-                id = "disable_custom_tabs",
-                title = getString(R.string.settings_disable_custom_tabs),
-                summary = getString(R.string.settings_disable_custom_tabs_desc),
-                checked = snapshot.disableCustomTabs,
-                onToggle = { checked -> updatePref { preferences.setDisableCustomTabs(checked) } }
-            ),
-            SettingRow.SwitchRow(
-                id = "ignore_ssl",
-                title = getString(R.string.settings_ignore_ssl),
-                summary = getString(R.string.settings_ignore_ssl_desc),
-                checked = snapshot.ignoreSslErrors,
-                onToggle = { checked ->
-                    if (checked) {
-                        MaterialAlertDialogBuilder(this)
-                            .setTitle(R.string.settings_ignore_ssl_confirm_title)
-                            .setMessage(R.string.settings_ignore_ssl_confirm_msg)
-                            .setPositiveButton(android.R.string.ok) { _, _ ->
-                                updatePref { preferences.setIgnoreSslErrors(true) }
-                            }
-                            .setNegativeButton(android.R.string.cancel) { _, _ ->
-                                latestSnapshot?.let { rebuildModels(it); renderVisibleRows() }
-                                adapter.notifyDataSetChanged()
-                            }
-                            .setOnCancelListener {
-                                latestSnapshot?.let { rebuildModels(it); renderVisibleRows() }
-                                adapter.notifyDataSetChanged()
-                            }
-                            .show()
-                    } else {
-                        updatePref { preferences.setIgnoreSslErrors(false) }
-                    }
-                }
-            ),
-            SettingRow.Header("h_network", getString(R.string.settings_group_network)),
-            SettingRow.ActionRow(
-                id = "custom_proxy",
-                title = getString(R.string.settings_proxy),
-                summary = currentProxyLabel,
-                onClick = { showProxyDialog(snapshot.customProxySpec) }
             )
         )
     }
@@ -1810,41 +2128,6 @@ class SettingsActivity : FragmentActivity() {
             .show()
     }
 
-    private fun describeVideoGesturesMask(mask: Int): String {
-        val parts = ArrayList<String>(4)
-        if ((mask and BrowserSettingsSnapshot.VIDEO_GESTURE_SEEK) != 0) parts += getString(R.string.video_gesture_seek)
-        if ((mask and BrowserSettingsSnapshot.VIDEO_GESTURE_BRIGHTNESS) != 0) parts += getString(R.string.video_gesture_brightness)
-        if ((mask and BrowserSettingsSnapshot.VIDEO_GESTURE_VOLUME) != 0) parts += getString(R.string.video_gesture_volume)
-        if ((mask and BrowserSettingsSnapshot.VIDEO_GESTURE_HOLD_SPEED) != 0) parts += getString(R.string.video_gesture_hold_speed)
-        return if (parts.isEmpty()) getString(R.string.video_gestures_none) else parts.joinToString("、")
-    }
-
-    private fun showVideoGesturesDialog(currentMask: Int) {
-        val labels = arrayOf(
-            getString(R.string.video_gesture_seek),
-            getString(R.string.video_gesture_brightness),
-            getString(R.string.video_gesture_volume),
-            getString(R.string.video_gesture_hold_speed)
-        )
-        val flags = intArrayOf(
-            BrowserSettingsSnapshot.VIDEO_GESTURE_SEEK,
-            BrowserSettingsSnapshot.VIDEO_GESTURE_BRIGHTNESS,
-            BrowserSettingsSnapshot.VIDEO_GESTURE_VOLUME,
-            BrowserSettingsSnapshot.VIDEO_GESTURE_HOLD_SPEED
-        )
-        val checked = BooleanArray(flags.size) { idx -> (currentMask and flags[idx]) != 0 }
-        MaterialDialogChoices.showMultiChoice(
-            context = this,
-            titleRes = R.string.settings_video_gestures,
-            options = labels.toList(),
-            checked = checked
-        ) { result ->
-            var next = 0
-            flags.forEachIndexed { idx, flag -> if (result[idx]) next = next or flag }
-            updatePref { preferences.setVideoGestureMask(next) }
-        }
-    }
-
     private fun translateProviderLabel(provider: String): String = when (provider) {
         BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN -> getString(R.string.translate_provider_caiyun)
         BrowserSettingsSnapshot.TRANSLATE_PROVIDER_GOOGLE -> getString(R.string.translate_provider_google)
@@ -1965,6 +2248,13 @@ class SettingsActivity : FragmentActivity() {
         return getString(R.string.settings_caiyun_token_set, masked)
     }
 
+    private fun revertSwitchVisual(rowId: String) {
+        val pos = SettingsSearchLocator.findPositionById(adapter.currentList, rowId)
+        if (pos >= 0) {
+            adapter.notifyItemChanged(pos)
+        }
+    }
+
     private fun updatePref(block: suspend () -> Unit) {
         lifecycleScope.launch(Dispatchers.IO) {
             block()
@@ -1975,7 +2265,19 @@ class SettingsActivity : FragmentActivity() {
     companion object {
         const val EXTRA_HIGHLIGHT_ROW_ID = "extra_highlight_row_id"
         const val EXTRA_CATEGORY = "extra_category"
+        private const val EXTRA_STANDALONE_DEST = "extra_standalone_dest"
+        private const val EXTRA_SITE_DOMAIN = "extra_site_domain"
+        private const val EXTRA_TAB_ID = "extra_tab_id"
+        private const val EXTRA_PAGE_URL = "extra_page_url"
+        private const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
         private const val STATE_CATEGORY = "state_category"
+        private const val STATE_STANDALONE_MODE = "state_standalone_mode"
+        private const val TAG_ADBLOCK = "frag_adblock"
+        private const val TAG_BACKUP_RESTORE = "frag_backup_restore"
+        private const val TAG_PASSWORD_VAULT = "frag_password_vault"
+        private const val TAG_SITE_SETTINGS = "frag_site_settings"
+        private const val TAG_THEME_COLOR_PICKER = "frag_theme_color_picker"
+        private const val TAG_NETWORK_LOG = "frag_network_log"
         private const val LICENSE_URL = "https://github.com/daisukiKaffuChino/Hoshimi/blob/main/LICENSE"
         private const val DEVELOPER_GITHUB_URL = "https://github.com/daisukiKaffuChino"
 
@@ -1990,6 +2292,35 @@ class SettingsActivity : FragmentActivity() {
             if (category != null) {
                 putExtra(EXTRA_CATEGORY, category.name)
             }
+        }
+
+        fun createAdBlockIntent(context: Context): Intent =
+            Intent(context, SettingsActivity::class.java)
+                .putExtra(EXTRA_STANDALONE_DEST, SettingsStandaloneDestination.ADBLOCK.wireKey)
+
+        fun createBackupRestoreIntent(context: Context): Intent =
+            Intent(context, SettingsActivity::class.java)
+                .putExtra(EXTRA_STANDALONE_DEST, SettingsStandaloneDestination.BACKUP_RESTORE.wireKey)
+
+        fun createPasswordVaultIntent(context: Context): Intent =
+            Intent(context, SettingsActivity::class.java)
+                .putExtra(EXTRA_STANDALONE_DEST, SettingsStandaloneDestination.PASSWORD_VAULT.wireKey)
+
+        fun createSiteSettingsIntent(context: Context, domain: String): Intent =
+            Intent(context, SettingsActivity::class.java)
+                .putExtra(EXTRA_STANDALONE_DEST, SettingsStandaloneDestination.SITE_SETTINGS.wireKey)
+                .putExtra(EXTRA_SITE_DOMAIN, domain)
+
+        fun createNetworkLogIntent(
+            context: Context,
+            tabId: String,
+            pageUrl: String,
+            isIncognito: Boolean
+        ): Intent = Intent(context, SettingsActivity::class.java).apply {
+            putExtra(EXTRA_STANDALONE_DEST, SettingsStandaloneDestination.NETWORK_LOG.wireKey)
+            putExtra(EXTRA_TAB_ID, tabId)
+            putExtra(EXTRA_PAGE_URL, pageUrl)
+            putExtra(EXTRA_IS_INCOGNITO, isIncognito)
         }
     }
 }

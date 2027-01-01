@@ -13,6 +13,8 @@ import androidx.core.content.ContextCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewFeature
 import io.github.daisukikaffuchino.hoshimi.R
+import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 
 /**
  * Core browser WebView component configured with hardened defaults and safe destruction.
@@ -30,6 +32,9 @@ class HoshimiWebView @JvmOverloads constructor(
 
     var isDestroyedSafely: Boolean = false
         private set
+
+    @Volatile
+    var defaultPrivacyHeaders: Map<String, String> = emptyMap()
 
     init {
         defaultMobileUserAgent = settings.userAgentString.orEmpty()
@@ -95,14 +100,30 @@ class HoshimiWebView @JvmOverloads constructor(
     override fun loadUrl(url: String) {
         if (isDestroyedSafely) return
         lastRequestedUrl = url
-        super.loadUrl(url)
+        val headers = defaultPrivacyHeaders
+        if (headers.isNotEmpty() && shouldAttachPrivacyHeaders(url)) {
+            super.loadUrl(url, LinkedHashMap(headers))
+        } else {
+            super.loadUrl(url)
+        }
     }
 
     override fun loadUrl(url: String, additionalHttpHeaders: MutableMap<String, String>) {
         if (isDestroyedSafely) return
         lastRequestedUrl = url
-        super.loadUrl(url, additionalHttpHeaders)
+        val headers = defaultPrivacyHeaders
+        if (headers.isNotEmpty() && shouldAttachPrivacyHeaders(url)) {
+            val merged = LinkedHashMap<String, String>(headers.size + additionalHttpHeaders.size)
+            merged.putAll(headers)
+            merged.putAll(additionalHttpHeaders)
+            super.loadUrl(url, merged)
+        } else {
+            super.loadUrl(url, additionalHttpHeaders)
+        }
     }
+
+    private fun shouldAttachPrivacyHeaders(url: String): Boolean =
+        url.isHttpOrHttpsUrl() && !InternalPageRoutes.isInternalUrl(url)
 
     fun recordCurrentUrl(url: String?) {
         if (!url.isNullOrBlank()) {

@@ -1,162 +1,154 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:id="@+id/settingsRoot"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settingsHostRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/md_theme_surface"
-    android:focusable="true"
-    android:focusableInTouchMode="true"
-    android:orientation="vertical">
+    android:background="@color/md_theme_surface">
 
     <LinearLayout
-        android:id="@+id/settingsHeader"
+        android:id="@+id/settingsRoot"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:background="@color/md_theme_surfaceContainerLow"
-        android:gravity="center_vertical"
-        android:minHeight="@dimen/bar_min_height"
-        android:orientation="horizontal"
-        android:paddingHorizontal="4dp"
-        android:paddingVertical="4dp">
-
-        <ImageButton
-            android:id="@+id/settingsBackButton"
-            style="@style/Widget.Hoshimi.ToolbarIconButton"
-            android:layout_width="@dimen/touch_target_min"
-            android:layout_height="@dimen/touch_target_min"
-            android:contentDescription="@string/cd_nav_back"
-            android:src="@drawable/ic_sym_arrow_back"
-            android:tint="@color/md_theme_onSurface" />
-
-        <TextView
-            android:id="@+id/settingsTitle"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="4dp"
-            android:layout_weight="1"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:textAppearance="@style/TextAppearance.Hoshimi.TitleLarge" />
-
-        <ImageButton
-            android:id="@+id/settingsResetButton"
-            style="@style/Widget.Hoshimi.ToolbarIconButton"
-            android:layout_width="@dimen/touch_target_min"
-            android:layout_height="@dimen/touch_target_min"
-            android:contentDescription="@string/site_opt_reset"
-            android:src="@drawable/ic_sym_restart_alt"
-            android:tint="@color/md_theme_onSurface"
-            android:visibility="gone" />
-
-        <ImageButton
-            android:id="@+id/settingsAddButton"
-            style="@style/Widget.Hoshimi.ToolbarIconButton"
-            android:layout_width="@dimen/touch_target_min"
-            android:layout_height="@dimen/touch_target_min"
-            android:contentDescription="@string/cd_site_scripts_add"
-            android:src="@drawable/ic_sym_add"
-            android:tint="@color/md_theme_onSurface"
-            android:visibility="gone" />
-    </LinearLayout>
-
-    <View
-        android:id="@+id/settingsHeaderDivider"
-        android:layout_width="match_parent"
-        android:layout_height="1dp"
-        android:background="@color/md_theme_outlineVariant" />
-
-    <FrameLayout
-        android:id="@+id/settingsContentHost"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_weight="1"
+        android:layout_height="match_parent"
         android:background="@color/md_theme_surface"
-        android:clipChildren="true"
-        android:clipToPadding="true">
+        android:focusable="true"
+        android:focusableInTouchMode="true"
+        android:orientation="vertical">
 
         <LinearLayout
-            android:id="@+id/settingsContentPage"
+            android:id="@+id/settingsHeader"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:orientation="vertical">
+            android:layout_height="wrap_content"
+            android:background="@color/md_theme_surfaceContainerLow"
+            android:gravity="center_vertical"
+            android:minHeight="@dimen/bar_min_height"
+            android:orientation="horizontal"
+            android:paddingHorizontal="4dp"
+            android:paddingVertical="4dp">
 
-            <LinearLayout
-                android:id="@+id/settingsSearchContainer"
-                android:layout_width="match_parent"
+            <ImageButton
+                android:id="@+id/settingsBackButton"
+                style="@style/Widget.Hoshimi.ToolbarIconButton"
+                android:layout_width="@dimen/touch_target_min"
+                android:layout_height="@dimen/touch_target_min"
+                android:contentDescription="@string/cd_nav_back"
+                android:src="@drawable/ic_sym_arrow_back"
+                android:tint="@color/md_theme_onSurface" />
+
+            <TextView
+                android:id="@+id/settingsTitle"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:paddingHorizontal="@dimen/list_gutter"
-                android:paddingTop="@dimen/space_sm"
-                android:paddingBottom="@dimen/space_xs"
-                android:visibility="gone">
-
-                <LinearLayout
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:background="@drawable/bg_address_pill"
-                    android:gravity="center_vertical"
-                    android:minHeight="@dimen/touch_target_min"
-                    android:orientation="horizontal"
-                    android:paddingStart="@dimen/space_md"
-                    android:paddingEnd="@dimen/space_xs">
-
-                    <ImageView
-                        android:layout_width="@dimen/icon_size_sm"
-                        android:layout_height="@dimen/icon_size_sm"
-                        android:contentDescription="@null"
-                        android:importantForAccessibility="no"
-                        android:src="@drawable/ic_sym_search"
-                        android:tint="@color/md_theme_onSurfaceVariant" />
-
-                    <EditText
-                        android:id="@+id/settingsSearchInput"
-                        android:layout_width="0dp"
-                        android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:background="@null"
-                        android:hint="@string/settings_search_hint"
-                        android:imeOptions="actionSearch"
-                        android:importantForAutofill="no"
-                        android:inputType="text"
-                        android:minHeight="@dimen/touch_target_min"
-                        android:paddingHorizontal="@dimen/space_sm"
-                        android:singleLine="true"
-                        android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
-                        android:textColor="@color/md_theme_onSurface"
-                        android:textColorHint="@color/md_theme_onSurfaceVariant" />
-
-                    <ImageButton
-                        android:id="@+id/settingsSearchClearButton"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:background="?attr/selectableItemBackgroundBorderless"
-                        android:contentDescription="@string/cd_clear_search"
-                        android:padding="10dp"
-                        android:scaleType="centerInside"
-                        android:src="@drawable/ic_sym_close"
-                        android:tint="@color/md_theme_onSurfaceVariant"
-                        android:visibility="gone" />
-                </LinearLayout>
-            </LinearLayout>
-
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/settingsRecyclerView"
-                android:layout_width="match_parent"
-                android:layout_height="0dp"
+                android:layout_marginStart="4dp"
                 android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingBottom="@dimen/space_xl" />
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textAppearance="@style/TextAppearance.Hoshimi.TitleLarge" />
         </LinearLayout>
 
-        <ImageView
-            android:id="@+id/settingsTransitionSnapshot"
+        <View
+            android:id="@+id/settingsHeaderDivider"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:clickable="false"
-            android:contentDescription="@null"
-            android:focusable="false"
-            android:importantForAccessibility="no"
-            android:scaleType="matrix"
-            android:visibility="gone" />
-    </FrameLayout>
-</LinearLayout>
+            android:layout_height="1dp"
+            android:background="@color/md_theme_outlineVariant" />
+
+        <FrameLayout
+            android:id="@+id/settingsContentHost"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@color/md_theme_surface"
+            android:clipChildren="true"
+            android:clipToPadding="true">
+
+            <LinearLayout
+                android:id="@+id/settingsContentPage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:orientation="vertical">
+
+                <LinearLayout
+                    android:id="@+id/settingsSearchContainer"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingHorizontal="@dimen/list_gutter"
+                    android:paddingTop="@dimen/space_sm"
+                    android:paddingBottom="@dimen/space_xs"
+                    android:visibility="gone">
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_address_pill"
+                        android:gravity="center_vertical"
+                        android:minHeight="@dimen/touch_target_min"
+                        android:orientation="horizontal"
+                        android:paddingStart="@dimen/space_md"
+                        android:paddingEnd="@dimen/space_xs">
+
+                        <ImageView
+                            android:layout_width="@dimen/icon_size_sm"
+                            android:layout_height="@dimen/icon_size_sm"
+                            android:contentDescription="@null"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_sym_search"
+                            android:tint="@color/md_theme_onSurfaceVariant" />
+
+                        <EditText
+                            android:id="@+id/settingsSearchInput"
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:background="@null"
+                            android:hint="@string/settings_search_hint"
+                            android:imeOptions="actionSearch"
+                            android:importantForAutofill="no"
+                            android:inputType="text"
+                            android:minHeight="@dimen/touch_target_min"
+                            android:paddingHorizontal="@dimen/space_sm"
+                            android:singleLine="true"
+                            android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                            android:textColor="@color/md_theme_onSurface"
+                            android:textColorHint="@color/md_theme_onSurfaceVariant" />
+
+                        <ImageButton
+                            android:id="@+id/settingsSearchClearButton"
+                            android:layout_width="40dp"
+                            android:layout_height="40dp"
+                            android:background="?attr/selectableItemBackgroundBorderless"
+                            android:contentDescription="@string/cd_clear_search"
+                            android:padding="10dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_sym_close"
+                            android:tint="@color/md_theme_onSurfaceVariant"
+                            android:visibility="gone" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/settingsRecyclerView"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
+                    android:layout_weight="1"
+                    android:clipToPadding="false"
+                    android:paddingBottom="@dimen/space_xl" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/settingsTransitionSnapshot"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:clickable="false"
+                android:contentDescription="@null"
+                android:focusable="false"
+                android:importantForAccessibility="no"
+                android:scaleType="matrix"
+                android:visibility="gone" />
+        </FrameLayout>
+    </LinearLayout>
+
+    <androidx.fragment.app.FragmentContainerView
+        android:id="@+id/settingsFragmentContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
+</FrameLayout>

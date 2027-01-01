@@ -1023,19 +1023,19 @@ class ShellDialogsCoordinator(
             addView(progressBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
         }
 
-        val prevBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        val prevBtn = MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
             text = activity.getString(R.string.img_gallery_prev)
             isAllCaps = false
         }
-        val saveBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        val saveBtn = MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
             text = activity.getString(R.string.img_gallery_save)
             isAllCaps = false
         }
-        val shareBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        val shareBtn = MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
             text = activity.getString(R.string.menu_share_short)
             isAllCaps = false
         }
-        val nextBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+        val nextBtn = MaterialButton(activity, null, android.R.attr.borderlessButtonStyle).apply {
             text = activity.getString(R.string.img_gallery_next)
             isAllCaps = false
         }

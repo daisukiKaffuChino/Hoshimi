@@ -2,26 +2,24 @@ package io.github.daisukikaffuchino.hoshimi.settings
 
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
-import android.content.Context
-import android.content.Intent
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
 import android.widget.GridLayout
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import androidx.core.view.WindowInsetsCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
-import io.github.daisukikaffuchino.hoshimi.databinding.ActivityThemeColorPickerBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.FragmentThemeColorPickerBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemNipponSpecimenBinding
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
@@ -29,17 +27,19 @@ import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponColor
 import io.github.daisukikaffuchino.hoshimi.ui.NipponSpecimenHeroBinder
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
+import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
- * Full-screen Japanese editorial specimen picker (色見本) inspired by nipponcolors.com.
+ * Full-screen Japanese editorial specimen picker (色見本) hosted inside [SettingsActivity].
  * Features a live color hero stage with vertical Kanji typography, CMYK hairline bars,
  * mini Hoshimi preview bar, and 3+12 dye-paper specimen swatches.
  */
 @AndroidEntryPoint
-class ThemeColorPickerActivity : FragmentActivity() {
+class ThemeColorPickerFragment : Fragment() {
 
     @Inject
     lateinit var preferences: BrowserPreferences
@@ -47,60 +47,100 @@ class ThemeColorPickerActivity : FragmentActivity() {
     @Inject
     lateinit var eventBus: BrowserEventBus
 
-    private lateinit var binding: ActivityThemeColorPickerBinding
+    private var _binding: FragmentThemeColorPickerBinding? = null
+    private val binding: FragmentThemeColorPickerBinding get() = _binding!!
     private lateinit var savedColorId: String
     private lateinit var selectedColor: NipponColor
     private var currentHeroBg: Int = 0
     private var heroAnimator: ValueAnimator? = null
     private val cardBindings = HashMap<String, ItemNipponSpecimenBinding>()
     private var isNight: Boolean = false
+    private var isApplyingColor: Boolean = false
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        WindowCompat.setDecorFitsSystemWindows(window, false)
-        binding = ActivityThemeColorPickerBinding.inflate(layoutInflater)
-        setContentView(binding.root)
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentThemeColorPickerBinding.inflate(inflater, container, false)
+        return binding.root
+    }
 
-        isNight = NipponThemeColors.isNightMode(this)
-        savedColorId = NipponThemeColors.getCachedId(this)
-        selectedColor = NipponThemeColors.byId(savedColorId)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        val ctx = requireContext()
+        isNight = NipponThemeColors.isNightMode(ctx)
+        savedColorId = NipponThemeColors.getCachedId(ctx)
+        val restoredId = savedInstanceState?.getString(STATE_SELECTED_COLOR_ID)
+        selectedColor = NipponThemeColors.byId(restoredId ?: savedColorId)
         currentHeroBg = heroSurfaceColor(selectedColor)
+        isApplyingColor = false
 
         setupRoundedSheet()
         setupInsets()
         buildSwatchGrids()
         applySpecimen(selectedColor, animate = false)
 
-        binding.pickerBackButton.setOnClickListener { finish() }
+        binding.pickerBackButton.setOnClickListener {
+            (activity as? SettingsHostNavigator)?.navigateBackFromFragment()
+                ?: activity?.onBackPressedDispatcher?.onBackPressed()
+        }
         binding.applyColorButton.setOnClickListener {
+            if (isApplyingColor) return@setOnClickListener
             if (selectedColor.id == savedColorId) {
-                finish()
+                (activity as? SettingsHostNavigator)?.navigateBackFromFragment()
+                    ?: activity?.onBackPressedDispatcher?.onBackPressed()
                 return@setOnClickListener
             }
+            val hostActivity = activity ?: return@setOnClickListener
+            isApplyingColor = true
+            binding.applyColorButton.isEnabled = false
             val chosenId = selectedColor.id
-            NipponThemeColors.saveCachedId(this, chosenId)
-            lifecycleScope.launch {
-                kotlinx.coroutines.withContext(Dispatchers.IO) {
+            NipponThemeColors.saveCachedId(hostActivity, chosenId)
+            hostActivity.lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
                     preferences.setThemeColorId(chosenId)
                 }
                 eventBus.emit(BrowserTransientEvent.GlobalSettingsUpdated)
-                setResult(RESULT_OK)
-                finish()
+                if (!hostActivity.isFinishing && !hostActivity.isDestroyed) {
+                    val navigator = hostActivity as? SettingsHostNavigator
+                    if (navigator != null) {
+                        navigator.onThemeColorApplied()
+                    } else {
+                        hostActivity.recreate()
+                    }
+                }
             }
         }
     }
 
-    override fun onDestroy() {
-        heroAnimator?.cancel()
-        if (::binding.isInitialized) {
-            NipponSpecimenHeroBinder.cancelAnimations(binding.specimenBody)
+    override fun onResume() {
+        super.onResume()
+        if (::selectedColor.isInitialized) {
+            syncHeroSystemBars(heroSurfaceColor(selectedColor))
         }
-        super.onDestroy()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (::selectedColor.isInitialized) {
+            outState.putString(STATE_SELECTED_COLOR_ID, selectedColor.id)
+        }
+    }
+
+    override fun onDestroyView() {
+        heroAnimator?.cancel()
+        heroAnimator = null
+        _binding?.let { NipponSpecimenHeroBinder.cancelAnimations(it.specimenBody) }
+        cardBindings.clear()
+        _binding = null
+        super.onDestroyView()
     }
 
     private fun setupRoundedSheet() {
+        val ctx = requireContext()
         val density = resources.displayMetrics.density
-        val sheetBg = ContextCompat.getColor(this, R.color.md_theme_surface)
+        val sheetBg = ContextCompat.getColor(ctx, R.color.md_theme_surface)
         binding.swatchSheet.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(sheetBg)
@@ -115,20 +155,22 @@ class ThemeColorPickerActivity : FragmentActivity() {
     private fun setupInsets() {
         val baseHeaderPadH = binding.pickerHeader.paddingLeft
         val baseApplyBottom = binding.applyBar.paddingBottom
+        val density = resources.displayMetrics.density
         ViewCompat.setOnApplyWindowInsetsListener(binding.pickerRoot) { _, insets ->
+            val currentBinding = _binding ?: return@setOnApplyWindowInsetsListener insets
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
-            binding.pickerHeader.setPadding(
+            currentBinding.pickerHeader.setPadding(
                 baseHeaderPadH + bars.left,
-                bars.top + (6 * resources.displayMetrics.density).toInt(),
+                bars.top + (6 * density).toInt(),
                 baseHeaderPadH + bars.right,
                 0
             )
-            binding.applyBar.setPadding(
-                binding.applyBar.paddingLeft,
-                binding.applyBar.paddingTop,
-                binding.applyBar.paddingRight,
+            currentBinding.applyBar.setPadding(
+                currentBinding.applyBar.paddingLeft,
+                currentBinding.applyBar.paddingTop,
+                currentBinding.applyBar.paddingRight,
                 baseApplyBottom + bars.bottom
             )
             insets
@@ -184,20 +226,26 @@ class ThemeColorPickerActivity : FragmentActivity() {
         }
     }
 
-    private fun applySpecimen(color: NipponColor, animate: Boolean) {
-        val targetBg = heroSurfaceColor(color)
-        val fg = NipponSpecimenHeroBinder.heroForegroundColor(targetBg)
+    private fun syncHeroSystemBars(heroBg: Int) {
+        val fg = NipponSpecimenHeroBinder.heroForegroundColor(heroBg)
         val isDarkHero = fg == 0xFFFAF8F2.toInt()
-        val density = resources.displayMetrics.density
-
-        syncEdgeToEdgeSystemBars(
+        activity?.syncEdgeToEdgeSystemBars(
             lightStatusBars = !isDarkHero,
             lightNavigationBars = !isNight
         )
+    }
+
+    private fun applySpecimen(color: NipponColor, animate: Boolean) {
+        val ctx = context ?: return
+        val targetBg = heroSurfaceColor(color)
+        val fg = NipponSpecimenHeroBinder.heroForegroundColor(targetBg)
+        val density = resources.displayMetrics.density
+
+        syncHeroSystemBars(targetBg)
 
         // Animate hero backdrop & apply button tint
         heroAnimator?.cancel()
-        if (!animate || MotionTokens.isReducedMotionEnabled(this)) {
+        if (!animate || MotionTokens.isReducedMotionEnabled(ctx)) {
             currentHeroBg = targetBg
             binding.pickerRoot.setBackgroundColor(targetBg)
             binding.applyColorButton.backgroundTintList = ColorStateList.valueOf(targetBg)
@@ -206,10 +254,11 @@ class ThemeColorPickerActivity : FragmentActivity() {
             heroAnimator = ValueAnimator.ofObject(ArgbEvaluator(), from, targetBg).apply {
                 duration = 280L
                 addUpdateListener { anim ->
+                    val currentBinding = _binding ?: return@addUpdateListener
                     val value = anim.animatedValue as Int
                     currentHeroBg = value
-                    binding.pickerRoot.setBackgroundColor(value)
-                    binding.applyColorButton.backgroundTintList = ColorStateList.valueOf(value)
+                    currentBinding.pickerRoot.setBackgroundColor(value)
+                    currentBinding.applyColorButton.backgroundTintList = ColorStateList.valueOf(value)
                 }
                 start()
             }
@@ -237,7 +286,7 @@ class ThemeColorPickerActivity : FragmentActivity() {
             color = color,
             fgColor = fg,
             animateBars = animate,
-            reducedMotion = MotionTokens.isReducedMotionEnabled(this),
+            reducedMotion = MotionTokens.isReducedMotionEnabled(ctx),
             showMiniPreview = true
         )
 
@@ -264,9 +313,9 @@ class ThemeColorPickerActivity : FragmentActivity() {
         }
 
         // Update specimen card selection state
-        val outlineIdle = ContextCompat.getColor(this, R.color.md_theme_outlineVariant)
+        val outlineIdle = ContextCompat.getColor(ctx, R.color.md_theme_outlineVariant)
         val outlineApplied = ColorUtils.setAlphaComponent(
-            ContextCompat.getColor(this, R.color.md_theme_outline),
+            ContextCompat.getColor(ctx, R.color.md_theme_outline),
             if (isNight) 220 else 185
         )
         cardBindings.forEach { (id, item) ->
@@ -285,7 +334,7 @@ class ThemeColorPickerActivity : FragmentActivity() {
                 isApplied -> 1.5f
                 else -> 1f
             } * density).toInt().coerceAtLeast(1)
-            val baseSurface = ContextCompat.getColor(this, R.color.md_theme_surfaceContainerLowest)
+            val baseSurface = ContextCompat.getColor(ctx, R.color.md_theme_surfaceContainerLowest)
             item.specimenCard.setCardBackgroundColor(
                 if (isSelected) {
                     if (isNight) {
@@ -301,7 +350,7 @@ class ThemeColorPickerActivity : FragmentActivity() {
                 if (isSelected && !isNight) {
                     cardColor.lightOnContainer
                 } else {
-                    ContextCompat.getColor(this, R.color.md_theme_onSurface)
+                    ContextCompat.getColor(ctx, R.color.md_theme_onSurface)
                 }
             )
         }
@@ -311,7 +360,8 @@ class ThemeColorPickerActivity : FragmentActivity() {
         color.specimenBandForNightMode(isNight)
 
     companion object {
-        fun createIntent(context: Context): Intent =
-            Intent(context, ThemeColorPickerActivity::class.java)
+        private const val STATE_SELECTED_COLOR_ID = "state_selected_color_id"
+
+        fun newInstance(): ThemeColorPickerFragment = ThemeColorPickerFragment()
     }
 }

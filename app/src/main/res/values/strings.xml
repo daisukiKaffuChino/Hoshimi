@@ -296,8 +296,7 @@
     <string name="admark_action_save">保存</string>
     <string name="admark_action_cancel">取消</string>
     <string name="cd_admark_move">移动工具栏位置</string>
-    <string name="settings_adblock_manage">管理广告拦截订阅与规则</string>
-    <string name="settings_adblock_manage_desc">管理拦截订阅、统计与自定义规则</string>
+    <string name="adblock_master_enabled">启用广告拦截</string>
     <string name="site_opt_marked_ads">本站手动标记规则 (%1$d 条)</string>
     <string name="site_opt_marked_ads_desc">点击查看或撤销恢复已隐藏的页面元素</string>
 
@@ -376,8 +375,8 @@
     <string name="settings_cat_general">常规</string>
     <string name="settings_cat_privacy">隐私与安全</string>
     <string name="settings_cat_about">关于 Hoshimi</string>
-    <string name="settings_group_web">网页与隐私</string>
-    <string name="settings_group_network">网络代理</string>
+    <string name="settings_advanced_group_web">网页与交互</string>
+    <string name="settings_advanced_group_network">网络与调试</string>
     <string name="settings_search_engine">默认搜索引擎</string>
     <string name="settings_text_zoom">网页字体大小</string>
     <string name="settings_adblock">广告拦截</string>
@@ -392,8 +391,6 @@
     <string name="settings_search_hint">搜索设置…</string>
     <string name="settings_backup_manage">备份与导入导出</string>
     <string name="settings_backup_manage_desc">备份恢复与书签、密码导入导出</string>
-    <string name="settings_ai_manage">AI 助手</string>
-    <string name="settings_ai_manage_desc">配置模型接口并结合网页对话</string>
 
     <string name="about_group_app">应用信息</string>
     <string name="about_group_oss">开源与许可</string>
@@ -695,7 +692,7 @@
     <string name="settings_orientation_landscape">横屏</string>
 
     <string name="settings_download_dir">下载目录</string>
-    <string name="settings_download_dir_desc">查看与修改下载保存位置</string>
+    <string name="settings_download_dir_desc">系统公共下载目录</string>
 
     <string name="settings_startup_restore">启动时恢复未关闭标签</string>
     <string name="settings_restore_disabled">禁用恢复</string>
@@ -709,14 +706,15 @@
     <string name="settings_default_browser_already">已是默认浏览器</string>
     <string name="settings_default_browser_unsupported">请前往系统设置手动更改默认浏览器</string>
 
+    <string name="settings_privacy_group_data">数据与密码</string>
     <string name="settings_privacy_group_protect">隐私保护</string>
+    <string name="settings_privacy_group_security">连接安全</string>
     <string name="settings_dnt">不跟踪</string>
     <string name="settings_disable_webrtc">禁用 WebRTC</string>
     <string name="settings_disable_webrtc_desc">防止网页获取真实网络地址</string>
     <string name="settings_gpc">不出售或分享数据</string>
     <string name="settings_gpc_desc">请求网站不出售或分享我的数据</string>
 
-    <string name="settings_advanced_group">高级选项</string>
     <string name="settings_force_zoom">强制缩放</string>
     <string name="settings_auto_show_sniff">自动展示嗅探按钮</string>
     <string name="settings_auto_show_sniff_desc">检测到媒体时显示快捷按钮</string>
@@ -730,12 +728,17 @@
 
     <string name="settings_cat_appearance">外观</string>
     <string name="settings_appearance_group_color">主题与色彩</string>
-    <string name="settings_appearance_group_layout">主页与排版</string>
+    <string name="settings_appearance_group_layout">排版与阅读</string>
     <string name="settings_theme_color">应用主题色</string>
     <string name="settings_general_group_browsing">浏览与标识</string>
-    <string name="settings_general_group_data">拦截与数据</string>
-    <string name="settings_general_group_startup">标签与启动</string>
-    <string name="settings_video_gestures">视频播放器手势</string>
+    <string name="settings_general_group_features">功能与站点</string>
+    <string name="settings_general_group_data">数据与启动</string>
+    <string name="settings_ua_group_normal">常规模式</string>
+    <string name="settings_ua_normal_title">常规标识</string>
+    <string name="settings_ua_group_desktop">电脑版模式</string>
+    <string name="settings_ua_preview_title">当前标识预览</string>
+    <string name="settings_desktop_ua_preview_title">电脑版标识预览</string>
+    <string name="settings_ua_copied_toast">已复制浏览器标识</string>
 
     <string name="video_exit_fullscreen">退出全屏</string>
     <string name="video_speed_title">播放速度</string>
@@ -750,7 +753,6 @@
     <string name="video_gesture_brightness">左侧亮度</string>
     <string name="video_gesture_volume">右侧音量</string>
     <string name="video_gesture_hold_speed">长按倍速</string>
-    <string name="video_gestures_none">已关闭</string>
     <string name="video_hold_speed_playing">%1$s 倍速播放中</string>
     <string name="video_hud_brightness">亮度 %1$d%%</string>
     <string name="video_hud_volume">音量 %1$d%%</string>

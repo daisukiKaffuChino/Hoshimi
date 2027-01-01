@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settingsListRoot"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/md_theme_surface"
+    android:clickable="true"
+    android:focusable="true"
+    android:orientation="vertical">
+
+    <LinearLayout
+        android:id="@+id/settingsListHeader"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/md_theme_surfaceContainerLow"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/bar_min_height"
+        android:orientation="horizontal"
+        android:paddingHorizontal="4dp"
+        android:paddingVertical="4dp">
+
+        <ImageButton
+            android:id="@+id/settingsListBackButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/cd_nav_back"
+            android:src="@drawable/ic_sym_arrow_back"
+            android:tint="@color/md_theme_onSurface" />
+
+        <TextView
+            android:id="@+id/settingsListTitle"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textAppearance="@style/TextAppearance.Hoshimi.TitleLarge" />
+
+        <ImageButton
+            android:id="@+id/settingsListResetButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/site_opt_reset"
+            android:src="@drawable/ic_sym_restart_alt"
+            android:tint="@color/md_theme_onSurface"
+            android:visibility="gone" />
+
+        <ImageButton
+            android:id="@+id/settingsListAddButton"
+            style="@style/Widget.Hoshimi.ToolbarIconButton"
+            android:layout_width="@dimen/touch_target_min"
+            android:layout_height="@dimen/touch_target_min"
+            android:contentDescription="@string/cd_site_scripts_add"
+            android:src="@drawable/ic_sym_add"
+            android:tint="@color/md_theme_onSurface"
+            android:visibility="gone" />
+    </LinearLayout>
+
+    <View
+        android:id="@+id/settingsListHeaderDivider"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/md_theme_outlineVariant" />
+
+    <androidx.recyclerview.widget.RecyclerView
+        android:id="@+id/settingsListRecyclerView"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:paddingBottom="@dimen/space_xl" />
+</LinearLayout>

@@ -1,14 +1,15 @@
 package io.github.daisukikaffuchino.hoshimi.adblock
 
-import android.content.Context
-import android.content.Intent
 import android.graphics.Typeface
 import android.os.Bundle
 import android.text.InputType
 import android.text.format.Formatter
 import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
 import android.widget.Toast
-import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -19,15 +20,15 @@ import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
-import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.FragmentSettingsListBinding
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.settings.SettingsHostNavigator
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -36,10 +37,10 @@ import java.util.Locale
 import javax.inject.Inject
 
 /**
- * AdBlock rules & EasyList subscription manager built on [SettingListAdapter].
+ * AdBlock rules & EasyList subscription manager hosted inside [io.github.daisukikaffuchino.hoshimi.settings.SettingsActivity].
  */
 @AndroidEntryPoint
-class AdBlockActivity : FragmentActivity() {
+class AdBlockFragment : Fragment() {
 
     @Inject
     lateinit var adBlockManager: AdBlockManager
@@ -50,25 +51,33 @@ class AdBlockActivity : FragmentActivity() {
     @Inject
     lateinit var eventBus: BrowserEventBus
 
-    private lateinit var binding: ActivitySettingsBinding
+    private var _binding: FragmentSettingsListBinding? = null
+    private val binding: FragmentSettingsListBinding get() = _binding!!
     private val adapter = SettingListAdapter()
     private var latestSubscriptions: List<SettingRecordEntity> = emptyList()
     private var latestCustomRules: List<SettingRecordEntity> = emptyList()
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        binding = ActivitySettingsBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        enableEdgeToEdgeAndSyncBars()
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentSettingsListBinding.inflate(inflater, container, false)
+        return binding.root
+    }
 
-        binding.settingsTitle.text = getString(R.string.adblock_title)
-        binding.settingsBackButton.setOnClickListener { finish() }
-        binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
-        binding.settingsRecyclerView.adapter = adapter
-
-        binding.settingsRoot.applySystemBarInsets(
-            headerView = binding.settingsHeader,
-            contentView = binding.settingsRecyclerView,
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        binding.settingsListTitle.text = getString(R.string.adblock_title)
+        binding.settingsListBackButton.setOnClickListener {
+            (activity as? SettingsHostNavigator)?.navigateBackFromFragment()
+                ?: activity?.onBackPressedDispatcher?.onBackPressed()
+        }
+        binding.settingsListRecyclerView.layoutManager = LinearLayoutManager(requireContext())
+        binding.settingsListRecyclerView.adapter = adapter
+        binding.settingsListRoot.applySystemBarInsets(
+            headerView = binding.settingsListHeader,
+            contentView = binding.settingsListRecyclerView,
             includeIme = true
         )
         observeAdBlockState()
@@ -79,9 +88,15 @@ class AdBlockActivity : FragmentActivity() {
         adBlockManager.flushPendingStats()
     }
 
+    override fun onDestroyView() {
+        _binding?.settingsListRecyclerView?.adapter = null
+        _binding = null
+        super.onDestroyView()
+    }
+
     private fun observeAdBlockState() {
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 combine(
                     adBlockManager.stats,
                     adBlockManager.totalBlockedSession,
@@ -106,10 +121,11 @@ class AdBlockActivity : FragmentActivity() {
         customRules: List<SettingRecordEntity>,
         settings: BrowserSettingsSnapshot
     ): List<SettingRow> {
+        val ctx = requireContext()
         val rows = ArrayList<SettingRow>()
 
         val displayTotalBlocked = maxOf(settings.adBlockTotalBlockedCount, blockedCount.toLong())
-        val savedFormatted = Formatter.formatShortFileSize(this, settings.adBlockTotalSavedBytes)
+        val savedFormatted = Formatter.formatShortFileSize(ctx, settings.adBlockTotalSavedBytes)
         val autoUpdateDaysList = AUTO_UPDATE_DAYS
         val autoUpdateLabels = listOf(
             getString(R.string.adblock_auto_update_off),
@@ -139,10 +155,24 @@ class AdBlockActivity : FragmentActivity() {
         )
         rows += SettingRow.Header("ab_h_stats", getString(R.string.adblock_group_status))
         rows += SettingRow.SwitchRow(
+            id = "ab_master_enabled",
+            title = getString(R.string.adblock_master_enabled),
+            summary = getString(R.string.settings_adblock_desc),
+            checked = settings.adBlockEnabled,
+            onToggle = { isChecked ->
+                lifecycleScope.launch {
+                    preferences.setAdBlockEnabled(isChecked)
+                    eventBus.emit(BrowserTransientEvent.GlobalSettingsUpdated)
+                    eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                }
+            }
+        )
+        rows += SettingRow.SwitchRow(
             id = "ab_builtin_enabled",
             title = getString(R.string.adblock_builtin_title),
             summary = getString(R.string.adblock_builtin_desc),
             checked = settings.adBlockBuiltInEnabled,
+            enabled = settings.adBlockEnabled,
             onToggle = { isChecked ->
                 lifecycleScope.launch {
                     preferences.setAdBlockBuiltInEnabled(isChecked)
@@ -157,6 +187,7 @@ class AdBlockActivity : FragmentActivity() {
             currentLabel = autoUpdateLabels[selectedIntervalIdx],
             options = autoUpdateLabels,
             selectedIndex = selectedIntervalIdx,
+            enabled = settings.adBlockEnabled,
             onSelected = { idx ->
                 val chosenDays = autoUpdateDaysList.getOrElse(idx) { 3 }
                 lifecycleScope.launch {
@@ -168,6 +199,7 @@ class AdBlockActivity : FragmentActivity() {
             id = "ab_sync_all",
             title = getString(R.string.adblock_sync_all),
             summary = lastSyncText,
+            enabled = settings.adBlockEnabled,
             onClick = { syncAllNow() }
         )
 
@@ -187,14 +219,17 @@ class AdBlockActivity : FragmentActivity() {
                 title = rule.content,
                 summary = getString(R.string.adblock_tap_to_restore),
                 onClick = {
-                    MaterialAlertDialogBuilder(this)
+                    val dialogCtx = context ?: return@ActionRow
+                    MaterialAlertDialogBuilder(dialogCtx)
                         .setTitle(R.string.adblock_delete_rule_title)
                         .setMessage(rule.content)
                         .setPositiveButton(android.R.string.ok) { _, _ ->
                             lifecycleScope.launch {
                                 adBlockManager.deleteRuleOrSubscription(rule.id, isSubscription = false)
                                 eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                                Toast.makeText(this@AdBlockActivity, R.string.adblock_rule_restored_toast, Toast.LENGTH_SHORT).show()
+                                context?.let {
+                                    Toast.makeText(it, R.string.adblock_rule_restored_toast, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                         .setNegativeButton(android.R.string.cancel, null)
@@ -208,14 +243,17 @@ class AdBlockActivity : FragmentActivity() {
                 title = getString(R.string.adblock_clear_all_custom),
                 summary = getString(R.string.adblock_clear_all_custom_desc),
                 onClick = {
-                    MaterialAlertDialogBuilder(this)
+                    val dialogCtx = context ?: return@ActionRow
+                    MaterialAlertDialogBuilder(dialogCtx)
                         .setTitle(R.string.adblock_clear_all_custom)
                         .setMessage(R.string.adblock_clear_all_custom_confirm)
                         .setPositiveButton(android.R.string.ok) { _, _ ->
                             lifecycleScope.launch {
                                 adBlockManager.clearAllCustomRules()
                                 eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                                Toast.makeText(this@AdBlockActivity, R.string.adblock_rule_restored_toast, Toast.LENGTH_SHORT).show()
+                                context?.let {
+                                    Toast.makeText(it, R.string.adblock_rule_restored_toast, Toast.LENGTH_SHORT).show()
+                                }
                             }
                         }
                         .setNegativeButton(android.R.string.cancel, null)
@@ -268,23 +306,27 @@ class AdBlockActivity : FragmentActivity() {
     }
 
     private fun syncAllNow() {
-        Toast.makeText(this, R.string.adblock_syncing_toast, Toast.LENGTH_SHORT).show()
+        val ctx = context ?: return
+        Toast.makeText(ctx, R.string.adblock_syncing_toast, Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val summary = adBlockManager.syncAllSubscriptions()
-            Toast.makeText(
-                this@AdBlockActivity,
-                getString(
-                    R.string.adblock_sync_done_toast,
-                    summary.updatedCount,
-                    summary.notModifiedCount,
-                    summary.failedCount
-                ),
-                Toast.LENGTH_SHORT
-            ).show()
+            context?.let {
+                Toast.makeText(
+                    it,
+                    it.getString(
+                        R.string.adblock_sync_done_toast,
+                        summary.updatedCount,
+                        summary.notModifiedCount,
+                        summary.failedCount
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
     private fun showPresetSubscriptionDialog() {
+        val ctx = context ?: return
         val presets = AdBlockManager.PRESET_SUBSCRIPTIONS
         val existingUrls = latestSubscriptions.mapTo(HashSet()) {
             AdBlockManager.normalizeSubscriptionUrl(it.content)
@@ -294,20 +336,22 @@ class AdBlockActivity : FragmentActivity() {
             val displayName = if (isAdded) "$name ${getString(R.string.adblock_sub_added_badge)}" else name
             "$displayName\n$url"
         }.toTypedArray()
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.adblock_add_preset)
             .setItems(labels) { _, which ->
                 val (name, url) = presets[which]
                 if (AdBlockManager.normalizeSubscriptionUrl(url) in existingUrls) {
-                    Toast.makeText(this@AdBlockActivity, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show()
+                    context?.let { Toast.makeText(it, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show() }
                     return@setItems
                 }
                 lifecycleScope.launch {
                     val id = adBlockManager.addSubscription(name, url)
                     if (id == AdBlockManager.RESULT_DUPLICATE) {
-                        Toast.makeText(this@AdBlockActivity, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show()
+                        context?.let { Toast.makeText(it, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show() }
                     } else if (id > 0L) {
-                        Toast.makeText(this@AdBlockActivity, getString(R.string.adblock_sub_added_toast, name), Toast.LENGTH_SHORT).show()
+                        context?.let {
+                            Toast.makeText(it, it.getString(R.string.adblock_sub_added_toast, name), Toast.LENGTH_SHORT).show()
+                        }
                         eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                     }
                 }
@@ -317,18 +361,19 @@ class AdBlockActivity : FragmentActivity() {
     }
 
     private fun showCustomSubscriptionDialog() {
+        val ctx = context ?: return
         val (nameField, nameInput) = MaterialDialogInputs.createField(
-            context = this,
+            context = ctx,
             hint = getString(R.string.adblock_sub_name_hint)
         )
         val (urlField, urlInput) = MaterialDialogInputs.createField(
-            context = this,
+            context = ctx,
             hint = "https://example.com/easylist.txt",
-            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI,
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
             topMarginDp = 12
         )
-        val box = MaterialDialogInputs.createContainer(this, nameField, urlField)
-        MaterialAlertDialogBuilder(this)
+        val box = MaterialDialogInputs.createContainer(ctx, nameField, urlField)
+        MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.adblock_add_custom_sub)
             .setView(box)
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -338,9 +383,11 @@ class AdBlockActivity : FragmentActivity() {
                     lifecycleScope.launch {
                         val id = adBlockManager.addSubscription(title, url)
                         if (id == AdBlockManager.RESULT_DUPLICATE) {
-                            Toast.makeText(this@AdBlockActivity, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show()
+                            context?.let { Toast.makeText(it, R.string.adblock_sub_duplicate_toast, Toast.LENGTH_SHORT).show() }
                         } else if (id > 0L) {
-                            Toast.makeText(this@AdBlockActivity, getString(R.string.adblock_sub_added_toast, title), Toast.LENGTH_SHORT).show()
+                            context?.let {
+                                Toast.makeText(it, it.getString(R.string.adblock_sub_added_toast, title), Toast.LENGTH_SHORT).show()
+                            }
                             eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                         }
                     }
@@ -351,8 +398,9 @@ class AdBlockActivity : FragmentActivity() {
     }
 
     private fun showSubscriptionActions(sub: SettingRecordEntity, enabled: Boolean) {
+        val ctx = context ?: return
         val toggleLabel = if (enabled) getString(R.string.adblock_disable) else getString(R.string.adblock_enable)
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(ctx)
             .setTitle(sub.title)
             .setItems(
                 arrayOf(
@@ -364,7 +412,7 @@ class AdBlockActivity : FragmentActivity() {
                 lifecycleScope.launch {
                     when (which) {
                         0 -> {
-                            Toast.makeText(this@AdBlockActivity, R.string.adblock_syncing_toast, Toast.LENGTH_SHORT).show()
+                            context?.let { Toast.makeText(it, R.string.adblock_syncing_toast, Toast.LENGTH_SHORT).show() }
                             adBlockManager.syncSubscriptionNow(sub)
                             eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                         }
@@ -383,12 +431,13 @@ class AdBlockActivity : FragmentActivity() {
     }
 
     private fun showAddCustomRuleDialog() {
+        val ctx = context ?: return
         val (field, input) = MaterialDialogInputs.createField(
-            context = this,
+            context = ctx,
             hint = "||ads.example.com^ 或 example.com##.ad-box"
         )
-        val box = MaterialDialogInputs.createContainer(this, field)
-        MaterialAlertDialogBuilder(this)
+        val box = MaterialDialogInputs.createContainer(ctx, field)
+        MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.adblock_add_custom_rule)
             .setView(box)
             .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -397,7 +446,7 @@ class AdBlockActivity : FragmentActivity() {
                     lifecycleScope.launch {
                         adBlockManager.addCustomRule(rule)
                         eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                        Toast.makeText(this@AdBlockActivity, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()
+                        context?.let { Toast.makeText(it, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show() }
                     }
                 }
             }
@@ -406,9 +455,10 @@ class AdBlockActivity : FragmentActivity() {
     }
 
     private fun showBulkEditCustomRulesDialog(initialTextOverride: String? = null) {
+        val ctx = context ?: return
         val initialText = initialTextOverride ?: latestCustomRules.joinToString("\n") { it.content }
         val (field, input) = MaterialDialogInputs.createField(
-            context = this,
+            context = ctx,
             hint = getString(R.string.adblock_bulk_edit_hint),
             initialValue = initialText,
             inputType = InputType.TYPE_CLASS_TEXT or
@@ -421,20 +471,21 @@ class AdBlockActivity : FragmentActivity() {
         input.gravity = Gravity.TOP or Gravity.START
         input.isSingleLine = false
         input.setHorizontallyScrolling(false)
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(ctx)
             .setTitle(R.string.adblock_bulk_edit_title)
-            .setView(MaterialDialogInputs.createContainer(this, field))
+            .setView(MaterialDialogInputs.createContainer(ctx, field))
             .setPositiveButton(android.R.string.ok) { _, _ ->
                 val raw = input.text?.toString().orEmpty()
                 val errors = AdBlockRuleEngine.validateCustomRulesText(raw)
                 if (errors.isNotEmpty()) {
+                    val dialogCtx = context ?: return@setPositiveButton
                     val msg = buildString {
-                        append(getString(R.string.adblock_syntax_error_header)).append("\n\n")
+                        append(dialogCtx.getString(R.string.adblock_syntax_error_header)).append("\n\n")
                         errors.take(20).forEach { err ->
                             append('#').append(err.lineNumber).append(": ").append(err.line).append('\n')
                         }
                     }.trimEnd()
-                    MaterialAlertDialogBuilder(this)
+                    MaterialAlertDialogBuilder(dialogCtx)
                         .setTitle(R.string.adblock_syntax_error_title)
                         .setMessage(msg)
                         .setPositiveButton(android.R.string.ok) { _, _ ->
@@ -450,11 +501,9 @@ class AdBlockActivity : FragmentActivity() {
                 lifecycleScope.launch {
                     adBlockManager.replaceAllCustomRules(lines)
                     eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                    Toast.makeText(
-                        this@AdBlockActivity,
-                        R.string.adblock_rule_saved_toast,
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    context?.let {
+                        Toast.makeText(it, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()
+                    }
                 }
             }
             .setNegativeButton(android.R.string.cancel, null)
@@ -463,6 +512,7 @@ class AdBlockActivity : FragmentActivity() {
 
     companion object {
         private val AUTO_UPDATE_DAYS = listOf(0, 1, 3, 7, 15)
-        fun createIntent(context: Context): Intent = Intent(context, AdBlockActivity::class.java)
+
+        fun newInstance(): AdBlockFragment = AdBlockFragment()
     }
 }

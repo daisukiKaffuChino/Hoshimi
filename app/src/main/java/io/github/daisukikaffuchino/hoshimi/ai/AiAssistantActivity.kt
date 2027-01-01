@@ -203,7 +203,7 @@ class AiAssistantActivity : FragmentActivity() {
         for (s in list) {
             val label = s.name?.takeIf { it.isNotBlank() } ?: continue
             val content = s.content.orEmpty()
-            val chip = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            val chip = MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
                 text = label
                 isAllCaps = false
                 textSize = 12f
@@ -546,7 +546,7 @@ class AiAssistantActivity : FragmentActivity() {
         }
 
         AiApiProtocol.entries.forEachIndexed { idx, protocol ->
-            val btn = MaterialButton(this, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            val btn = MaterialButton(this, null, android.R.attr.borderlessButtonStyle).apply {
                 text = protocol.defaultName
                 isAllCaps = false
                 textSize = 13f

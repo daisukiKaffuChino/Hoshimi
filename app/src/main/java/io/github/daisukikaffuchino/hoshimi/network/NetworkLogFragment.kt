@@ -2,8 +2,6 @@ package io.github.daisukikaffuchino.hoshimi.network
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -12,9 +10,8 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.DividerItemDecoration
@@ -26,18 +23,17 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockResourceType
-import io.github.daisukikaffuchino.hoshimi.databinding.ActivityNetworkLogBinding
+import io.github.daisukikaffuchino.hoshimi.databinding.FragmentNetworkLogBinding
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemNetworkLogBinding
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
 import io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.settings.SettingsHostNavigator
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
-import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -45,10 +41,11 @@ import java.util.Locale
 import javax.inject.Inject
 
 /**
- * Per-tab network resource log inspector with filtering and quick rule/action menu.
+ * Per-tab network resource log inspector with filtering and quick rule/action menu,
+ * hosted inside [io.github.daisukikaffuchino.hoshimi.settings.SettingsActivity].
  */
 @AndroidEntryPoint
-class NetworkLogActivity : FragmentActivity() {
+class NetworkLogFragment : Fragment() {
 
     @Inject
     lateinit var networkLogStore: NetworkLogStore
@@ -62,7 +59,8 @@ class NetworkLogActivity : FragmentActivity() {
     @Inject
     lateinit var eventBus: BrowserEventBus
 
-    private lateinit var binding: ActivityNetworkLogBinding
+    private var _binding: FragmentNetworkLogBinding? = null
+    private val binding: FragmentNetworkLogBinding get() = _binding!!
     private lateinit var adapter: NetworkLogAdapter
     private var tabId: String = ""
     private var pageUrl: String = ""
@@ -74,30 +72,60 @@ class NetworkLogActivity : FragmentActivity() {
         ALL, BLOCKED, SCRIPT, IMAGE, CSS, XHR, MEDIA, OTHER
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        binding = ActivityNetworkLogBinding.inflate(layoutInflater)
-        setContentView(binding.root)
-        enableEdgeToEdgeAndSyncBars()
+    override fun onCreateView(
+        inflater: LayoutInflater,
+        container: ViewGroup?,
+        savedInstanceState: Bundle?
+    ): View {
+        _binding = FragmentNetworkLogBinding.inflate(inflater, container, false)
+        return binding.root
+    }
 
-        tabId = intent.getStringExtra(EXTRA_TAB_ID).orEmpty()
-        pageUrl = intent.getStringExtra(EXTRA_PAGE_URL).orEmpty()
-        isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        super.onViewCreated(view, savedInstanceState)
+        tabId = arguments?.getString(ARG_TAB_ID).orEmpty()
+        pageUrl = arguments?.getString(ARG_PAGE_URL).orEmpty()
+        isIncognito = arguments?.getBoolean(ARG_IS_INCOGNITO, false) ?: false
+        activeFilter = savedInstanceState
+            ?.getString(STATE_ACTIVE_FILTER)
+            ?.let { runCatching { Filter.valueOf(it) }.getOrNull() }
+            ?: Filter.ALL
 
         setupInsets()
         setupRecycler()
         setupFilters()
 
-        binding.networkLogBackButton.setOnClickListener { finish() }
+        binding.networkLogBackButton.setOnClickListener {
+            (activity as? SettingsHostNavigator)?.navigateBackFromFragment()
+                ?: activity?.onBackPressedDispatcher?.onBackPressed()
+        }
         binding.networkLogClearButton.setOnClickListener {
             if (tabId.isNotEmpty()) {
                 networkLogStore.clearForTab(tabId)
                 refreshEntries()
-                Toast.makeText(this, R.string.network_log_cleared_toast, Toast.LENGTH_SHORT).show()
+                context?.let { Toast.makeText(it, R.string.network_log_cleared_toast, Toast.LENGTH_SHORT).show() }
             }
         }
 
         refreshEntries()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (_binding != null) {
+            refreshEntries()
+        }
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(STATE_ACTIVE_FILTER, activeFilter.name)
+    }
+
+    override fun onDestroyView() {
+        _binding?.networkLogRecycler?.adapter = null
+        _binding = null
+        super.onDestroyView()
     }
 
     private fun setupInsets() {
@@ -106,20 +134,21 @@ class NetworkLogActivity : FragmentActivity() {
         val baseLeft = binding.networkLogRoot.paddingLeft
         val baseRight = binding.networkLogRoot.paddingRight
         ViewCompat.setOnApplyWindowInsetsListener(binding.networkLogRoot) { view, insets ->
+            val currentBinding = _binding ?: return@setOnApplyWindowInsetsListener insets
             val bars = insets.getInsets(
                 WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
             )
             view.setPadding(baseLeft + bars.left, view.paddingTop, baseRight + bars.right, view.paddingBottom)
-            binding.networkLogToolbar.setPadding(
-                binding.networkLogToolbar.paddingLeft,
+            currentBinding.networkLogToolbar.setPadding(
+                currentBinding.networkLogToolbar.paddingLeft,
                 baseTop + bars.top,
-                binding.networkLogToolbar.paddingRight,
-                binding.networkLogToolbar.paddingBottom
+                currentBinding.networkLogToolbar.paddingRight,
+                currentBinding.networkLogToolbar.paddingBottom
             )
-            binding.networkLogRecycler.setPadding(
-                binding.networkLogRecycler.paddingLeft,
-                binding.networkLogRecycler.paddingTop,
-                binding.networkLogRecycler.paddingRight,
+            currentBinding.networkLogRecycler.setPadding(
+                currentBinding.networkLogRecycler.paddingLeft,
+                currentBinding.networkLogRecycler.paddingTop,
+                currentBinding.networkLogRecycler.paddingRight,
                 baseBottom + bars.bottom
             )
             insets
@@ -128,14 +157,26 @@ class NetworkLogActivity : FragmentActivity() {
     }
 
     private fun setupRecycler() {
+        val ctx = requireContext()
         adapter = NetworkLogAdapter(onItemAction = ::showEntryActionsDialog)
-        val lm = LinearLayoutManager(this)
+        val lm = LinearLayoutManager(ctx)
         binding.networkLogRecycler.layoutManager = lm
         binding.networkLogRecycler.adapter = adapter
-        binding.networkLogRecycler.addItemDecoration(DividerItemDecoration(this, lm.orientation))
+        binding.networkLogRecycler.addItemDecoration(DividerItemDecoration(ctx, lm.orientation))
     }
 
     private fun setupFilters() {
+        val chipId = when (activeFilter) {
+            Filter.ALL -> R.id.chipAll
+            Filter.BLOCKED -> R.id.chipBlocked
+            Filter.SCRIPT -> R.id.chipScript
+            Filter.IMAGE -> R.id.chipImage
+            Filter.CSS -> R.id.chipCss
+            Filter.XHR -> R.id.chipXhr
+            Filter.MEDIA -> R.id.chipMedia
+            Filter.OTHER -> R.id.chipOther
+        }
+        binding.networkLogFilterGroup.check(chipId)
         binding.networkLogFilterGroup.setOnCheckedStateChangeListener { _, checkedIds ->
             activeFilter = when (checkedIds.firstOrNull()) {
                 R.id.chipBlocked -> Filter.BLOCKED
@@ -157,6 +198,7 @@ class NetworkLogActivity : FragmentActivity() {
     }
 
     private fun applyFilter() {
+        val currentBinding = _binding ?: return
         val filtered = allEntries.filter { entry ->
             when (activeFilter) {
                 Filter.ALL -> true
@@ -170,11 +212,12 @@ class NetworkLogActivity : FragmentActivity() {
             }
         }
         adapter.submitList(filtered)
-        binding.networkLogEmptyView.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
-        binding.networkLogSubtitle.text = "${filtered.size} / ${allEntries.size}"
+        currentBinding.networkLogEmptyView.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
+        currentBinding.networkLogSubtitle.text = "${filtered.size} / ${allEntries.size}"
     }
 
     private fun showEntryActionsDialog(entry: NetworkLogEntry) {
+        val ctx = context ?: return
         val host = SiteSettingsResolver.extractDomain(entry.url)
         val actions = ArrayList<Pair<String, () -> Unit>>()
         if (entry.blocked) {
@@ -184,11 +227,13 @@ class NetworkLogActivity : FragmentActivity() {
                     lifecycleScope.launch {
                         adBlockManager.addCustomRule(rule, host)
                         eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                        Toast.makeText(
-                            this@NetworkLogActivity,
-                            getString(R.string.network_log_allowed_toast, host),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        context?.let {
+                            Toast.makeText(
+                                it,
+                                it.getString(R.string.network_log_allowed_toast, host),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
             }
@@ -197,11 +242,13 @@ class NetworkLogActivity : FragmentActivity() {
                 lifecycleScope.launch {
                     adBlockManager.addCustomRule(rule, entry.url.take(48))
                     eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                    Toast.makeText(
-                        this@NetworkLogActivity,
-                        getString(R.string.network_log_allowed_toast, entry.url.take(48)),
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    context?.let {
+                        Toast.makeText(
+                            it,
+                            it.getString(R.string.network_log_allowed_toast, entry.url.take(48)),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         } else {
@@ -210,11 +257,13 @@ class NetworkLogActivity : FragmentActivity() {
                     lifecycleScope.launch {
                         adBlockManager.addCustomRule("||$host^", host)
                         eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                        Toast.makeText(
-                            this@NetworkLogActivity,
-                            getString(R.string.network_log_blocked_domain_toast, host),
-                            Toast.LENGTH_SHORT
-                        ).show()
+                        context?.let {
+                            Toast.makeText(
+                                it,
+                                it.getString(R.string.network_log_blocked_domain_toast, host),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
                     }
                 }
             }
@@ -222,17 +271,24 @@ class NetworkLogActivity : FragmentActivity() {
                 lifecycleScope.launch {
                     adBlockManager.addCustomRule(entry.url, entry.url.take(48))
                     eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                    Toast.makeText(
-                        this@NetworkLogActivity,
-                        R.string.network_log_blocked_url_toast,
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    context?.let {
+                        Toast.makeText(
+                            it,
+                            R.string.network_log_blocked_url_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
                 }
             }
         }
         actions += getString(R.string.network_log_action_open_tab) to {
-            startActivity(ShellIntents.openUrl(this, entry.url, newTab = true, incognito = isIncognito))
-            finish()
+            val hostActivity = activity
+            if (hostActivity != null) {
+                hostActivity.startActivity(
+                    ShellIntents.openUrl(hostActivity, entry.url, newTab = true, incognito = isIncognito)
+                )
+                hostActivity.finish()
+            }
         }
         actions += getString(R.string.network_log_action_download) to {
             val headers = if (pageUrl.startsWith("http", ignoreCase = true)) {
@@ -242,19 +298,24 @@ class NetworkLogActivity : FragmentActivity() {
             }
             lifecycleScope.launch {
                 downloadCoordinator.enqueue(url = entry.url, headers = headers)
-                DownloadSnackbarHelper.showDownloadStarted(this@NetworkLogActivity)
+                activity?.let { DownloadSnackbarHelper.showDownloadStarted(it) }
             }
         }
         actions += getString(R.string.network_log_action_copy) to {
-            val clipboard = getSystemService(ClipboardManager::class.java)
-            clipboard?.setPrimaryClip(ClipData.newPlainText("url", entry.url))
-            Toast.makeText(this, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+            val copyCtx = context
+            if (copyCtx != null) {
+                val clipboard = copyCtx.getSystemService(ClipboardManager::class.java)
+                clipboard?.setPrimaryClip(ClipData.newPlainText("url", entry.url))
+                Toast.makeText(copyCtx, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+            }
         }
         actions += getString(R.string.network_log_action_share) to {
-            SafeSystemLaunch.shareTextSafely(this, entry.url, getString(R.string.menu_share_short))
+            context?.let {
+                SafeSystemLaunch.shareTextSafely(it, entry.url, it.getString(R.string.menu_share_short))
+            }
         }
 
-        MaterialAlertDialogBuilder(this)
+        MaterialAlertDialogBuilder(ctx)
             .setTitle(host ?: getString(R.string.toolbox_network_log))
             .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
                 actions[which].second()
@@ -343,9 +404,10 @@ class NetworkLogActivity : FragmentActivity() {
     }
 
     companion object {
-        private const val EXTRA_TAB_ID = "extra_tab_id"
-        private const val EXTRA_PAGE_URL = "extra_page_url"
-        private const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
+        private const val ARG_TAB_ID = "arg_tab_id"
+        private const val ARG_PAGE_URL = "arg_page_url"
+        private const val ARG_IS_INCOGNITO = "arg_is_incognito"
+        private const val STATE_ACTIVE_FILTER = "state_active_filter"
 
         private val KNOWN_CHIP_TYPES = setOf(
             AdBlockResourceType.SCRIPT,
@@ -355,15 +417,16 @@ class NetworkLogActivity : FragmentActivity() {
             AdBlockResourceType.MEDIA
         )
 
-        fun createIntent(
-            context: Context,
+        fun newInstance(
             tabId: String,
             pageUrl: String,
             isIncognito: Boolean
-        ): Intent = Intent(context, NetworkLogActivity::class.java).apply {
-            putExtra(EXTRA_TAB_ID, tabId)
-            putExtra(EXTRA_PAGE_URL, pageUrl)
-            putExtra(EXTRA_IS_INCOGNITO, isIncognito)
+        ): NetworkLogFragment = NetworkLogFragment().apply {
+            arguments = Bundle().apply {
+                putString(ARG_TAB_ID, tabId)
+                putString(ARG_PAGE_URL, pageUrl)
+                putBoolean(ARG_IS_INCOGNITO, isIncognito)
+            }
         }
     }
 }

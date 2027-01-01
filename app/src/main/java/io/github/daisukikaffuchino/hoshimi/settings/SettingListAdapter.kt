@@ -7,7 +7,9 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
@@ -349,7 +351,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         fun bindAction(row: SettingRow.ActionRow) {
             val ctx = binding.root.context
             binding.settingTitle.text = row.title
-            bindSummary(row.summary)
+            bindSummary(row.summary, maxLines = row.summaryMaxLines, monospace = row.summaryMonospace)
             if (row.iconRes != null) {
                 binding.settingIcon.visibility = View.VISIBLE
                 val sizePx = if (row.isAvatarIcon) {
@@ -407,7 +409,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         fun bindSingleChoice(row: SettingRow.SingleChoiceRow) {
             binding.settingTitle.text = row.title
-            bindSummary(row.currentLabel)
+            bindSummary(row.currentLabel, maxLines = 3, monospace = false)
             binding.settingIcon.visibility = View.GONE
             binding.settingColorSwatch.visibility = View.GONE
             binding.settingChevron.visibility = View.GONE
@@ -443,9 +445,13 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             }
         }
 
-        private fun bindSummary(summary: String) {
+        private fun bindSummary(summary: String, maxLines: Int, monospace: Boolean) {
             if (summary.isNotEmpty()) {
                 binding.settingSummary.visibility = View.VISIBLE
+                binding.settingSummary.maxLines = maxLines
+                binding.settingSummary.ellipsize =
+                    if (maxLines == Int.MAX_VALUE) null else TextUtils.TruncateAt.END
+                binding.settingSummary.typeface = if (monospace) Typeface.MONOSPACE else Typeface.DEFAULT
                 binding.settingSummary.text = summary
             } else {
                 binding.settingSummary.visibility = View.GONE

@@ -14,7 +14,7 @@ import io.github.daisukikaffuchino.hoshimi.databinding.ViewNipponSpecimenBodyBin
 
 /**
  * Shared binder for the Nippon traditional color specimen hero card used by both
- * `ThemeColorPickerActivity` and `WelcomeActivity`.
+ * `ThemeColorPickerFragment` and `WelcomeActivity`.
  */
 object NipponSpecimenHeroBinder {
     private val barInterpolator = FastOutSlowInInterpolator()

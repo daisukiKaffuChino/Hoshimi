@@ -43,7 +43,7 @@ import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionAdapter
 import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionKind
 import io.github.daisukikaffuchino.hoshimi.search.SearchHistoryStore
 import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionService
-import io.github.daisukikaffuchino.hoshimi.settings.SiteSettingsActivity
+import io.github.daisukikaffuchino.hoshimi.settings.SettingsActivity
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.tools.WebImageToolsHelper
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
@@ -186,7 +186,7 @@ class ShellOmniboxController(
         binding.pageInfoSiteSettingsAction.setOnClickListener {
             val domain = currentExternalDomainProvider() ?: return@setOnClickListener
             hidePageInfoPanel()
-            activity.startActivity(SiteSettingsActivity.createIntent(activity, domain))
+            activity.startActivity(SettingsActivity.createSiteSettingsIntent(activity, domain))
         }
         binding.pageInfoScriptsAction.setOnClickListener {
             val domain = currentExternalDomainProvider() ?: return@setOnClickListener
