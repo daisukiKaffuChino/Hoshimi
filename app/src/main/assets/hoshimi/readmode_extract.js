@@ -5,8 +5,11 @@
 (function () {
   const KEY = Symbol.for('hoshimi.readmode.active');
   const AUTO_ONLY_KEY = Symbol.for('hoshimi.readmode.autoOnly');
+  const CFG_KEY = Symbol.for('hoshimi.readmode.config');
   const autoOnly = Boolean(window[AUTO_ONLY_KEY]);
   delete window[AUTO_ONLY_KEY];
+  const cfg = window[CFG_KEY] || {};
+  delete window[CFG_KEY];
 
   if (window[KEY] && typeof window[KEY].exit === 'function') {
     window[KEY].exit();
@@ -100,9 +103,32 @@
     sepia: { bg: '#F6EEDC', fg: '#3B2F2F', bar: '#ECE0C7', border: '#DFD0B0', accent: '#8A5A2B', swatch: '#F6EEDC' },
     night: { bg: '#0F1419', fg: '#EEF2F6', bar: '#151C24', border: '#2B3542', accent: '#93C5FD', swatch: '#1A222C' }
   };
-  let curTheme = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'paper';
-  let fontSize = 18;
-  let lineHeight = 1.75;
+  const lineHeights = [1.4, 1.6, 1.75, 2.0, 2.3];
+  const cfgTheme = typeof cfg.theme === 'string' ? cfg.theme.toLowerCase() : 'auto';
+  let curTheme = (cfgTheme === 'paper' || cfgTheme === 'sepia' || cfgTheme === 'night')
+    ? cfgTheme
+    : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'night' : 'paper');
+  const rawFs = Number(cfg.fontSize);
+  let fontSize = Number.isFinite(rawFs) ? Math.min(28, Math.max(13, Math.round(rawFs))) : 18;
+  const rawLh = Number(cfg.lineHeight);
+  let lineHeight = Number.isFinite(rawLh) ? Math.min(2.6, Math.max(1.2, Math.round(rawLh * 100) / 100)) : 1.75;
+  const customCss = typeof cfg.customCss === 'string' ? cfg.customCss : '';
+  const bridgeToken = typeof cfg.token === 'string' ? cfg.token : '';
+  const nativeName = typeof cfg.nativeName === 'string' ? cfg.nativeName : '';
+
+  function sendBridge(action, params) {
+    if (!bridgeToken || !nativeName) return;
+    try {
+      const b = window[nativeName];
+      if (b && typeof b.send === 'function') {
+        b.send(bridgeToken, JSON.stringify({ id: '', action: action, params: params || {} }));
+      }
+    } catch (_) {}
+  }
+
+  function notifyPrefs() {
+    sendBridge('readmode.updatePrefs', { theme: curTheme, fontSize: fontSize, lineHeight: lineHeight });
+  }
 
   const style = document.createElement('style');
   const wrap = document.createElement('div');
@@ -116,6 +142,7 @@
     '<button data-act="night"><span class="rm-swatch" style="background:#1A222C"></span>暗夜</button>' +
     '<button data-act="dec">A-</button>' +
     '<button data-act="inc">A+</button>' +
+    '<button data-act="lh">行距</button>' +
     '<button data-act="exit" class="exit">退出</button>';
 
   const article = document.createElement('article');
@@ -175,6 +202,8 @@
       .rm-article h1 { font-size: 1.45em; line-height: 1.35; margin: 0 0 18px; }
       .rm-article img { max-width: 100%; height: auto; border-radius: 8px; }
       .rm-article p { margin: 0 0 1em; }
+      .rm-article pre { white-space: pre-wrap; word-break: break-word; overflow-x: auto; max-width: 100%; }
+      .rm-article code { word-break: break-word; }
       .rm-next {
         display: block; margin-top: 28px; padding: 14px; text-align: center;
         border: 1px solid ${t.border}; border-radius: 12px; color: ${t.accent}; text-decoration: none;
@@ -183,14 +212,17 @@
       @media (prefers-reduced-motion: reduce) {
         * { transition: none !important; animation: none !important; }
       }
-    `;
+    ` + (customCss ? '\n/* Custom Read Mode CSS */\n' + customCss : '');
   }
 
-  function exit() {
+  function exit(fromNative) {
     if (host.parentNode) host.parentNode.removeChild(host);
     document.documentElement.style.overflow = '';
     window.scrollTo(0, savedScrollY);
     delete window[KEY];
+    if (!fromNative) {
+      sendBridge('readmode.exited', {});
+    }
   }
 
   toolbar.addEventListener('click', (ev) => {
@@ -200,14 +232,22 @@
     if (act === 'paper' || act === 'sepia' || act === 'night') {
       curTheme = act;
       applyTheme();
+      notifyPrefs();
     } else if (act === 'dec') {
       fontSize = Math.max(13, fontSize - 2);
       applyTheme();
+      notifyPrefs();
     } else if (act === 'inc') {
       fontSize = Math.min(28, fontSize + 2);
       applyTheme();
+      notifyPrefs();
+    } else if (act === 'lh') {
+      let idx = lineHeights.findIndex((v) => Math.abs(v - lineHeight) < 0.05);
+      lineHeight = lineHeights[(idx + 1) % lineHeights.length];
+      applyTheme();
+      notifyPrefs();
     } else if (act === 'exit') {
-      exit();
+      exit(false);
     }
   });
 
@@ -216,6 +256,12 @@
   shadow.append(style, wrap);
   document.documentElement.style.overflow = 'hidden';
   (document.body || document.documentElement).appendChild(host);
-  window[KEY] = { exit: exit };
+  window[KEY] = {
+    exit: function () { exit(true); },
+    scrollPage: function (dir) {
+      const step = Math.round((wrap.clientHeight || window.innerHeight || 600) * 0.85);
+      wrap.scrollBy({ top: (dir < 0 ? -1 : 1) * step, behavior: 'smooth' });
+    }
+  };
   return JSON.stringify({ active: true, nextUrl: nextPageUrl || '' });
 })();

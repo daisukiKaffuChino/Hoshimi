@@ -47,6 +47,7 @@ import io.github.daisukikaffuchino.hoshimi.settings.SiteSettingsActivity
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.tools.WebImageToolsHelper
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
+import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
 import io.github.daisukikaffuchino.hoshimi.webview.CertificateInfoFormatter
@@ -197,6 +198,9 @@ class ShellOmniboxController(
             hidePageInfoPanel()
             onToggleReadMode()
         }
+        binding.addressReadModeButton.setOnClickListener {
+            onToggleReadMode()
+        }
     }
 
     fun setIncognitoStyle(isIncognito: Boolean) {
@@ -340,10 +344,27 @@ class ShellOmniboxController(
 
         if (isEditing) {
             val hasText = !binding.addressInput.text.isNullOrEmpty()
+            binding.addressReadModeButton.visibility = View.GONE
             binding.addressClearButton.visibility = if (hasText) View.VISIBLE else View.GONE
             binding.addressGoButton.visibility = View.VISIBLE
             binding.addressActionButton.visibility = View.GONE
         } else {
+            val activeTabId = tabManagerProvider().activeTab()?.id
+            val readActive = readModeController.isActive(activeTabId)
+            val showReadMode = !isInternal && (readActive || readModeController.isReadable(activeTabId, url))
+            binding.addressReadModeButton.visibility = if (showReadMode) View.VISIBLE else View.GONE
+            if (showReadMode) {
+                val readTint = when {
+                    readActive && isIncognito -> ContextCompat.getColor(activity, R.color.hoshimi_incognito_link)
+                    readActive -> ThemeAttrColors.toggleAccent(activity)
+                    isIncognito -> ContextCompat.getColor(activity, R.color.hoshimi_incognito_accent)
+                    else -> ContextCompat.getColor(activity, R.color.md_theme_onSurfaceVariant)
+                }
+                binding.addressReadModeButton.imageTintList = ColorStateList.valueOf(readTint)
+                binding.addressReadModeButton.contentDescription = activity.getString(
+                    if (readActive) R.string.page_info_exit_read_mode else R.string.cd_address_read_mode
+                )
+            }
             binding.addressClearButton.visibility = View.GONE
             binding.addressGoButton.visibility = View.GONE
             binding.addressActionButton.visibility = View.VISIBLE

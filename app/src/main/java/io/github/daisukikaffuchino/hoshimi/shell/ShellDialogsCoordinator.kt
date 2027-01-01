@@ -100,10 +100,24 @@ class ShellDialogsCoordinator(
     private val onUpdateGlobalSettings: (BrowserSettingsSnapshot) -> Unit,
     private val currentPageUrlProvider: () -> String,
     private val currentExternalDomainProvider: () -> String?,
-    private val onSyncActiveTabChrome: () -> Unit
+    private val onSyncActiveTabChrome: () -> Unit,
+    private val promptBar: ShellWebPromptBar? = null
 ) {
+    private data class TranslationCheckpoint(
+        val tabId: String,
+        val url: String,
+        val targetLangId: String,
+        val provider: String,
+        val displayMode: Int,
+        val texts: List<String>,
+        val resumeIndex: Int,
+        val succeededBatches: Int
+    )
+
     private val translatedTabUrls = HashMap<String, String>()
+    private val pausedTranslations = HashMap<String, TranslationCheckpoint>()
     private var activeTranslationJob: Job? = null
+    private var activeTranslationTabId: String? = null
     private val activeSslDialogs = mutableSetOf<Dialog>()
 
     fun isUrlTranslated(tabId: String?, url: String): Boolean =
@@ -111,6 +125,12 @@ class ShellDialogsCoordinator(
 
     fun clearTranslatedTab(tabId: String) {
         translatedTabUrls.remove(tabId)
+        pausedTranslations.remove(tabId)
+        if (activeTranslationTabId == tabId) {
+            activeTranslationJob?.cancel()
+            activeTranslationJob = null
+            activeTranslationTabId = null
+        }
     }
 
     fun showImageLoadModeDialog() {
@@ -410,7 +430,12 @@ class ShellDialogsCoordinator(
             }
             .setNegativeButton(android.R.string.cancel, null)
 
-        if (translatedTabUrls[tabId] == url) {
+        val pausedForPage = pausedTranslations[tabId]?.takeIf { it.url == url }
+        if (pausedForPage != null) {
+            builder.setNeutralButton(R.string.translate_action_resume_long) { _, _ ->
+                resumePausedTranslation(tabId)
+            }
+        } else if (translatedTabUrls[tabId] == url) {
             builder.setNeutralButton(R.string.translate_action_restore) { _, _ ->
                 activeTranslationJob?.cancel()
                 webPageTranslator.restoreOriginal(wv)
@@ -438,6 +463,7 @@ class ShellDialogsCoordinator(
         silent: Boolean = false
     ) {
         activeTranslationJob?.cancel()
+        pausedTranslations.remove(tabId)
         val token = globalSettingsProvider().caiyunTranslateToken
         if (provider == BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN &&
             (token.isBlank() || WebPageTranslator.caiyunTransType(targetLangId) == null)
@@ -451,7 +477,6 @@ class ShellDialogsCoordinator(
             }
             return
         }
-        val bilingual = displayMode == BrowserSettingsSnapshot.TRANSLATE_MODE_BILINGUAL
         if (!silent) {
             Toast.makeText(activity, R.string.translate_working_toast, Toast.LENGTH_SHORT).show()
         }
@@ -462,27 +487,111 @@ class ShellDialogsCoordinator(
                 }
                 return@collectNodesForTranslation
             }
-            activeTranslationJob = activity.lifecycleScope.launch {
-                var idx = 0
+            runTranslationBatches(
+                wv = wv,
+                tabId = tabId,
+                url = url,
+                targetLangId = targetLangId,
+                provider = provider,
+                displayMode = displayMode,
+                texts = texts,
+                startIndex = 0,
+                initialSucceededBatches = 0,
+                silent = silent
+            )
+        }
+    }
+
+    fun resumePausedTranslation(tabId: String) {
+        val checkpoint = pausedTranslations.remove(tabId) ?: return
+        val tabManager = tabManagerProvider()
+        if (tabManager.activeTab()?.id != tabId) return
+        val wv = tabManager.activeWebView() ?: return
+        if (wv.isDestroyedSafely || currentPageUrlProvider() != checkpoint.url) return
+        Toast.makeText(activity, R.string.translate_resuming_toast, Toast.LENGTH_SHORT).show()
+        runTranslationBatches(
+            wv = wv,
+            tabId = tabId,
+            url = checkpoint.url,
+            targetLangId = checkpoint.targetLangId,
+            provider = checkpoint.provider,
+            displayMode = checkpoint.displayMode,
+            texts = checkpoint.texts,
+            startIndex = checkpoint.resumeIndex,
+            initialSucceededBatches = checkpoint.succeededBatches,
+            silent = false
+        )
+    }
+
+    private fun runTranslationBatches(
+        wv: HoshimiWebView,
+        tabId: String,
+        url: String,
+        targetLangId: String,
+        provider: String,
+        displayMode: Int,
+        texts: List<String>,
+        startIndex: Int,
+        initialSucceededBatches: Int,
+        silent: Boolean
+    ) {
+        activeTranslationJob?.cancel()
+        activeTranslationTabId = tabId
+        val token = globalSettingsProvider().caiyunTranslateToken
+        val bilingual = displayMode == BrowserSettingsSnapshot.TRANSLATE_MODE_BILINGUAL
+        activeTranslationJob = activity.lifecycleScope.launch {
+            try {
+                var idx = startIndex.coerceIn(0, texts.size)
                 var consecutiveFailures = 0
-                var succeededBatches = 0
+                var succeededBatches = initialSucceededBatches
+                var firstFailedIndex: Int? = null
                 while (idx < texts.size) {
                     val end = minOf(idx + WebPageTranslator.BATCH_SIZE, texts.size)
                     val slice = texts.subList(idx, end)
                     val translated = webPageTranslator.translateChunk(slice, targetLangId, provider, token)
+                    if (wv.isDestroyedSafely || wv.url != url) {
+                        return@launch
+                    }
                     if (translated != null && translated.size == slice.size) {
                         webPageTranslator.applyBatch(wv, idx, translated, bilingual)
                         consecutiveFailures = 0
+                        firstFailedIndex = null
                         succeededBatches++
                     } else {
+                        if (firstFailedIndex == null) firstFailedIndex = idx
                         consecutiveFailures++
                         if (consecutiveFailures >= WebPageTranslator.MAX_CONSECUTIVE_FAILURES) {
-                            Toast.makeText(activity, R.string.translate_paused_toast, Toast.LENGTH_SHORT).show()
+                            val resumeIdx = firstFailedIndex ?: idx
+                            pausedTranslations[tabId] = TranslationCheckpoint(
+                                tabId = tabId,
+                                url = url,
+                                targetLangId = targetLangId,
+                                provider = provider,
+                                displayMode = displayMode,
+                                texts = texts,
+                                resumeIndex = resumeIdx,
+                                succeededBatches = succeededBatches
+                            )
+                            val bar = promptBar
+                            if (bar != null && !activity.isFinishing && !activity.isDestroyed &&
+                                tabManagerProvider().activeTab()?.id == tabId
+                            ) {
+                                bar.show(
+                                    iconRes = R.drawable.ic_sym_translate,
+                                    message = activity.getString(R.string.translate_paused_prompt),
+                                    actionLabel = activity.getString(R.string.translate_action_resume),
+                                    durationMs = 10_000L,
+                                    onAction = { resumePausedTranslation(tabId) }
+                                )
+                            } else if (!silent) {
+                                Toast.makeText(activity, R.string.translate_paused_toast, Toast.LENGTH_SHORT).show()
+                            }
                             return@launch
                         }
                     }
                     idx = end
                 }
+                pausedTranslations.remove(tabId)
                 if (succeededBatches > 0) {
                     translatedTabUrls[tabId] = url
                     if (!silent) {
@@ -490,6 +599,10 @@ class ShellDialogsCoordinator(
                     }
                 } else if (!silent) {
                     Toast.makeText(activity, R.string.translate_failed_toast, Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                if (activeTranslationTabId == tabId) {
+                    activeTranslationTabId = null
                 }
             }
         }
@@ -1301,6 +1414,9 @@ class ShellDialogsCoordinator(
     fun destroy() {
         activeTranslationJob?.cancel()
         activeTranslationJob = null
+        activeTranslationTabId = null
+        pausedTranslations.clear()
+        translatedTabUrls.clear()
         val dialogsToDismiss = activeSslDialogs.toList()
         activeSslDialogs.clear()
         dialogsToDismiss.forEach { runCatching { it.dismiss() } }

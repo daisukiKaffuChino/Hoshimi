@@ -65,7 +65,12 @@ data class BrowserSettingsSnapshot(
     val adBlockAutoUpdateDays: Int = 3,
     val adBlockLastAutoSyncMs: Long = 0L,
     val adBlockTotalBlockedCount: Long = 0L,
-    val adBlockTotalSavedBytes: Long = 0L
+    val adBlockTotalSavedBytes: Long = 0L,
+    val readModeTheme: String = READ_MODE_THEME_AUTO,
+    val readModeFontSize: Int = 18,
+    val readModeLineHeight: Float = 1.75f,
+    val readModeCustomCss: String = "",
+    val volumeKeyPageScroll: Boolean = false
 ) {
     companion object {
         const val DEFAULT_SEARCH_ENGINE_URL = "https://www.bing.com/search?q=%s"
@@ -141,6 +146,11 @@ data class BrowserSettingsSnapshot(
         const val TRANSLATE_PROVIDER_GOOGLE = "google"
         const val TRANSLATE_MODE_ONLY = 0
         const val TRANSLATE_MODE_BILINGUAL = 1
+
+        const val READ_MODE_THEME_AUTO = "auto"
+        const val READ_MODE_THEME_PAPER = "paper"
+        const val READ_MODE_THEME_SEPIA = "sepia"
+        const val READ_MODE_THEME_NIGHT = "night"
     }
 }
 
@@ -223,7 +233,12 @@ class BrowserPreferences @Inject constructor(
             adBlockAutoUpdateDays = (prefs[KEY_ADBLOCK_AUTO_UPDATE_DAYS] ?: 3).coerceIn(0, 30),
             adBlockLastAutoSyncMs = prefs[KEY_ADBLOCK_LAST_AUTO_SYNC_MS] ?: 0L,
             adBlockTotalBlockedCount = prefs[KEY_ADBLOCK_TOTAL_BLOCKED] ?: 0L,
-            adBlockTotalSavedBytes = prefs[KEY_ADBLOCK_TOTAL_SAVED_BYTES] ?: 0L
+            adBlockTotalSavedBytes = prefs[KEY_ADBLOCK_TOTAL_SAVED_BYTES] ?: 0L,
+            readModeTheme = prefs[KEY_READ_MODE_THEME] ?: BrowserSettingsSnapshot.READ_MODE_THEME_AUTO,
+            readModeFontSize = (prefs[KEY_READ_MODE_FONT_SIZE] ?: 18).coerceIn(13, 28),
+            readModeLineHeight = (prefs[KEY_READ_MODE_LINE_HEIGHT] ?: 1.75f).coerceIn(1.2f, 2.6f),
+            readModeCustomCss = prefs[KEY_READ_MODE_CUSTOM_CSS] ?: "",
+            volumeKeyPageScroll = prefs[KEY_VOLUME_KEY_PAGE_SCROLL] ?: false
         )
     }
 
@@ -381,6 +396,26 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun setAdBlockLastAutoSyncMs(ts: Long) = setPref(KEY_ADBLOCK_LAST_AUTO_SYNC_MS, ts)
 
+    suspend fun setReadModeTheme(theme: String) {
+        val normalized = when (theme.lowercase()) {
+            BrowserSettingsSnapshot.READ_MODE_THEME_PAPER,
+            BrowserSettingsSnapshot.READ_MODE_THEME_SEPIA,
+            BrowserSettingsSnapshot.READ_MODE_THEME_NIGHT,
+            BrowserSettingsSnapshot.READ_MODE_THEME_AUTO -> theme.lowercase()
+            else -> BrowserSettingsSnapshot.READ_MODE_THEME_AUTO
+        }
+        setPref(KEY_READ_MODE_THEME, normalized)
+    }
+
+    suspend fun setReadModeFontSize(size: Int) = setPref(KEY_READ_MODE_FONT_SIZE, size.coerceIn(13, 28))
+
+    suspend fun setReadModeLineHeight(lineHeight: Float) =
+        setPref(KEY_READ_MODE_LINE_HEIGHT, lineHeight.coerceIn(1.2f, 2.6f))
+
+    suspend fun setReadModeCustomCss(css: String) = setPref(KEY_READ_MODE_CUSTOM_CSS, css.take(16_384))
+
+    suspend fun setVolumeKeyPageScroll(enabled: Boolean) = setPref(KEY_VOLUME_KEY_PAGE_SCROLL, enabled)
+
     suspend fun incrementAdBlockStats(blockedDelta: Long, savedBytesDelta: Long) {
         if (blockedDelta <= 0L && savedBytesDelta <= 0L) return
         dataStore.edit { prefs ->
@@ -459,5 +494,10 @@ class BrowserPreferences @Inject constructor(
         private val KEY_ADBLOCK_LAST_AUTO_SYNC_MS = longPreferencesKey("adblock_last_auto_sync_ms")
         private val KEY_ADBLOCK_TOTAL_BLOCKED = longPreferencesKey("adblock_total_blocked")
         private val KEY_ADBLOCK_TOTAL_SAVED_BYTES = longPreferencesKey("adblock_total_saved_bytes")
+        private val KEY_READ_MODE_THEME = stringPreferencesKey("read_mode_theme")
+        private val KEY_READ_MODE_FONT_SIZE = intPreferencesKey("read_mode_font_size")
+        private val KEY_READ_MODE_LINE_HEIGHT = floatPreferencesKey("read_mode_line_height")
+        private val KEY_READ_MODE_CUSTOM_CSS = stringPreferencesKey("read_mode_custom_css")
+        private val KEY_VOLUME_KEY_PAGE_SCROLL = booleanPreferencesKey("volume_key_page_scroll")
     }
 }

@@ -1070,4 +1070,33 @@
     <string name="site_scripts_exclude_title">排除 %1$s</string>
     <string name="site_scripts_exclude_msg">脚本 %1$s 将不会运行在 %2$s 上。</string>
     <string name="site_scripts_excluded_toast">已在 %1$s 上排除该脚本</string>
+
+    <string name="cd_address_read_mode">阅读模式</string>
+    <string name="settings_read_mode_custom_css">自定义阅读模式 CSS</string>
+    <string name="settings_read_mode_custom_css_desc">自定义阅读模式排版与配色样式</string>
+    <string name="settings_read_mode_custom_css_hint">例如：.rm-article { letter-spacing: 0.04em; }</string>
+    <string name="settings_read_mode_custom_css_set">已自定义 (%1$d 字符)</string>
+    <string name="settings_read_mode_custom_css_saved">阅读模式样式已保存</string>
+    <string name="settings_read_mode_custom_css_cleared">已清空自定义阅读样式</string>
+    <string name="action_clear">清空</string>
+
+    <string name="cd_readaloud_prev">上一段</string>
+    <string name="cd_readaloud_next">下一段</string>
+    <string name="cd_readaloud_speed">切换语速</string>
+    <string name="cd_readaloud_close">停止朗读</string>
+    <string name="readaloud_status_playing">朗读中</string>
+    <string name="readaloud_status_paused">已暂停</string>
+
+    <string name="translate_paused_prompt">连续失败 5 次，翻译已暂停</string>
+    <string name="translate_action_resume">继续</string>
+    <string name="translate_action_resume_long">继续翻译</string>
+    <string name="translate_resuming_toast">正在从断点继续翻译…</string>
+
+    <string name="video_external_player_title">外置视频播放器</string>
+    <string name="video_external_player_desc">使用外置播放器播放</string>
+    <string name="video_external_player_unavailable">当前视频不支持外置播放（未找到直链）</string>
+    <string name="video_external_player_no_app">未找到可用的外置视频播放器</string>
+
+    <string name="settings_volume_key_scroll">使用音量键翻页</string>
+    <string name="settings_volume_key_scroll_desc">浏览网页时按音量上下键平滑翻页（朗读及全屏视频时自动让出）</string>
 </resources>

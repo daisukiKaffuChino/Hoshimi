@@ -26,6 +26,7 @@ import android.text.TextWatcher
 import android.text.format.Formatter
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -93,6 +94,7 @@ import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
 import io.github.daisukikaffuchino.hoshimi.ai.AiAssistantActivity
 import io.github.daisukikaffuchino.hoshimi.backup.BackupRestoreActivity
 import io.github.daisukikaffuchino.hoshimi.bridge.BookmarkSnapshotItem
+import io.github.daisukikaffuchino.hoshimi.bridge.BridgeBootstrapScript
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeGrant
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeMemorySnapshot
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeMemoryStore
@@ -138,6 +140,7 @@ import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultActivity
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudService
+import io.github.daisukikaffuchino.hoshimi.read.ReadAloudUiState
 import io.github.daisukikaffuchino.hoshimi.read.ReadModeController
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.SearchShortcutResolver
@@ -506,6 +509,13 @@ class ShellActivity : FragmentActivity(),
             onSyncActiveTabChrome = ::syncActiveTabChrome,
             onToggleReadMode = ::toggleReadMode
         )
+        webPromptBar = ShellWebPromptBar(
+            activity = this,
+            banner = binding.webPromptBanner,
+            iconView = binding.webPromptIcon,
+            messageView = binding.webPromptText,
+            actionButton = binding.webPromptActionButton
+        )
         dialogsCoordinator = ShellDialogsCoordinator(
             activity = this,
             preferences = preferences,
@@ -525,14 +535,8 @@ class ShellActivity : FragmentActivity(),
             onUpdateGlobalSettings = { globalSettings = it },
             currentPageUrlProvider = ::currentPageUrl,
             currentExternalDomainProvider = ::currentExternalDomain,
-            onSyncActiveTabChrome = ::syncActiveTabChrome
-        )
-        webPromptBar = ShellWebPromptBar(
-            activity = this,
-            banner = binding.webPromptBanner,
-            iconView = binding.webPromptIcon,
-            messageView = binding.webPromptText,
-            actionButton = binding.webPromptActionButton
+            onSyncActiveTabChrome = ::syncActiveTabChrome,
+            promptBar = webPromptBar
         )
         webPromptCoordinator = ShellWebPromptCoordinator(
             activity = this,
@@ -724,6 +728,8 @@ class ShellActivity : FragmentActivity(),
             binding.loadProgressBar.visibility = View.GONE
             binding.crashBanner.visibility = View.GONE
             binding.sessionRecoveryBanner.visibility = View.GONE
+            binding.readAloudBar.visibility = View.GONE
+            binding.readAloudTopDivider.visibility = View.GONE
             if (::webPromptCoordinator.isInitialized) webPromptCoordinator.dismissFloatingPrompt()
             adMarkingController.exit()
             closeFindBar()
@@ -733,6 +739,105 @@ class ShellActivity : FragmentActivity(),
             hideMenuOverlay()
         } else {
             omniboxController.updateTopBarMode(currentPageUrl())
+            renderReadAloudBar(ReadAloudService.uiState.value)
+        }
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val code = event.keyCode
+        if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            shouldInterceptVolumeKeyScroll()
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val activeTabId = tabManager.activeTab()?.id
+                val wv = tabManager.activeWebView()
+                if (wv != null && !wv.isDestroyedSafely) {
+                    val isUp = code == KeyEvent.KEYCODE_VOLUME_UP
+                    if (readModeController.isActive(activeTabId)) {
+                        readModeController.scrollActiveOverlay(wv, if (isUp) -1 else 1)
+                    } else {
+                        if (isUp) wv.pageUp(false) else wv.pageDown(false)
+                    }
+                }
+            }
+            return true
+        }
+        if (event.action == KeyEvent.ACTION_DOWN &&
+            event.repeatCount == 0 &&
+            customFullscreenView == null &&
+            !isInPictureInPictureMode
+        ) {
+            val action = ShellKeyboardShortcuts.resolve(
+                keyCode = code,
+                isCtrlPressed = event.isCtrlPressed,
+                isAltPressed = event.isAltPressed,
+                isShiftPressed = event.isShiftPressed,
+                isMetaPressed = event.isMetaPressed
+            )
+            if (action != null && handleKeyboardShortcut(action)) {
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private fun shouldInterceptVolumeKeyScroll(): Boolean =
+        ::tabManager.isInitialized &&
+            globalSettings.volumeKeyPageScroll &&
+            customFullscreenView == null &&
+            !isInPictureInPictureMode &&
+            !isMenuOpen &&
+            !isTabSwitcherOpen &&
+            !omniboxController.isPageInfoOpen &&
+            !binding.addressInput.hasFocus() &&
+            !binding.findQueryInput.hasFocus() &&
+            !isImeVisible &&
+            !ReadAloudService.uiState.value.active &&
+            !InternalPageRoutes.isHomeUrl(currentPageUrl())
+
+    private fun handleKeyboardShortcut(action: BrowserShortcutAction): Boolean {
+        if (!::tabManager.isInitialized) return false
+        return when (action) {
+            BrowserShortcutAction.NEW_TAB -> {
+                val isIncognito = tabManager.activeTab()?.isIncognito == true
+                if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = isIncognito, activate = true) != null) {
+                    lastBackExitPromptAtMs = 0L
+                    externalIntentTabId = null
+                    hideMenuOverlay()
+                    hideTabSwitcher()
+                    hideCrashBanner()
+                    syncActiveTabChrome()
+                }
+                true
+            }
+            BrowserShortcutAction.CLOSE_TAB -> {
+                tabManager.activeTab()?.id?.let { closeTabWithUndo(it) }
+                true
+            }
+            BrowserShortcutAction.FOCUS_ADDRESS_BAR -> {
+                hideMenuOverlay()
+                hideTabSwitcher()
+                omniboxController.focusAddressBarAndShowIme()
+                true
+            }
+            BrowserShortcutAction.RELOAD -> {
+                tabManager.activeWebView()?.reload()
+                true
+            }
+            BrowserShortcutAction.FIND_IN_PAGE -> {
+                if (!InternalPageRoutes.isInternalUrl(currentPageUrl())) {
+                    openFindBar()
+                }
+                true
+            }
+            BrowserShortcutAction.GO_BACK -> {
+                handleToolbarBackPressed()
+                true
+            }
+            BrowserShortcutAction.GO_FORWARD -> {
+                tabManager.activeWebView()?.takeIf { it.canGoForward() }?.goForward()
+                true
+            }
         }
     }
 
@@ -963,32 +1068,7 @@ class ShellActivity : FragmentActivity(),
                 tabManager.activateTab(tabId)
                 syncActiveTabChrome()
             },
-            onCloseTab = { tabId ->
-                if (tabManager.isTabLocked(tabId)) {
-                    Toast.makeText(this, R.string.tab_locked_cannot_close_toast, Toast.LENGTH_SHORT).show()
-                    return@TabListAdapter
-                }
-                lastBackExitPromptAtMs = 0L
-                if (tabId == externalIntentTabId) {
-                    externalIntentTabId = null
-                }
-                val closed = tabManager.closeTab(tabId, replacementHomeUrl = resolvedHomeUrl())
-                syncActiveTabChrome()
-                if (closed != null &&
-                    !closed.isIncognito &&
-                    globalSettings.showUndoCloseTabToast &&
-                    closed.url.isNotBlank() &&
-                    !InternalPageRoutes.isInternalUrl(closed.url)
-                ) {
-                    val label = getString(R.string.snackbar_tab_closed, closed.title.ifBlank { closed.url })
-                    Snackbar.make(binding.root, label, Snackbar.LENGTH_LONG)
-                        .setAction(R.string.snackbar_undo) {
-                            tabManager.openNewTab(closed.url, isIncognito = false, activate = true)
-                            syncActiveTabChrome()
-                        }
-                        .show()
-                }
-            },
+            onCloseTab = { tabId -> closeTabWithUndo(tabId) },
             onUnlockTab = { tabId ->
                 if (tabManager.isTabLocked(tabId)) {
                     tabManager.toggleTabLocked(tabId)
@@ -1478,7 +1558,78 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
+    private fun closeTabWithUndo(tabId: String) {
+        if (tabManager.isTabLocked(tabId)) {
+            Toast.makeText(this, R.string.tab_locked_cannot_close_toast, Toast.LENGTH_SHORT).show()
+            return
+        }
+        lastBackExitPromptAtMs = 0L
+        if (tabId == externalIntentTabId) {
+            externalIntentTabId = null
+        }
+        val closed = tabManager.closeTab(tabId, replacementHomeUrl = resolvedHomeUrl())
+        syncActiveTabChrome()
+        if (closed != null &&
+            !closed.isIncognito &&
+            globalSettings.showUndoCloseTabToast &&
+            closed.url.isNotBlank() &&
+            !InternalPageRoutes.isInternalUrl(closed.url)
+        ) {
+            val label = getString(R.string.snackbar_tab_closed, closed.title.ifBlank { closed.url })
+            Snackbar.make(binding.root, label, Snackbar.LENGTH_LONG)
+                .setAction(R.string.snackbar_undo) {
+                    tabManager.openNewTab(closed.url, isIncognito = false, activate = true)
+                    syncActiveTabChrome()
+                }
+                .show()
+        }
+    }
+
+    private fun setupReadAloudBar() {
+        binding.readAloudPrevButton.setOnClickListener {
+            ReadAloudService.sendControlAction(this, ReadAloudService.ACTION_REWIND)
+        }
+        binding.readAloudPlayPauseButton.setOnClickListener {
+            val playing = ReadAloudService.uiState.value.isPlaying
+            ReadAloudService.sendControlAction(
+                this,
+                if (playing) ReadAloudService.ACTION_PAUSE else ReadAloudService.ACTION_PLAY
+            )
+        }
+        binding.readAloudNextButton.setOnClickListener {
+            ReadAloudService.sendControlAction(this, ReadAloudService.ACTION_FAST_FORWARD)
+        }
+        binding.readAloudSpeedButton.setOnClickListener {
+            ReadAloudService.sendControlAction(this, ReadAloudService.ACTION_CYCLE_SPEED)
+        }
+        binding.readAloudCloseButton.setOnClickListener {
+            ReadAloudService.sendControlAction(this, ReadAloudService.ACTION_STOP)
+        }
+    }
+
+    private fun renderReadAloudBar(state: ReadAloudUiState) {
+        val visible = state.active && !isInPictureInPictureMode && customFullscreenView == null
+        binding.readAloudTopDivider.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.readAloudBar.visibility = if (visible) View.VISIBLE else View.GONE
+        if (!visible) return
+        binding.readAloudTitle.text = state.title.ifBlank { getString(R.string.app_name) }
+        val statusLabel = getString(
+            if (state.isPlaying) R.string.readaloud_status_playing else R.string.readaloud_status_paused
+        )
+        val total = state.totalSegments.coerceAtLeast(1)
+        val pos = (state.currentIndex + 1).coerceIn(1, total)
+        binding.readAloudProgress.text = "$pos/$total · $statusLabel"
+        binding.readAloudPlayPauseButton.setImageResource(
+            if (state.isPlaying) R.drawable.ic_sym_pause else R.drawable.ic_sym_play_arrow
+        )
+        binding.readAloudPlayPauseButton.contentDescription = getString(
+            if (state.isPlaying) R.string.readaloud_pause else R.string.readaloud_play
+        )
+        binding.readAloudSpeedButton.text = ReadAloudService.formatSpeedBadge(state.speechRate)
+    }
+
     private fun setupControls() {
+        setupReadAloudBar()
         binding.backButton.setOnClickListener {
             handleToolbarBackPressed()
         }
@@ -1825,6 +1976,11 @@ class ShellActivity : FragmentActivity(),
                 launch {
                     tabManager.uiState.collect { state ->
                         renderTabState(state)
+                    }
+                }
+                launch {
+                    ReadAloudService.uiState.collect { state ->
+                        renderReadAloudBar(state)
                     }
                 }
                 launch {
@@ -2447,6 +2603,23 @@ class ShellActivity : FragmentActivity(),
         adMarkingController.applyTheme(accentLinkColor, fgColor)
         binding.adMarkCancelButton.setTextColor(fgColor)
 
+        // In-page Read Aloud control bar
+        binding.readAloudTopDivider.setBackgroundColor(outlineColor)
+        binding.readAloudBar.setBackgroundColor(
+            ContextCompat.getColor(
+                this,
+                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainer
+            )
+        )
+        binding.readAloudIcon.imageTintList = ColorStateList.valueOf(mutedColor)
+        binding.readAloudTitle.setTextColor(fgColor)
+        binding.readAloudProgress.setTextColor(mutedColor)
+        binding.readAloudPrevButton.imageTintList = fgTint
+        binding.readAloudPlayPauseButton.imageTintList = fgTint
+        binding.readAloudNextButton.imageTintList = fgTint
+        binding.readAloudSpeedButton.setTextColor(accentLinkColor)
+        binding.readAloudCloseButton.imageTintList = fgTint
+
         applyMenuSheetTheme(isIncognito)
     }
 
@@ -3007,6 +3180,14 @@ class ShellActivity : FragmentActivity(),
 
     private fun isFindBarVisible(): Boolean = isFindBarOpen
 
+    private fun currentReadModePrefs(): ReadModeController.ReadModePreferences =
+        ReadModeController.ReadModePreferences(
+            theme = globalSettings.readModeTheme,
+            fontSize = globalSettings.readModeFontSize,
+            lineHeight = globalSettings.readModeLineHeight,
+            customCss = globalSettings.readModeCustomCss
+        )
+
     private fun toggleReadMode() {
         val tabId = tabManager.activeTab()?.id ?: return
         val wv = tabManager.activeWebView() ?: return
@@ -3014,7 +3195,15 @@ class ShellActivity : FragmentActivity(),
             Toast.makeText(this, R.string.readmode_internal_unavailable_toast, Toast.LENGTH_SHORT).show()
             return
         }
-        readModeController.toggle(tabId, wv)
+        readModeController.toggle(
+            tabId = tabId,
+            webView = wv,
+            prefs = currentReadModePrefs(),
+            bridgeToken = tabManager.pageHelperTokenForTab(tabId),
+            nativeInterfaceName = BridgeBootstrapScript.NATIVE_INTERFACE_NAME
+        ) {
+            omniboxController.updateAddressBarIcons(currentPageUrl())
+        }
     }
 
     private fun startReadAloudForCurrentPage() {
@@ -3132,6 +3321,33 @@ class ShellActivity : FragmentActivity(),
             if (::webPromptCoordinator.isInitialized) {
                 webPromptCoordinator.handlePasswordSubmit(grant, username, password)
             }
+        }
+    }
+
+    override fun onBridgeReadModePrefsChanged(
+        grant: BridgeGrant,
+        theme: String,
+        fontSize: Int,
+        lineHeight: Float
+    ) {
+        runOnUiThread {
+            globalSettings = globalSettings.copy(
+                readModeTheme = theme,
+                readModeFontSize = fontSize,
+                readModeLineHeight = lineHeight
+            )
+            lifecycleScope.launch(Dispatchers.IO) {
+                preferences.setReadModeTheme(theme)
+                preferences.setReadModeFontSize(fontSize)
+                preferences.setReadModeLineHeight(lineHeight)
+            }
+        }
+    }
+
+    override fun onBridgeReadModeExited(grant: BridgeGrant) {
+        runOnUiThread {
+            readModeController.onExitedFromPage(grant.tabId)
+            omniboxController.updateAddressBarIcons(currentPageUrl())
         }
     }
 
@@ -3510,7 +3726,23 @@ class ShellActivity : FragmentActivity(),
         scheduleActiveThumbnailCapture(view)
         val tabId = tabManager.findTabIdForWebView(view)
         if (tabId != null && !InternalPageRoutes.isInternalUrl(url)) {
-            readModeController.tryAutoContinueOnPageFinished(tabId, view, url)
+            readModeController.tryAutoContinueOnPageFinished(
+                tabId = tabId,
+                webView = view,
+                url = url,
+                prefs = currentReadModePrefs(),
+                bridgeToken = tabManager.pageHelperTokenForTab(tabId),
+                nativeInterfaceName = BridgeBootstrapScript.NATIVE_INTERFACE_NAME
+            ) {
+                if (tabManager.isActiveWebView(view)) {
+                    omniboxController.updateAddressBarIcons(url)
+                }
+            }
+            readModeController.detectReadability(tabId, view, url) {
+                if (tabManager.isActiveWebView(view)) {
+                    omniboxController.updateAddressBarIcons(url)
+                }
+            }
         }
         if (tabId != null && !InternalPageRoutes.isInternalUrl(url) && !dialogsCoordinator.isUrlTranslated(tabId, url)) {
             val effective = siteConfigRepository.resolveForUrl(url, globalSettings)
@@ -3787,6 +4019,7 @@ class ShellActivity : FragmentActivity(),
             initialGestureMask = globalSettings.videoGestureMask,
             initialOrientationMode = globalSettings.videoFullscreenOrientation,
             onExitRequested = { exitFullscreenIfActive() },
+            onExternalPlayerRequested = { openActiveFullscreenVideoExternally() },
             onPipRequested = {
                 if (supportsPictureInPicture()) {
                     runCatching {
@@ -3818,6 +4051,8 @@ class ShellActivity : FragmentActivity(),
         binding.fullscreenContainer.postDelayed({ overlay.refreshVideoInfoAndOrientation() }, 450L)
         binding.fullscreenContainer.visibility = View.VISIBLE
         binding.browserContent.visibility = View.GONE
+        binding.readAloudBar.visibility = View.GONE
+        binding.readAloudTopDivider.visibility = View.GONE
 
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.systemBarsBehavior =
@@ -3857,8 +4092,43 @@ class ShellActivity : FragmentActivity(),
         runCatching { cb?.onCustomViewHidden() }
 
         omniboxController.updateTopBarMode(currentPageUrl())
+        renderReadAloudBar(ReadAloudService.uiState.value)
         applyConfiguredScreenOrientation(globalSettings.screenOrientationMode)
         applyBrowserFullscreenState()
+    }
+
+    private fun openActiveFullscreenVideoExternally() {
+        val wv = tabManager.activeWebView()
+        val tabId = tabManager.activeTab()?.id
+        if (wv == null || wv.isDestroyedSafely) {
+            Toast.makeText(this, R.string.video_external_player_unavailable, Toast.LENGTH_SHORT).show()
+            return
+        }
+        VideoPlaybackBridge.queryVideoSourceUrl(wv) { directUrl ->
+            if (isFinishing || isDestroyed) return@queryVideoSourceUrl
+            val resolvedUrl = directUrl ?: tabId?.let { id ->
+                mediaSniffer.getForTab(id).firstOrNull {
+                    it.mediaType.startsWith("video/") || it.extension == "m3u8" || it.extension == "mpd"
+                }?.url
+            }
+            if (resolvedUrl.isNullOrBlank() || !resolvedUrl.isHttpOrHttpsUrl()) {
+                Toast.makeText(this, R.string.video_external_player_unavailable, Toast.LENGTH_SHORT).show()
+                return@queryVideoSourceUrl
+            }
+            VideoPlaybackBridge.pauseActiveVideo(wv)
+            exitFullscreenIfActive()
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(resolvedUrl), VideoPlaybackBridge.inferVideoMimeType(resolvedUrl))
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            val launched = runCatching {
+                startActivity(Intent.createChooser(intent, getString(R.string.video_external_player_title)))
+                true
+            }.getOrDefault(false)
+            if (!launched) {
+                Toast.makeText(this, R.string.video_external_player_no_app, Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun scheduleActiveThumbnailCapture(view: HoshimiWebView) {

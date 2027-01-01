@@ -46,6 +46,7 @@ class FullscreenVideoOverlayView(
     initialGestureMask: Int,
     initialOrientationMode: Int,
     private val onExitRequested: () -> Unit,
+    private val onExternalPlayerRequested: () -> Unit,
     private val onPipRequested: () -> Unit,
     private val onGestureMaskChanged: (Int) -> Unit,
     private val onOrientationModeChanged: (Int) -> Unit
@@ -70,6 +71,7 @@ class FullscreenVideoOverlayView(
     private val titleView: TextView
     private val speedButton: TextView
     private val orientationButton: ImageButton
+    private val externalPlayerButton: ImageButton
     private val pipButton: ImageButton
     private val gesturesButton: ImageButton
 
@@ -178,6 +180,15 @@ class FullscreenVideoOverlayView(
         }
         orientationButton.visibility = if (canChangeOrientation) View.VISIBLE else View.GONE
         topBar.addView(orientationButton, iconButtonLp(density))
+
+        externalPlayerButton = makeToolbarIconButton(
+            R.drawable.ic_sym_open_in_new,
+            context.getString(R.string.video_external_player_desc)
+        ) {
+            resetAutoHideTimer()
+            onExternalPlayerRequested()
+        }
+        topBar.addView(externalPlayerButton, iconButtonLp(density))
 
         pipButton = makeToolbarIconButton(
             R.drawable.ic_sym_picture_in_picture,

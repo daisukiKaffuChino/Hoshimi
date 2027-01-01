@@ -68,4 +68,38 @@ class VideoPlaybackBridgeTest {
         assertNull(VideoPlaybackBridge.parseVideoInfoCsv("\"\""))
         assertNull(VideoPlaybackBridge.parseVideoInfoCsv("null"))
     }
+
+    @Test
+    fun parsesExternalVideoUrlSafely() {
+        assertEquals(
+            "https://cdn.example.com/video.mp4?token=1",
+            VideoPlaybackBridge.parseExternalVideoUrl("\"https://cdn.example.com/video.mp4?token=1\"")
+        )
+        assertEquals(
+            "http://127.0.0.1:8080/live.m3u8",
+            VideoPlaybackBridge.parseExternalVideoUrl("\"http://127.0.0.1:8080/live.m3u8\"")
+        )
+        assertNull(VideoPlaybackBridge.parseExternalVideoUrl("\"blob:https://example.com/abc\""))
+        assertNull(VideoPlaybackBridge.parseExternalVideoUrl("\"data:video/mp4;base64,AAAA\""))
+        assertNull(VideoPlaybackBridge.parseExternalVideoUrl("\"javascript:alert(1)\""))
+        assertNull(VideoPlaybackBridge.parseExternalVideoUrl("\"file:///sdcard/a.mp4\""))
+        assertNull(VideoPlaybackBridge.parseExternalVideoUrl("\"\""))
+        assertNull(VideoPlaybackBridge.parseExternalVideoUrl("null"))
+    }
+
+    @Test
+    fun infersVideoMimeTypes() {
+        assertEquals(
+            "application/vnd.apple.mpegurl",
+            VideoPlaybackBridge.inferVideoMimeType("https://example.com/stream/index.m3u8?auth=x")
+        )
+        assertEquals(
+            "application/dash+xml",
+            VideoPlaybackBridge.inferVideoMimeType("https://example.com/manifest.mpd")
+        )
+        assertEquals("video/webm", VideoPlaybackBridge.inferVideoMimeType("https://example.com/a.webm"))
+        assertEquals("video/x-matroska", VideoPlaybackBridge.inferVideoMimeType("https://example.com/a.mkv"))
+        assertEquals("video/mp4", VideoPlaybackBridge.inferVideoMimeType("https://example.com/a.mp4"))
+        assertEquals("video/*", VideoPlaybackBridge.inferVideoMimeType("https://example.com/watch?id=1"))
+    }
 }

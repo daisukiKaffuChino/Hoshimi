@@ -19,11 +19,28 @@ class ReadModeController @Inject constructor(
 ) {
     data class ExtractionResult(val active: Boolean, val nextUrl: String)
 
+    data class ReadModePreferences(
+        val theme: String = "auto",
+        val fontSize: Int = 18,
+        val lineHeight: Float = 1.75f,
+        val customCss: String = ""
+    )
+
     private val activeReadModeTabIds = HashSet<String>()
     private val nextChapterUrlByTab = HashMap<String, String>()
     private val pendingAutoContinueTabIds = HashSet<String>()
+    private val readableTabUrls = HashMap<String, String>()
 
     fun isActive(tabId: String?): Boolean = tabId != null && tabId in activeReadModeTabIds
+
+    fun isReadable(tabId: String?, url: String): Boolean =
+        tabId != null && url.isNotBlank() && readableTabUrls[tabId] == url
+
+    fun onExitedFromPage(tabId: String) {
+        activeReadModeTabIds.remove(tabId)
+        nextChapterUrlByTab.remove(tabId)
+        pendingAutoContinueTabIds.remove(tabId)
+    }
 
     fun syncActiveState(tabId: String, webView: WebView, onResult: (Boolean) -> Unit) {
         webView.evaluateJavascript("Boolean(window[Symbol.for('hoshimi.readmode.active')])") { raw ->
@@ -38,22 +55,62 @@ class ReadModeController @Inject constructor(
         }
     }
 
-    fun toggle(tabId: String, webView: WebView, onStateChanged: ((Boolean) -> Unit)? = null) {
+    fun toggle(
+        tabId: String,
+        webView: WebView,
+        prefs: ReadModePreferences = ReadModePreferences(),
+        bridgeToken: String? = null,
+        nativeInterfaceName: String? = null,
+        onStateChanged: ((Boolean) -> Unit)? = null
+    ) {
         val script = loadExtractorScript()
         if (script.isEmpty()) {
             onStateChanged?.invoke(isActive(tabId))
             return
         }
-        webView.evaluateJavascript(script) { raw ->
+        val wrapped = buildConfigPrelude(prefs, bridgeToken, nativeInterfaceName) + script
+        webView.evaluateJavascript(wrapped) { raw ->
             val result = parseExtractionResult(raw)
-            applyExtractionResult(tabId, result)
+            applyExtractionResult(tabId, result, keepReadableState = true)
             onStateChanged?.invoke(result.active)
         }
+    }
+
+    fun detectReadability(
+        tabId: String,
+        webView: WebView,
+        url: String,
+        onResult: (Boolean) -> Unit
+    ) {
+        if (!url.isHttpOrHttpsUrl()) {
+            readableTabUrls.remove(tabId)
+            onResult(false)
+            return
+        }
+        webView.evaluateJavascript(READABILITY_PROBE_SCRIPT) { raw ->
+            if (webView.url != url) return@evaluateJavascript
+            val readable = raw?.trim() == "true"
+            if (readable) {
+                readableTabUrls[tabId] = url
+            } else {
+                readableTabUrls.remove(tabId)
+            }
+            onResult(readable)
+        }
+    }
+
+    fun scrollActiveOverlay(webView: WebView, direction: Int) {
+        val dir = if (direction < 0) -1 else 1
+        webView.evaluateJavascript(
+            "(function(){var r=window[Symbol.for('hoshimi.readmode.active')];if(r&&r.scrollPage)r.scrollPage($dir);})();",
+            null
+        )
     }
 
     fun onNavigationStarted(tabId: String, url: String) {
         val wasActive = tabId in activeReadModeTabIds
         val expectedNext = nextChapterUrlByTab[tabId]
+        readableTabUrls.remove(tabId)
         if (wasActive && urlsMatchForContinuation(expectedNext, url)) {
             activeReadModeTabIds.remove(tabId)
             nextChapterUrlByTab.remove(tabId)
@@ -67,16 +124,20 @@ class ReadModeController @Inject constructor(
         tabId: String,
         webView: WebView,
         url: String,
+        prefs: ReadModePreferences = ReadModePreferences(),
+        bridgeToken: String? = null,
+        nativeInterfaceName: String? = null,
         onStateChanged: ((Boolean) -> Unit)? = null
     ) {
         if (!pendingAutoContinueTabIds.remove(tabId)) return
         if (!url.isHttpOrHttpsUrl()) return
         val script = loadExtractorScript()
         if (script.isEmpty()) return
-        val wrapped = "window[Symbol.for('hoshimi.readmode.autoOnly')]=true;$script"
+        val prelude = buildConfigPrelude(prefs, bridgeToken, nativeInterfaceName)
+        val wrapped = "window[Symbol.for('hoshimi.readmode.autoOnly')]=true;$prelude$script"
         webView.evaluateJavascript(wrapped) { raw ->
             val result = parseExtractionResult(raw)
-            applyExtractionResult(tabId, result)
+            applyExtractionResult(tabId, result, keepReadableState = true)
             onStateChanged?.invoke(result.active)
         }
     }
@@ -86,7 +147,7 @@ class ReadModeController @Inject constructor(
             onNotActive()
             return
         }
-        clearTab(tabId)
+        onExitedFromPage(tabId)
         webView.evaluateJavascript(
             "(function(){var r=window[Symbol.for('hoshimi.readmode.active')];if(r&&r.exit){r.exit();return true;}return false;})();"
         ) { raw ->
@@ -98,7 +159,7 @@ class ReadModeController @Inject constructor(
 
     fun exitIfActive(tabId: String?, webView: WebView?): Boolean {
         if (tabId == null || tabId !in activeReadModeTabIds) return false
-        clearTab(tabId)
+        onExitedFromPage(tabId)
         webView?.evaluateJavascript(
             "(function(){var r=window[Symbol.for('hoshimi.readmode.active')];if(r&&r.exit)r.exit();})();",
             null
@@ -110,6 +171,7 @@ class ReadModeController @Inject constructor(
         activeReadModeTabIds.remove(tabId)
         nextChapterUrlByTab.remove(tabId)
         pendingAutoContinueTabIds.remove(tabId)
+        readableTabUrls.remove(tabId)
     }
 
     fun extractReadableText(webView: WebView, onExtracted: (title: String, plainText: String) -> Unit) {
@@ -134,7 +196,11 @@ class ReadModeController @Inject constructor(
         }
     }
 
-    private fun applyExtractionResult(tabId: String, result: ExtractionResult) {
+    private fun applyExtractionResult(
+        tabId: String,
+        result: ExtractionResult,
+        keepReadableState: Boolean = false
+    ) {
         if (result.active) {
             activeReadModeTabIds.add(tabId)
             pendingAutoContinueTabIds.remove(tabId)
@@ -143,6 +209,8 @@ class ReadModeController @Inject constructor(
             } else {
                 nextChapterUrlByTab.remove(tabId)
             }
+        } else if (keepReadableState) {
+            onExitedFromPage(tabId)
         } else {
             clearTab(tabId)
         }
@@ -154,6 +222,58 @@ class ReadModeController @Inject constructor(
 
     companion object {
         private const val READMODE_ASSET_PATH = "hoshimi/readmode_extract.js"
+
+        private val READABILITY_PROBE_SCRIPT = """
+            (function(){
+              if (document.visibilityState === 'hidden') return false;
+              var reCjk = /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/;
+              var nodes = document.querySelectorAll('article, main, [role="main"], section, div');
+              var limit = Math.min(nodes.length, 120);
+              for (var i = 0; i < limit; i++) {
+                var n = nodes[i];
+                var text = (n.textContent || '').trim();
+                var isCjk = reCjk.test(text);
+                var minLen = isCjk ? 160 : 400;
+                if (text.length < minLen) continue;
+                var pCount = n.querySelectorAll('p').length;
+                var isSemantic = n.tagName === 'ARTICLE' || n.tagName === 'MAIN' || n.getAttribute('role') === 'main';
+                if (!isSemantic && pCount < 2) continue;
+                var links = n.querySelectorAll('a');
+                var linkLen = 0;
+                for (var j = 0; j < links.length; j++) {
+                  linkLen += (links[j].textContent || '').length;
+                }
+                var density = linkLen / Math.max(text.length, 1);
+                if (density > 0.45) continue;
+                var score = text.length * (1 - density) + pCount * 40 + (isSemantic ? 250 : 0);
+                if (score >= (isCjk ? 240 : 500)) return true;
+              }
+              return false;
+            })();
+        """.trimIndent()
+
+        fun buildConfigPrelude(
+            prefs: ReadModePreferences,
+            bridgeToken: String? = null,
+            nativeInterfaceName: String? = null
+        ): String {
+            val safeTheme = when (prefs.theme.lowercase()) {
+                "paper", "sepia", "night" -> prefs.theme.lowercase()
+                else -> "auto"
+            }
+            val roundedLh = kotlin.math.round(prefs.lineHeight.coerceIn(1.2f, 2.6f) * 100.0) / 100.0
+            val obj = JSONObject().apply {
+                put("theme", safeTheme)
+                put("fontSize", prefs.fontSize.coerceIn(13, 28))
+                put("lineHeight", roundedLh)
+                put("customCss", prefs.customCss.take(16_384))
+                if (!bridgeToken.isNullOrBlank() && !nativeInterfaceName.isNullOrBlank()) {
+                    put("token", bridgeToken)
+                    put("nativeName", nativeInterfaceName)
+                }
+            }
+            return "window[Symbol.for('hoshimi.readmode.config')]=${obj};"
+        }
 
         fun parseExtractionResult(raw: String?): ExtractionResult {
             val trimmed = raw?.trim().orEmpty()

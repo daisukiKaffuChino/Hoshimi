@@ -130,6 +130,18 @@
                     android:visibility="gone" />
 
                 <ImageButton
+                    android:id="@+id/addressReadModeButton"
+                    android:layout_width="40dp"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_address_read_mode"
+                    android:padding="10dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_menu_book"
+                    android:tint="@color/md_theme_onSurfaceVariant"
+                    android:visibility="gone" />
+
+                <ImageButton
                     android:id="@+id/addressActionButton"
                     android:layout_width="@dimen/touch_target_min"
                     android:layout_height="@dimen/touch_target_min"
@@ -716,6 +728,123 @@
                 </com.google.android.material.card.MaterialCardView>
             </FrameLayout>
         </FrameLayout>
+
+        <View
+            android:id="@+id/readAloudTopDivider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:background="@color/md_theme_outlineVariant"
+            android:visibility="gone" />
+
+        <!-- In-page docked Read Aloud playback control bar -->
+        <LinearLayout
+            android:id="@+id/readAloudBar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@color/md_theme_surfaceContainer"
+            android:gravity="center_vertical"
+            android:minHeight="52dp"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/space_md"
+            android:paddingEnd="@dimen/space_xs"
+            android:paddingVertical="4dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/readAloudIcon"
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_marginEnd="@dimen/space_sm"
+                android:importantForAccessibility="no"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_volume_up"
+                android:tint="@color/md_theme_onSurfaceVariant" />
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="@dimen/space_xs"
+                android:layout_weight="1"
+                android:orientation="vertical">
+
+                <TextView
+                    android:id="@+id/readAloudTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                    android:textColor="@color/md_theme_onSurface" />
+
+                <TextView
+                    android:id="@+id/readAloudProgress"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:singleLine="true"
+                    android:textAppearance="@style/TextAppearance.Hoshimi.BodySmall"
+                    android:textColor="@color/md_theme_onSurfaceVariant" />
+            </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/readAloudPrevButton"
+                android:layout_width="40dp"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_readaloud_prev"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_arrow_back"
+                android:tint="@color/md_theme_onSurface" />
+
+            <ImageButton
+                android:id="@+id/readAloudPlayPauseButton"
+                android:layout_width="40dp"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/readaloud_pause"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_pause"
+                android:tint="@color/md_theme_onSurface" />
+
+            <ImageButton
+                android:id="@+id/readAloudNextButton"
+                android:layout_width="40dp"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_readaloud_next"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_arrow_forward"
+                android:tint="@color/md_theme_onSurface" />
+
+            <TextView
+                android:id="@+id/readAloudSpeedButton"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:clickable="true"
+                android:contentDescription="@string/cd_readaloud_speed"
+                android:focusable="true"
+                android:gravity="center"
+                android:minWidth="40dp"
+                android:paddingHorizontal="6dp"
+                android:text="1.0x"
+                android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+                android:textColor="?attr/colorPrimary" />
+
+            <ImageButton
+                android:id="@+id/readAloudCloseButton"
+                android:layout_width="40dp"
+                android:layout_height="@dimen/touch_target_min"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/cd_readaloud_close"
+                android:padding="10dp"
+                android:scaleType="centerInside"
+                android:src="@drawable/ic_sym_close"
+                android:tint="@color/md_theme_onSurface" />
+        </LinearLayout>
 
         <View
             android:id="@+id/bottomBarDivider"

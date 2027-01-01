@@ -1317,6 +1317,9 @@ class TabManager(
         )
     }
 
+    fun pageHelperTokenForTab(tabId: String): String? =
+        liveEntries[tabId]?.let { ensurePageHelperGrant(it).token }
+
     private fun ensurePageHelperGrant(entry: LiveTabEntry): BridgeGrant {
         entry.pageHelperGrant?.let { return it }
         val grant = tokenRegistry.issueToken(

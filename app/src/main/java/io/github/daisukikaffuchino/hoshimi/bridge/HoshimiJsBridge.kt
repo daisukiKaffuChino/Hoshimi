@@ -36,6 +36,8 @@ interface HoshimiBridgeListener {
     fun onBridgeDownloadFilenameHint(grant: BridgeGrant, url: String, fileName: String) {}
     fun onBridgeClipboardWrite(grant: BridgeGrant, text: String) {}
     fun onBridgePasswordSubmit(grant: BridgeGrant, username: String, password: String) {}
+    fun onBridgeReadModePrefsChanged(grant: BridgeGrant, theme: String, fontSize: Int, lineHeight: Float) {}
+    fun onBridgeReadModeExited(grant: BridgeGrant) {}
 }
 
 /**
@@ -177,6 +179,15 @@ class HoshimiJsBridge(
                     listener.onBridgePasswordSubmit(grant, username, password)
                 }
             }
+            "readmode.updatePrefs" -> {
+                val theme = params.optString("theme", "").trim().lowercase()
+                if (theme in VALID_READ_MODE_THEMES) {
+                    val fontSize = params.optInt("fontSize", 18).coerceIn(13, 28)
+                    val lineHeight = params.optDouble("lineHeight", 1.75).toFloat().coerceIn(1.2f, 2.6f)
+                    listener.onBridgeReadModePrefsChanged(grant, theme, fontSize, lineHeight)
+                }
+            }
+            "readmode.exited" -> listener.onBridgeReadModeExited(grant)
         }
     }
 
@@ -187,7 +198,8 @@ class HoshimiJsBridge(
         "bookmarks.add", "bookmarks.manage" -> BridgePermissions.BOOKMARKS_WRITE
         "blob.chunk", "blob.finish", "blob.error" -> BridgePermissions.BLOB_DOWNLOAD
         "adblock.addCosmetic", "adblock.markState" -> BridgePermissions.AD_MARKING
-        "page.print", "page.downloadHint", "page.clipboardWrite", "page.passwordSubmit" -> BridgePermissions.PAGE_HELPERS
+        "page.print", "page.downloadHint", "page.clipboardWrite", "page.passwordSubmit",
+        "readmode.updatePrefs", "readmode.exited" -> BridgePermissions.PAGE_HELPERS
         else -> null
     }
 
@@ -226,5 +238,9 @@ class HoshimiJsBridge(
     private fun parseJsonObject(raw: String?): JSONObject? {
         if (raw.isNullOrBlank()) return null
         return runCatching { JSONObject(raw) }.getOrNull()
+    }
+
+    companion object {
+        private val VALID_READ_MODE_THEMES = setOf("paper", "sepia", "night")
     }
 }

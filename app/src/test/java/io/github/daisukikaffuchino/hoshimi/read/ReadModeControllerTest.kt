@@ -49,4 +49,35 @@ class ReadModeControllerTest {
             )
         )
     }
+
+    @Test
+    fun buildsConfigPreludeWithClampingAndEscaping() {
+        val prefs = ReadModeController.ReadModePreferences(
+            theme = "sepia",
+            fontSize = 42,
+            lineHeight = 0.5f,
+            customCss = ".rm-article { font-family: \"Serif\"; }\n.rm-body { color: #222; }"
+        )
+        val prelude = ReadModeController.buildConfigPrelude(
+            prefs = prefs,
+            bridgeToken = "tok123",
+            nativeInterfaceName = "__hoshimiNative"
+        )
+        assertTrue(prelude.startsWith("window[Symbol.for('hoshimi.readmode.config')]="))
+        assertTrue(prelude.contains("\"theme\":\"sepia\""))
+        assertTrue(prelude.contains("\"fontSize\":28"))
+        assertTrue(prelude.contains("\"lineHeight\":1.2"))
+        assertTrue(prelude.contains("\\\"Serif\\\""))
+        assertTrue(prelude.contains("\"token\":\"tok123\""))
+        assertTrue(prelude.contains("\"nativeName\":\"__hoshimiNative\""))
+        assertTrue(prelude.endsWith(";"))
+
+        val invalidThemePrelude = ReadModeController.buildConfigPrelude(
+            ReadModeController.ReadModePreferences(theme = "neon", fontSize = 5, lineHeight = 9.0f)
+        )
+        assertTrue(invalidThemePrelude.contains("\"theme\":\"auto\""))
+        assertTrue(invalidThemePrelude.contains("\"fontSize\":13"))
+        assertTrue(invalidThemePrelude.contains("\"lineHeight\":2.6"))
+        assertFalse(invalidThemePrelude.contains("\"token\""))
+    }
 }

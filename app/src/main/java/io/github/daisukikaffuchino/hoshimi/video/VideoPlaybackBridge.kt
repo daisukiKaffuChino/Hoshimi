@@ -2,6 +2,8 @@ package io.github.daisukikaffuchino.hoshimi.video
 
 import android.content.pm.ActivityInfo
 import android.webkit.WebView
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+import org.json.JSONTokener
 import java.util.Locale
 import kotlin.math.abs
 
@@ -177,5 +179,46 @@ object VideoPlaybackBridge {
                 else -> onPausedChanged(null)
             }
         }
+    }
+
+    fun parseExternalVideoUrl(rawJsResult: String?): String? {
+        if (rawJsResult.isNullOrBlank()) return null
+        val decoded = runCatching {
+            val token = JSONTokener(rawJsResult.trim()).nextValue()
+            token?.toString()
+        }.getOrNull() ?: rawJsResult.trim().removeSurrounding("\"")
+        val clean = decoded.trim()
+        return clean.takeIf { it.isNotEmpty() && !it.equals("null", ignoreCase = true) && it.isHttpOrHttpsUrl() }
+    }
+
+    fun inferVideoMimeType(url: String): String {
+        val path = url.substringBefore('?').substringBefore('#')
+        val ext = path.substringAfterLast('/', "").substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "m3u8" -> "application/vnd.apple.mpegurl"
+            "mpd" -> "application/dash+xml"
+            "webm" -> "video/webm"
+            "mkv" -> "video/x-matroska"
+            "mp4", "m4v" -> "video/mp4"
+            "mov" -> "video/quicktime"
+            else -> "video/*"
+        }
+    }
+
+    fun queryVideoSourceUrl(webView: WebView?, onResult: (String?) -> Unit) {
+        if (webView == null) {
+            onResult(null)
+            return
+        }
+        val js = "(function(){$FIND_VIDEO_FN var v=__hoshimiFindVideo();if(!v)return '';var src=v.currentSrc||v.src||'';if(!src){var s=v.querySelector&&v.querySelector('source[src]');if(s)src=s.src||s.getAttribute('src')||'';}return src;})();"
+        webView.evaluateJavascript(js) { raw ->
+            onResult(parseExternalVideoUrl(raw))
+        }
+    }
+
+    fun pauseActiveVideo(webView: WebView?) {
+        if (webView == null) return
+        val js = "(function(){$FIND_VIDEO_FN var v=__hoshimiFindVideo();if(!v)return;try{if(!v.paused)v.pause();}catch(_){}})();"
+        webView.evaluateJavascript(js, null)
     }
 }

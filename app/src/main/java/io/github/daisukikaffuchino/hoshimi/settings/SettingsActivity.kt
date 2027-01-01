@@ -725,6 +725,16 @@ class SettingsActivity : FragmentActivity() {
                     val mode = orientOptions[idx].first
                     updatePref { preferences.setScreenOrientationMode(mode) }
                 }
+            ),
+            SettingRow.ActionRow(
+                id = "read_mode_custom_css",
+                title = getString(R.string.settings_read_mode_custom_css),
+                summary = if (snapshot.readModeCustomCss.isBlank()) {
+                    getString(R.string.settings_read_mode_custom_css_desc)
+                } else {
+                    getString(R.string.settings_read_mode_custom_css_set, snapshot.readModeCustomCss.length)
+                },
+                onClick = { showReadModeCustomCssDialog(snapshot.readModeCustomCss) }
             )
         )
     }
@@ -1009,6 +1019,13 @@ class SettingsActivity : FragmentActivity() {
                 title = getString(R.string.settings_force_zoom),
                 checked = snapshot.forceZoom,
                 onToggle = { checked -> updatePref { preferences.setForceZoom(checked) } }
+            ),
+            SettingRow.SwitchRow(
+                id = "volume_key_scroll",
+                title = getString(R.string.settings_volume_key_scroll),
+                summary = getString(R.string.settings_volume_key_scroll_desc),
+                checked = snapshot.volumeKeyPageScroll,
+                onToggle = { checked -> updatePref { preferences.setVolumeKeyPageScroll(checked) } }
             ),
             SettingRow.SwitchRow(
                 id = "auto_show_sniff",
@@ -1952,6 +1969,41 @@ class SettingsActivity : FragmentActivity() {
                 }
             )
         )
+    }
+
+    private fun showReadModeCustomCssDialog(currentCss: String) {
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.settings_read_mode_custom_css_hint),
+            initialValue = currentCss,
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or
+                android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        )
+        input.typeface = android.graphics.Typeface.MONOSPACE
+        input.minLines = 6
+        input.maxLines = 12
+        input.gravity = android.view.Gravity.TOP or android.view.Gravity.START
+        input.isSingleLine = false
+        input.setHorizontallyScrolling(false)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_read_mode_custom_css)
+            .setView(MaterialDialogInputs.createContainer(this, field))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val value = input.text?.toString().orEmpty().trim()
+                lifecycleScope.launch(Dispatchers.IO) {
+                    preferences.setReadModeCustomCss(value)
+                }
+                Toast.makeText(this, R.string.settings_read_mode_custom_css_saved, Toast.LENGTH_SHORT).show()
+            }
+            .setNeutralButton(R.string.action_clear) { _, _ ->
+                lifecycleScope.launch(Dispatchers.IO) {
+                    preferences.setReadModeCustomCss("")
+                }
+                Toast.makeText(this, R.string.settings_read_mode_custom_css_cleared, Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun maskTokenSummary(token: String): String {

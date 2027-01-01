@@ -30,9 +30,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
+
+data class ReadAloudUiState(
+    val active: Boolean = false,
+    val isPlaying: Boolean = false,
+    val title: String = "",
+    val currentIndex: Int = 0,
+    val totalSegments: Int = 0,
+    val speechRate: Float = 1.0f
+)
 
 /**
  * Foreground TTS playback service (`foregroundServiceType="mediaPlayback"`).
@@ -81,6 +94,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         scope.launch {
             speechRate = preferences.settingsFlow.first().readAloudSpeed
             if (ttsReady) tts?.setSpeechRate(speechRate)
+            if (_uiState.value.active) publishUiState(active = true)
         }
     }
 
@@ -105,6 +119,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
                     return START_NOT_STICKY
                 }
                 isPlaying = true
+                publishUiState(active = true)
                 if (ttsReady) {
                     speakCurrentSegment()
                 } else {
@@ -167,6 +182,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        _uiState.value = ReadAloudUiState()
         abandonAudioFocus()
         runCatching { tts?.stop() }
         runCatching { tts?.shutdown() }
@@ -240,6 +256,8 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         if (ttsReady) {
             tts?.setSpeechRate(speechRate)
             if (isPlaying) speakCurrentSegment() else updateNotificationAndSession()
+        } else {
+            publishUiState(active = segments.isNotEmpty())
         }
     }
 
@@ -247,6 +265,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         isPlaying = false
         tts?.stop()
         abandonAudioFocus()
+        _uiState.value = ReadAloudUiState()
         isForegroundPromoted = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
         stopSelf()
@@ -278,7 +297,23 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         audioFocusRequest = null
     }
 
+    private fun publishUiState(active: Boolean) {
+        _uiState.value = if (!active) {
+            ReadAloudUiState()
+        } else {
+            ReadAloudUiState(
+                active = true,
+                isPlaying = isPlaying,
+                title = title,
+                currentIndex = currentIndex,
+                totalSegments = segments.size,
+                speechRate = speechRate
+            )
+        }
+    }
+
     private fun updateNotificationAndSession() {
+        publishUiState(active = segments.isNotEmpty())
         val stateCode = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
         val pbState = PlaybackState.Builder()
             .setActions(
@@ -360,6 +395,21 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         const val EXTRA_TEXT = "extra_text"
         private const val NOTIFICATION_ID = 2101
         private val pendingTextRef = java.util.concurrent.atomic.AtomicReference<String?>(null)
+        private val _uiState = MutableStateFlow(ReadAloudUiState())
+        val uiState: StateFlow<ReadAloudUiState> = _uiState.asStateFlow()
+
+        fun formatSpeedBadge(rate: Float): String {
+            val safe = rate.coerceIn(0.5f, 2.5f)
+            return String.format(Locale.US, "%.2f", safe).trimEnd('0').let {
+                if (it.endsWith('.')) "${it}0x" else "${it}x"
+            }
+        }
+
+        fun sendControlAction(context: Context, action: String) {
+            if (!_uiState.value.active) return
+            val intent = Intent(context, ReadAloudService::class.java).setAction(action)
+            runCatching { context.startService(intent) }
+        }
 
         fun startReading(context: Context, title: String, text: String): Boolean {
             if (!SafeSystemLaunch.hasTtsEngine(context)) {
