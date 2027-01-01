@@ -5,36 +5,29 @@ import android.content.ClipDescription
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.PersistableBundle
-import android.text.InputType
 import android.view.WindowManager
-import android.widget.EditText
-import android.widget.LinearLayout
 import android.widget.Toast
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.content.ContextCompat
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
-import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.PasswordEntryEntity
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
+import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -47,6 +40,9 @@ class PasswordVaultActivity : FragmentActivity() {
 
     @Inject
     lateinit var vault: PasswordVaultRepository
+
+    @Inject
+    lateinit var preferences: BrowserPreferences
 
     private lateinit var binding: ActivitySettingsBinding
     private val adapter = SettingListAdapter()
@@ -74,14 +70,33 @@ class PasswordVaultActivity : FragmentActivity() {
     private fun observeVault() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                vault.observeAll().collect { entries ->
+                combine(
+                    vault.observeAll(),
+                    preferences.settingsFlow
+                ) { entries, snapshot ->
+                    entries to snapshot
+                }.collect { (entries, snapshot) ->
                     val rows = ArrayList<SettingRow>()
                     rows += SettingRow.Header("p_h_add", getString(R.string.pass_group_actions))
+                    rows += SettingRow.SwitchRow(
+                        id = "p_prompt_save",
+                        title = getString(R.string.pass_prompt_save_toggle),
+                        summary = getString(R.string.pass_prompt_save_toggle_desc),
+                        checked = snapshot.promptSavePassword,
+                        onToggle = { checked ->
+                            lifecycleScope.launch { preferences.setPromptSavePassword(checked) }
+                        }
+                    )
                     rows += SettingRow.ActionRow(
                         id = "p_add",
                         title = getString(R.string.pass_add_new),
                         summary = getString(R.string.pass_add_new_desc),
                         onClick = { showAddPasswordDialog() }
+                    )
+                    rows += SettingRow.ActionRow(
+                        id = "p_add_never",
+                        title = getString(R.string.pass_never_save_add),
+                        onClick = { showAddNeverSaveDomainDialog() }
                     )
                     rows += SettingRow.Header(
                         "p_h_list",
@@ -94,6 +109,38 @@ class PasswordVaultActivity : FragmentActivity() {
                             summary = getString(R.string.pass_tap_to_unlock),
                             onClick = { authenticateAndOpenEntry(entry) }
                         )
+                    }
+                    val excludedDomains = snapshot.neverSavePasswordDomains.sorted()
+                    rows += SettingRow.Header(
+                        "p_h_never",
+                        getString(R.string.pass_never_save_group, excludedDomains.size)
+                    )
+                    if (excludedDomains.isEmpty()) {
+                        rows += SettingRow.ActionRow(
+                            id = "p_never_empty",
+                            title = getString(R.string.pass_never_save_empty),
+                            onClick = {},
+                            clickable = false
+                        )
+                    } else {
+                        excludedDomains.forEach { domain ->
+                            rows += SettingRow.ActionRow(
+                                id = "p_never_$domain",
+                                title = domain,
+                                onClick = {
+                                    MaterialAlertDialogBuilder(this@PasswordVaultActivity)
+                                        .setTitle(domain)
+                                        .setMessage(getString(R.string.pass_never_save_remove_confirm, domain))
+                                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                                            lifecycleScope.launch {
+                                                preferences.removeNeverSavePasswordDomain(domain)
+                                            }
+                                        }
+                                        .setNegativeButton(android.R.string.cancel, null)
+                                        .show()
+                                }
+                            )
+                        }
                     }
                     adapter.submitList(rows)
                 }
@@ -131,9 +178,42 @@ class PasswordVaultActivity : FragmentActivity() {
                 Toast.makeText(this, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton(R.string.download_action_delete) { _, _ ->
-                lifecycleScope.launch { vault.delete(entry.id) }
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.download_action_delete)
+                    .setMessage(getString(R.string.pass_delete_confirm_msg, entry.url, entry.username))
+                    .setPositiveButton(R.string.download_action_delete) { _, _ ->
+                        lifecycleScope.launch { vault.delete(entry.id) }
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
             }
             .setNeutralButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showAddNeverSaveDomainDialog() {
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = "example.com"
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.pass_never_save_add)
+            .setView(MaterialDialogInputs.createContainer(this, field))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val raw = input.text?.toString()?.trim().orEmpty()
+                val domain = SiteSettingsResolver.extractDomain(raw) ?: raw.lowercase()
+                if (domain.isNotEmpty()) {
+                    lifecycleScope.launch {
+                        preferences.addNeverSavePasswordDomain(domain)
+                        Toast.makeText(
+                            this@PasswordVaultActivity,
+                            getString(R.string.pass_never_save_added_toast, domain),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
             .show()
     }
 

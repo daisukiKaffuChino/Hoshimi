@@ -31,6 +31,12 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
+import android.webkit.GeolocationPermissions
+import android.webkit.HttpAuthHandler
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
+import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebViewClient
 import android.widget.EditText
@@ -38,6 +44,7 @@ import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
@@ -133,6 +140,7 @@ import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudService
 import io.github.daisukikaffuchino.hoshimi.read.ReadModeController
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
+import io.github.daisukikaffuchino.hoshimi.routing.SearchShortcutResolver
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.routing.UrlHighlightFormatter
@@ -141,6 +149,7 @@ import io.github.daisukikaffuchino.hoshimi.scanner.ScannerActivity
 import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestion
 import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionAdapter
 import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionKind
+import io.github.daisukikaffuchino.hoshimi.search.SearchHistoryStore
 import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionParser
 import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionService
 import io.github.daisukikaffuchino.hoshimi.settings.BrowserDataCleaner
@@ -161,6 +170,7 @@ import io.github.daisukikaffuchino.hoshimi.tabs.TabStateStorage
 import io.github.daisukikaffuchino.hoshimi.tabs.ToolbarBackAction
 import io.github.daisukikaffuchino.hoshimi.tools.ImageSearchEngine
 import io.github.daisukikaffuchino.hoshimi.tools.PageToolsController
+import io.github.daisukikaffuchino.hoshimi.tools.WebImageToolsHelper
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
 import io.github.daisukikaffuchino.hoshimi.userscript.GmGrantFlags
 import io.github.daisukikaffuchino.hoshimi.userscript.GmXhrRequest
@@ -214,7 +224,8 @@ import javax.inject.Inject
 class ShellActivity : FragmentActivity(),
     HoshimiWebViewCallbacks,
     HoshimiChromeCallbacks,
-    HoshimiBridgeListener {
+    HoshimiBridgeListener,
+    FloatingPromptHost {
 
     @Inject
     lateinit var preferences: BrowserPreferences
@@ -242,6 +253,12 @@ class ShellActivity : FragmentActivity(),
 
     @Inject
     lateinit var searchSuggestionService: SearchSuggestionService
+
+    @Inject
+    lateinit var searchHistoryStore: SearchHistoryStore
+
+    @Inject
+    lateinit var webImageToolsHelper: WebImageToolsHelper
 
     @Inject
     lateinit var siteConfigRepository: SiteConfigRepository
@@ -301,6 +318,11 @@ class ShellActivity : FragmentActivity(),
     private lateinit var adMarkingController: ShellAdMarkingController
     private lateinit var omniboxController: ShellOmniboxController
     private lateinit var dialogsCoordinator: ShellDialogsCoordinator
+    private lateinit var webPromptBar: ShellWebPromptBar
+    private lateinit var webPromptCoordinator: ShellWebPromptCoordinator
+
+    private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
+    private var pendingRuntimePermissionCallback: ((Map<String, Boolean>) -> Unit)? = null
 
     private val bridgeTokenRegistry = BridgeTokenRegistry()
     private val gmTokenRegistry = BridgeTokenRegistry()
@@ -313,6 +335,7 @@ class ShellActivity : FragmentActivity(),
     private var pendingCrashRecoveryTabs: List<TabEntity> = emptyList()
 
     private var globalSettings: BrowserSettingsSnapshot = BrowserSettingsSnapshot()
+    private var hasCollectedInitialSettings: Boolean = false
     private var appliedProxySpec: String? = null
     private var isPageLoading: Boolean = false
     private var isImeVisible: Boolean = false
@@ -364,6 +387,27 @@ class ShellActivity : FragmentActivity(),
                 Toast.LENGTH_SHORT
             ).show()
         }
+    }
+
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingFilePathCallback
+        pendingFilePathCallback = null
+        callback?.onReceiveValue(
+            io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper.extractResultUris(
+                result.resultCode,
+                result.data
+            )
+        )
+    }
+
+    private val runtimePermissionsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val callback = pendingRuntimePermissionCallback
+        pendingRuntimePermissionCallback = null
+        callback?.invoke(results)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -446,6 +490,8 @@ class ShellActivity : FragmentActivity(),
             bookmarkDao = bookmarkDao,
             historyDao = historyDao,
             searchSuggestionService = searchSuggestionService,
+            searchHistoryStore = searchHistoryStore,
+            webImageToolsHelper = webImageToolsHelper,
             readModeController = readModeController,
             userScriptManager = userScriptManager,
             tabManagerProvider = { tabManager },
@@ -471,6 +517,7 @@ class ShellActivity : FragmentActivity(),
             mediaSniffer = mediaSniffer,
             pageToolsController = pageToolsController,
             webPageTranslator = webPageTranslator,
+            webImageToolsHelper = webImageToolsHelper,
             passwordVaultRepository = passwordVaultRepository,
             sslErrorSessionStore = sslErrorSessionStore,
             tabManagerProvider = { tabManager },
@@ -479,6 +526,34 @@ class ShellActivity : FragmentActivity(),
             currentPageUrlProvider = ::currentPageUrl,
             currentExternalDomainProvider = ::currentExternalDomain,
             onSyncActiveTabChrome = ::syncActiveTabChrome
+        )
+        webPromptBar = ShellWebPromptBar(
+            activity = this,
+            banner = binding.webPromptBanner,
+            iconView = binding.webPromptIcon,
+            messageView = binding.webPromptText,
+            actionButton = binding.webPromptActionButton
+        )
+        webPromptCoordinator = ShellWebPromptCoordinator(
+            activity = this,
+            preferences = preferences,
+            passwordVaultRepository = passwordVaultRepository,
+            siteConfigRepository = siteConfigRepository,
+            globalSettingsProvider = { globalSettings },
+            eventBus = eventBus,
+            tabManagerProvider = { tabManager },
+            promptBar = webPromptBar,
+            requestRuntimePermissions = { permissions, onResult ->
+                pendingRuntimePermissionCallback?.invoke(emptyMap())
+                pendingRuntimePermissionCallback = onResult
+                runCatching {
+                    runtimePermissionsLauncher.launch(permissions)
+                }.onFailure {
+                    val cb = pendingRuntimePermissionCallback
+                    pendingRuntimePermissionCallback = null
+                    cb?.invoke(emptyMap())
+                }
+            }
         )
 
         setupWindowInsets()
@@ -586,6 +661,27 @@ class ShellActivity : FragmentActivity(),
         }
         tabManager.onResume()
         tabManager.syncUserScriptsForLiveTabs()
+        tabManager.syncClipboardModeForActiveTab()
+    }
+
+    override fun showFloatingPrompt(
+        iconRes: Int,
+        message: CharSequence,
+        actionLabel: CharSequence,
+        durationMs: Long,
+        onAction: () -> Unit,
+        onActionLongClick: (() -> Unit)?
+    ) {
+        if (::webPromptBar.isInitialized) {
+            webPromptBar.show(
+                iconRes = iconRes,
+                message = message,
+                actionLabel = actionLabel,
+                durationMs = durationMs,
+                onAction = onAction,
+                onActionLongClick = onActionLongClick
+            )
+        }
     }
 
     override fun onPause() {
@@ -628,6 +724,7 @@ class ShellActivity : FragmentActivity(),
             binding.loadProgressBar.visibility = View.GONE
             binding.crashBanner.visibility = View.GONE
             binding.sessionRecoveryBanner.visibility = View.GONE
+            if (::webPromptCoordinator.isInitialized) webPromptCoordinator.dismissFloatingPrompt()
             adMarkingController.exit()
             closeFindBar()
             omniboxController.clearAddressBarFocus()
@@ -678,6 +775,11 @@ class ShellActivity : FragmentActivity(),
         exitPromptToast?.cancel()
         exitPromptToast = null
         activeSuggestJob?.cancel()
+        pendingFilePathCallback?.onReceiveValue(null)
+        pendingFilePathCallback = null
+        pendingRuntimePermissionCallback?.invoke(emptyMap())
+        pendingRuntimePermissionCallback = null
+        if (::webPromptCoordinator.isInitialized) webPromptCoordinator.cancelAllActivePrompts()
         if (::omniboxController.isInitialized) omniboxController.destroy()
         if (::dialogsCoordinator.isInitialized) dialogsCoordinator.destroy()
         if (::adMarkingController.isInitialized) adMarkingController.destroy()
@@ -824,8 +926,8 @@ class ShellActivity : FragmentActivity(),
                 downloadFilenameHintCache.clearForTab(tabId)
                 blobDownloadController.abortSessionsForTab(tabId, bridgeTokenRegistry)
             },
-            onImageLongPressed = { imageUrl ->
-                dialogsCoordinator.showImageLongPressDialog(imageUrl)
+            onWebLongPressed = { target ->
+                dialogsCoordinator.showWebLongPressDialog(target)
             },
             cosmeticScriptProvider = { url ->
                 val effective = siteConfigRepository.resolveForUrl(url, globalSettings)
@@ -855,12 +957,17 @@ class ShellActivity : FragmentActivity(),
             onSelectTab = { tabId ->
                 lastBackExitPromptAtMs = 0L
                 externalIntentTabId = null
+                if (::webPromptCoordinator.isInitialized) webPromptCoordinator.dismissFloatingPrompt()
                 hideTabSwitcher()
                 hideCrashBanner()
                 tabManager.activateTab(tabId)
                 syncActiveTabChrome()
             },
             onCloseTab = { tabId ->
+                if (tabManager.isTabLocked(tabId)) {
+                    Toast.makeText(this, R.string.tab_locked_cannot_close_toast, Toast.LENGTH_SHORT).show()
+                    return@TabListAdapter
+                }
                 lastBackExitPromptAtMs = 0L
                 if (tabId == externalIntentTabId) {
                     externalIntentTabId = null
@@ -881,6 +988,15 @@ class ShellActivity : FragmentActivity(),
                         }
                         .show()
                 }
+            },
+            onUnlockTab = { tabId ->
+                if (tabManager.isTabLocked(tabId)) {
+                    tabManager.toggleTabLocked(tabId)
+                    Toast.makeText(this, R.string.tab_unlocked_toast, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onLongPressTab = { anchor, record ->
+                showTabLongPressMenu(anchor, record)
             }
         )
         binding.tabsRecyclerView.layoutManager = GridLayoutManager(
@@ -911,6 +1027,7 @@ class ShellActivity : FragmentActivity(),
             if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = false, activate = true) != null) {
                 lastBackExitPromptAtMs = 0L
                 externalIntentTabId = null
+                if (::webPromptCoordinator.isInitialized) webPromptCoordinator.dismissFloatingPrompt()
                 hideTabSwitcher()
                 hideCrashBanner()
                 syncActiveTabChrome()
@@ -920,20 +1037,139 @@ class ShellActivity : FragmentActivity(),
             if (tabManager.openNewTab(resolvedHomeUrl(), isIncognito = true, activate = true) != null) {
                 lastBackExitPromptAtMs = 0L
                 externalIntentTabId = null
+                if (::webPromptCoordinator.isInitialized) webPromptCoordinator.dismissFloatingPrompt()
                 hideTabSwitcher()
                 hideCrashBanner()
                 syncActiveTabChrome()
+                lifecycleScope.launch {
+                    val alreadyShown = withContext(Dispatchers.IO) {
+                        preferences.isIncognitoCloseHintShown()
+                    }
+                    if (!alreadyShown) {
+                        withContext(Dispatchers.IO) {
+                            preferences.markIncognitoCloseHintShown()
+                        }
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(
+                                this@ShellActivity,
+                                R.string.tabs_incognito_long_press_hint_toast,
+                                Toast.LENGTH_LONG
+                            ).show()
+                        }
+                    }
+                }
             }
+        }
+        binding.newIncognitoTabButton.setOnLongClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            if (tabManager.uiState.value.incognitoCount > 0) {
+                lastBackExitPromptAtMs = 0L
+                externalIntentTabId = null
+                tabManager.closeAllIncognitoTabs(replacementHomeUrl = resolvedHomeUrl())
+                syncActiveTabChrome()
+                Toast.makeText(this, R.string.tabs_incognito_closed_toast, Toast.LENGTH_SHORT).show()
+            } else {
+                Toast.makeText(this, R.string.tabs_incognito_none_toast, Toast.LENGTH_SHORT).show()
+            }
+            true
         }
         binding.sniffQuickButton.setOnClickListener {
             dialogsCoordinator.showSniffedMediaDialog()
         }
-        binding.closeAllIncognitoButton.setOnClickListener {
+        binding.tabSheetClearAllButton.setOnClickListener {
+            val hasUnlocked = tabManager.uiState.value.tabs.any { !it.isPinned || it.isIncognito }
+            Toast.makeText(
+                this,
+                if (hasUnlocked) R.string.tab_clear_all_hint_toast else R.string.tab_all_locked_toast,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+        binding.tabSheetClearAllButton.setOnLongClickListener { view ->
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            val tabs = tabManager.uiState.value.tabs
+            val lockedCount = tabs.count { it.isPinned && !it.isIncognito }
+            val unlockedCount = tabs.size - lockedCount
+            if (unlockedCount == 0) {
+                Toast.makeText(this, R.string.tab_all_locked_toast, Toast.LENGTH_SHORT).show()
+                return@setOnLongClickListener true
+            }
             lastBackExitPromptAtMs = 0L
             externalIntentTabId = null
-            tabManager.closeAllIncognitoTabs(replacementHomeUrl = resolvedHomeUrl())
+            val closedCount = tabManager.closeAllUnlockedTabs(replacementHomeUrl = resolvedHomeUrl())
             syncActiveTabChrome()
+            val message = if (lockedCount > 0) {
+                getString(R.string.tab_cleared_with_locked_toast, closedCount, lockedCount)
+            } else {
+                getString(R.string.tab_cleared_all_toast)
+            }
+            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+            true
         }
+    }
+
+    private fun showTabLongPressMenu(anchor: View, record: io.github.daisukikaffuchino.hoshimi.tabs.TabRecord) {
+        val tabs = tabManager.uiState.value.tabs
+        val idx = tabs.indexOfFirst { it.id == record.id }
+        val popup = PopupMenu(this, anchor)
+        val idToggleLock = 1
+        val idDuplicate = 2
+        val idCloseOthers = 3
+        val idCloseBefore = 4
+        val idCloseAfter = 5
+
+        if (!record.isIncognito) {
+            popup.menu.add(
+                0,
+                idToggleLock,
+                0,
+                if (record.isPinned) R.string.tab_action_unlock else R.string.tab_action_lock
+            )
+        }
+        popup.menu.add(0, idDuplicate, 1, R.string.tab_action_duplicate)
+        if (tabs.any { it.id != record.id && (!it.isPinned || it.isIncognito) }) {
+            popup.menu.add(0, idCloseOthers, 2, R.string.tab_action_close_others)
+        }
+        if (idx > 0 && tabs.subList(0, idx).any { !it.isPinned || it.isIncognito }) {
+            popup.menu.add(0, idCloseBefore, 3, R.string.tab_action_close_above)
+        }
+        if (idx in 0 until tabs.lastIndex && tabs.subList(idx + 1, tabs.size).any { !it.isPinned || it.isIncognito }) {
+            popup.menu.add(0, idCloseAfter, 4, R.string.tab_action_close_below)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                idToggleLock -> {
+                    tabManager.toggleTabLocked(record.id)
+                    true
+                }
+                idDuplicate -> {
+                    if (tabManager.duplicateTab(record.id) != null) {
+                        lastBackExitPromptAtMs = 0L
+                        externalIntentTabId = null
+                        hideTabSwitcher()
+                        hideCrashBanner()
+                        syncActiveTabChrome()
+                    }
+                    true
+                }
+                idCloseOthers -> {
+                    tabManager.closeOtherTabs(record.id, replacementHomeUrl = resolvedHomeUrl())
+                    syncActiveTabChrome()
+                    true
+                }
+                idCloseBefore -> {
+                    tabManager.closeTabsAbove(record.id)
+                    syncActiveTabChrome()
+                    true
+                }
+                idCloseAfter -> {
+                    tabManager.closeTabsBelow(record.id)
+                    syncActiveTabChrome()
+                    true
+                }
+                else -> false
+            }
+        }
+        popup.show()
     }
 
     private fun setupMenuOverlay() {
@@ -1470,8 +1706,27 @@ class ShellActivity : FragmentActivity(),
                         performWebViewGoBack()
                     }
                     SystemBackTabAction.CLOSE_CURRENT_TAB -> {
-                        lastBackExitPromptAtMs = 0L
-                        closeCurrentTabFromBack()
+                        if (activeTabId != null && tabManager.isTabLocked(activeTabId)) {
+                            if (lastBackExitPromptAtMs > 0L &&
+                                now - lastBackExitPromptAtMs <= TabBackNavigationPolicy.DOUBLE_BACK_EXIT_WINDOW_MS
+                            ) {
+                                lastBackExitPromptAtMs = 0L
+                                exitPromptToast?.cancel()
+                                exitPromptToast = null
+                                performCleanExit(runClearData = true, removeFromRecents = false)
+                            } else {
+                                lastBackExitPromptAtMs = now
+                                exitPromptToast?.cancel()
+                                exitPromptToast = Toast.makeText(
+                                    this,
+                                    R.string.back_press_again_to_exit_toast,
+                                    Toast.LENGTH_SHORT
+                                ).also { it.show() }
+                            }
+                        } else {
+                            lastBackExitPromptAtMs = 0L
+                            closeCurrentTabFromBack()
+                        }
                     }
                     SystemBackTabAction.CLOSE_EXTERNAL_TAB_AND_LEAVE -> {
                         lastBackExitPromptAtMs = 0L
@@ -1510,6 +1765,10 @@ class ShellActivity : FragmentActivity(),
 
     private fun closeCurrentTabFromBack() {
         val activeId = tabManager.activeTab()?.id ?: return
+        if (tabManager.isTabLocked(activeId)) {
+            Toast.makeText(this, R.string.tab_locked_cannot_close_toast, Toast.LENGTH_SHORT).show()
+            return
+        }
         if (activeId == externalIntentTabId) {
             externalIntentTabId = null
         }
@@ -1570,7 +1829,13 @@ class ShellActivity : FragmentActivity(),
                 }
                 launch {
                     preferences.settingsFlow.collect { snapshot ->
+                        val prev = globalSettings
+                        val hadInitial = hasCollectedInitialSettings
                         globalSettings = snapshot
+                        hasCollectedInitialSettings = true
+                        val overlayAlpha = snapshot.webOverlayAlpha.coerceIn(0, 70)
+                        binding.webDimOverlay.alpha = overlayAlpha / 100f
+                        binding.webDimOverlay.visibility = if (overlayAlpha > 0) View.VISIBLE else View.GONE
                         renderSniffQuickButton()
                         if (customFullscreenOverlay == null) {
                             applyConfiguredScreenOrientation(snapshot.screenOrientationMode)
@@ -1596,6 +1861,19 @@ class ShellActivity : FragmentActivity(),
                         if (themeChanged) {
                             tabManager.notifyInternalBookmarksUpdated()
                         }
+                        if (hadInitial) {
+                            val uaChanged = prev.userAgentMode != snapshot.userAgentMode ||
+                                prev.customUserAgent != snapshot.customUserAgent ||
+                                prev.desktopUserAgentMode != snapshot.desktopUserAgentMode ||
+                                prev.customDesktopUserAgent != snapshot.customDesktopUserAgent
+                            val passiveChanged = prev.forceWebDark != snapshot.forceWebDark ||
+                                prev.cookiePolicy != snapshot.cookiePolicy
+                            if (uaChanged) {
+                                tabManager.reapplySiteConfigToActiveTab(targetDomain = null, reload = true)
+                            } else if (passiveChanged) {
+                                tabManager.reapplySiteConfigToActiveTab(targetDomain = null, reload = false)
+                            }
+                        }
                     }
                 }
                 launch {
@@ -1617,8 +1895,9 @@ class ShellActivity : FragmentActivity(),
                             is BrowserTransientEvent.SiteConfigUpdated -> {
                                 tabManager.reapplySiteConfigToActiveTab(
                                     targetDomain = event.domain,
-                                    reload = true
+                                    reload = event.requiresReload
                                 )
+                                tabManager.syncClipboardModeForActiveTab()
                             }
 
                             BrowserTransientEvent.GlobalSettingsUpdated -> {
@@ -1810,8 +2089,6 @@ class ShellActivity : FragmentActivity(),
         syncSystemBarAppearance()
 
         binding.tabSheetTitle.text = getString(R.string.tabs_sheet_title, state.tabs.size)
-        binding.closeAllIncognitoButton.visibility =
-            if (state.incognitoCount > 0) View.VISIBLE else View.GONE
 
         tabListAdapter.submitList(
             state.tabs.map { tab ->
@@ -2001,6 +2278,8 @@ class ShellActivity : FragmentActivity(),
         isExternalCaller: Boolean = false
     ) {
         lastBackExitPromptAtMs = 0L
+        hideTabSwitcher()
+        hideMenuOverlay()
         hideCrashBanner()
         omniboxController.clearAddressBarFocus()
         val resolved = InternalPageRoutes.resolveVirtualToAssetUrl(url)
@@ -2026,7 +2305,25 @@ class ShellActivity : FragmentActivity(),
         val target = NavigationInputResolver.resolveUserInput(raw, globalSettings.defaultSearchEngineUrl)
         omniboxController.clearAddressBarFocus()
         if (target.isNotEmpty()) {
+            maybeRecordSearchHistory(raw, target)
             navigateTo(target)
+        }
+    }
+
+    private fun maybeRecordSearchHistory(rawInput: String, resolvedUrl: String) {
+        if (tabManager.activeTab()?.isIncognito == true) return
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+        val shortcutMatch = SearchShortcutResolver.parse(trimmed)
+        val queryToSave = when {
+            shortcutMatch != null && shortcutMatch.resolvedUrl == resolvedUrl -> shortcutMatch.query
+            resolvedUrl == NavigationInputResolver.formatSearchUrl(trimmed, globalSettings.defaultSearchEngineUrl) -> trimmed
+            else -> null
+        }
+        if (!queryToSave.isNullOrBlank()) {
+            lifecycleScope.launch {
+                searchHistoryStore.record(queryToSave)
+            }
         }
     }
 
@@ -2103,6 +2400,9 @@ class ShellActivity : FragmentActivity(),
             )
         )
         omniboxController.setIncognitoStyle(isIncognito)
+        if (::webPromptBar.isInitialized) {
+            webPromptBar.setIncognitoStyle(isIncognito)
+        }
 
         // Page info dropdown
         binding.pageInfoCard.setCardBackgroundColor(
@@ -2224,7 +2524,7 @@ class ShellActivity : FragmentActivity(),
             cornerRadii = sheetRadii
         }
         binding.tabSheetTitle.setTextColor(fgColor)
-        binding.closeAllIncognitoButton.setTextColor(mutedColor)
+        binding.tabSheetClearAllButton.imageTintList = fgTint
         val newTabBg = ContextCompat.getColor(
             this,
             if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_secondaryContainer
@@ -2774,6 +3074,7 @@ class ShellActivity : FragmentActivity(),
                     globalSettings.defaultSearchEngineUrl
                 )
                 if (resolved.isNotEmpty()) {
+                    maybeRecordSearchHistory(trimmed, resolved)
                     navigateTo(resolved)
                 }
             }
@@ -2816,6 +3117,22 @@ class ShellActivity : FragmentActivity(),
 
     override fun onBridgeDownloadFilenameHint(grant: BridgeGrant, url: String, fileName: String) {
         downloadFilenameHintCache.record(grant.tabId, url, fileName)
+    }
+
+    override fun onBridgeClipboardWrite(grant: BridgeGrant, text: String) {
+        runOnUiThread {
+            if (::webPromptCoordinator.isInitialized) {
+                webPromptCoordinator.handleClipboardWrite(grant, text)
+            }
+        }
+    }
+
+    override fun onBridgePasswordSubmit(grant: BridgeGrant, username: String, password: String) {
+        runOnUiThread {
+            if (::webPromptCoordinator.isInitialized) {
+                webPromptCoordinator.handlePasswordSubmit(grant, username, password)
+            }
+        }
     }
 
     override fun onBridgeReload(grant: BridgeGrant, callbackId: String) {
@@ -3141,7 +3458,9 @@ class ShellActivity : FragmentActivity(),
             }
         }
         tabManager.onPageStarted(view, url)
+        tabManager.syncClipboardModeForWebView(view, url)
         if (!tabManager.isActiveWebView(view)) return
+        if (::webPromptCoordinator.isInitialized) webPromptCoordinator.dismissFloatingPrompt(force = false)
         omniboxController.hidePageInfoPanel()
         isPageLoading = !InternalPageRoutes.isHomeUrl(url)
         val showProgress = isPageLoading && !isInPictureInPictureMode && customFullscreenView == null
@@ -3168,6 +3487,7 @@ class ShellActivity : FragmentActivity(),
 
     override fun onPageCommitVisible(view: HoshimiWebView, url: String) {
         tabManager.onPageCommitVisible(view, url)
+        tabManager.syncClipboardModeForWebView(view, url)
         adMarkingController.injectCosmeticIfEnabled(view, url)
         if (!tabManager.isActiveWebView(view)) return
         updateNavButtons()
@@ -3230,25 +3550,131 @@ class ShellActivity : FragmentActivity(),
         error: android.net.http.SslError
     ): Boolean = dialogsCoordinator.handleSslError(view, handler, error)
 
-    override fun onExternalSchemeRequested(uri: Uri): Boolean {
-        val raw = uri.toString()
-        val intent = if (raw.startsWith("intent://", ignoreCase = true)) {
-            runCatching {
-                Intent.parseUri(raw, Intent.URI_INTENT_SCHEME).apply {
-                    addCategory(Intent.CATEGORY_BROWSABLE)
-                    component = null
-                    selector = null
-                }
-            }.getOrNull() ?: return true
-        } else {
-            Intent(Intent.ACTION_VIEW, uri).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-            }
-        }
+    override fun onHttpAuthRequest(
+        view: HoshimiWebView,
+        handler: HttpAuthHandler,
+        host: String,
+        realm: String
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleHttpAuth(view, handler, host, realm)
+    } else {
+        false
+    }
+
+    override fun onCrossOriginRedirectRequested(
+        view: HoshimiWebView,
+        targetUri: Uri,
+        sourceUrl: String
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleCrossOriginRedirect(view, targetUri, sourceUrl)
+    } else {
+        false
+    }
+
+    override fun onExternalSchemeRequested(
+        view: HoshimiWebView?,
+        currentPageUrl: String,
+        uri: Uri,
+        isForMainFrame: Boolean,
+        hasGesture: Boolean
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleExternalScheme(
+            view = view,
+            currentPageUrl = currentPageUrl,
+            uri = uri,
+            isForMainFrame = isForMainFrame,
+            hasGesture = hasGesture
+        )
+    } else {
+        true
+    }
+
+    override fun onShowFileChooser(
+        view: HoshimiWebView,
+        filePathCallback: ValueCallback<Array<Uri>>,
+        fileChooserParams: WebChromeClient.FileChooserParams?
+    ): Boolean {
+        pendingFilePathCallback?.onReceiveValue(null)
+        pendingFilePathCallback = filePathCallback
+        val allowMultiple = fileChooserParams?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
+        val chooserIntent = io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper.buildChooserIntent(
+            acceptTypes = fileChooserParams?.acceptTypes,
+            allowMultiple = allowMultiple
+        )
         return runCatching {
-            startActivity(intent)
+            fileChooserLauncher.launch(chooserIntent)
             true
-        }.getOrDefault(true)
+        }.getOrElse {
+            pendingFilePathCallback?.onReceiveValue(null)
+            pendingFilePathCallback = null
+            Toast.makeText(this, R.string.file_chooser_unavailable_toast, Toast.LENGTH_SHORT).show()
+            true
+        }
+    }
+
+    override fun onJsAlert(
+        view: HoshimiWebView,
+        url: String,
+        message: String,
+        result: JsResult
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleJsAlert(view, url, message, result)
+    } else {
+        false
+    }
+
+    override fun onJsConfirm(
+        view: HoshimiWebView,
+        url: String,
+        message: String,
+        result: JsResult
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleJsConfirm(view, url, message, result)
+    } else {
+        false
+    }
+
+    override fun onJsPrompt(
+        view: HoshimiWebView,
+        url: String,
+        message: String,
+        defaultValue: String,
+        result: JsPromptResult
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleJsPrompt(view, url, message, defaultValue, result)
+    } else {
+        false
+    }
+
+    override fun onJsBeforeUnload(
+        view: HoshimiWebView,
+        url: String,
+        message: String,
+        result: JsResult
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleJsBeforeUnload(view, url, message, result)
+    } else {
+        false
+    }
+
+    override fun onGeolocationPermissionRequest(
+        origin: String?,
+        callback: GeolocationPermissions.Callback,
+        shouldPrompt: Boolean
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleGeolocationRequest(origin, callback, shouldPrompt)
+    } else {
+        false
+    }
+
+    override fun onMediaPermissionRequest(
+        request: PermissionRequest,
+        autoAllowResources: List<String>,
+        askResources: List<String>
+    ): Boolean = if (::webPromptCoordinator.isInitialized) {
+        webPromptCoordinator.handleMediaPermissionRequest(request, autoAllowResources, askResources)
+    } else {
+        false
     }
 
     override fun onRenderProcessGone(

@@ -4,10 +4,12 @@ import android.app.Activity
 import android.view.View
 import com.google.android.material.snackbar.Snackbar
 import io.github.daisukikaffuchino.hoshimi.R
+import io.github.daisukikaffuchino.hoshimi.shell.FloatingPromptHost
 
 /**
- * Displays download-started and download-completed Snackbars with a direct action
- * to open [DownloadsActivity], anchored above the browser bottom bar when present.
+ * Displays download-started and download-completed notices with a direct action
+ * to open [DownloadsActivity]. Routes through [FloatingPromptHost] when available
+ * (unifying all transient notices in the browser shell pill bar) and falls back to Snackbar elsewhere.
  */
 object DownloadSnackbarHelper {
 
@@ -27,13 +29,23 @@ object DownloadSnackbarHelper {
     }
 
     private fun show(activity: Activity, message: String) {
+        val openDownloads = {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                activity.startActivity(DownloadsActivity.createIntent(activity))
+            }
+        }
+        if (activity is FloatingPromptHost) {
+            activity.showFloatingPrompt(
+                iconRes = R.drawable.ic_sym_download,
+                message = message,
+                actionLabel = activity.getString(R.string.download_snackbar_view),
+                onAction = openDownloads
+            )
+            return
+        }
         val rootView = activity.findViewById<View>(android.R.id.content) ?: return
         val snackbar = Snackbar.make(rootView, message, Snackbar.LENGTH_LONG)
-            .setAction(R.string.download_snackbar_view) {
-                if (!activity.isFinishing && !activity.isDestroyed) {
-                    activity.startActivity(DownloadsActivity.createIntent(activity))
-                }
-            }
+            .setAction(R.string.download_snackbar_view) { openDownloads() }
         val bottomBar = activity.findViewById<View>(R.id.bottomBar)
         if (bottomBar != null && bottomBar.visibility == View.VISIBLE) {
             snackbar.setAnchorView(bottomBar)

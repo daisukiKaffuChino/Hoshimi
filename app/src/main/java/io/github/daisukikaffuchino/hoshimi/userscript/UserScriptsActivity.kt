@@ -417,6 +417,7 @@ class UserScriptsActivity : FragmentActivity() {
             menu.add(0, MENU_NEW_SCRIPT, 0, R.string.userscripts_add_new)
             menu.add(0, MENU_DOWNLOAD_SCRIPT, 1, R.string.userscripts_add_download)
             menu.add(0, MENU_IMPORT_SCRIPT, 2, R.string.userscripts_add_import)
+            menu.add(0, MENU_CHECK_UPDATES, 3, R.string.userscripts_check_updates)
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
                     MENU_NEW_SCRIPT -> {
@@ -434,10 +435,33 @@ class UserScriptsActivity : FragmentActivity() {
                         )
                         true
                     }
+                    MENU_CHECK_UPDATES -> {
+                        checkAllScriptUpdates()
+                        true
+                    }
                     else -> false
                 }
             }
             show()
+        }
+    }
+
+    private fun checkAllScriptUpdates() {
+        Toast.makeText(this, R.string.userscripts_updating_toast, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            val summary = userScriptManager.checkAndUpdateAllScripts()
+            if (!isFinishing && !isDestroyed) {
+                Toast.makeText(
+                    this@UserScriptsActivity,
+                    getString(
+                        R.string.userscripts_batch_update_done,
+                        summary.updatedCount,
+                        summary.latestCount,
+                        summary.failedCount
+                    ),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
         }
     }
 
@@ -706,6 +730,37 @@ class UserScriptsActivity : FragmentActivity() {
         )
 
         rows += SettingRow.Header("sd_h_advanced", getString(R.string.script_detail_group_advanced))
+        if (!isBuiltIn && !script.downloadUrl.isNullOrBlank()) {
+            rows += SettingRow.ActionRow(
+                id = "sd_check_update",
+                title = getString(R.string.userscripts_check_updates),
+                summary = script.downloadUrl,
+                onClick = { checkSingleScriptUpdate(script) }
+            )
+        }
+        val deps = userScriptManager.inspectDependencies(script)
+        if (deps.isNotEmpty()) {
+            rows += SettingRow.Header("sd_h_deps", getString(R.string.script_detail_group_deps))
+            deps.forEachIndexed { idx, dep ->
+                val statusLabel = when {
+                    dep.isBuiltIn -> getString(R.string.script_dep_builtin)
+                    dep.isCached -> getString(R.string.script_dep_cached)
+                    else -> getString(R.string.script_dep_missing)
+                }
+                val prefix = if (dep.isResource) "@resource" else "@require"
+                rows += SettingRow.ActionRow(
+                    id = "sd_dep_$idx",
+                    title = "${dep.label} ($prefix)",
+                    summary = statusLabel,
+                    onClick = {
+                        if (!dep.isBuiltIn) {
+                            showDependencyActionDialog(dep)
+                        }
+                    },
+                    clickable = !dep.isBuiltIn
+                )
+            }
+        }
         rows += SettingRow.ActionRow(
             id = "sd_edit_source",
             title = getString(if (isBuiltIn) R.string.script_detail_view_source else R.string.script_detail_edit_source),
@@ -717,6 +772,87 @@ class UserScriptsActivity : FragmentActivity() {
             onClick = { showResetConfirmDialog(scriptId) }
         )
         return rows
+    }
+
+    private fun checkSingleScriptUpdate(script: UserScriptEntity) {
+        Toast.makeText(this, R.string.userscripts_updating_toast, Toast.LENGTH_SHORT).show()
+        lifecycleScope.launch {
+            when (val res = userScriptManager.checkScriptUpdate(script)) {
+                is ScriptUpdateCheckResult.UpdateAvailable -> {
+                    if (isFinishing || isDestroyed) return@launch
+                    MaterialAlertDialogBuilder(this@UserScriptsActivity)
+                        .setTitle(R.string.userscripts_update_confirm_title)
+                        .setMessage(
+                            getString(
+                                R.string.userscripts_update_confirm_msg,
+                                script.name,
+                                res.currentVersion,
+                                res.remoteVersion
+                            )
+                        )
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            lifecycleScope.launch {
+                                userScriptManager.applyScriptUpdate(res.script, res.parsed)
+                                if (!isFinishing && !isDestroyed) {
+                                    Toast.makeText(
+                                        this@UserScriptsActivity,
+                                        getString(R.string.userscripts_updated_toast, script.name),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            }
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
+                is ScriptUpdateCheckResult.AlreadyLatest -> {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@UserScriptsActivity,
+                            R.string.userscripts_already_latest_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+                is ScriptUpdateCheckResult.Failed -> {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@UserScriptsActivity,
+                            R.string.userscripts_update_failed_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun showDependencyActionDialog(dep: ScriptDependencyStatus) {
+        val messageRes = if (dep.isCached) {
+            R.string.script_dep_redownload_confirm
+        } else {
+            R.string.script_dep_download_confirm
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(dep.label)
+            .setMessage(getString(messageRes) + "\n\n" + dep.url)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                lifecycleScope.launch {
+                    val ok = userScriptManager.redownloadDependency(dep.url)
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(
+                            this@UserScriptsActivity,
+                            if (ok) R.string.script_dep_downloaded_toast else R.string.script_dep_download_failed_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                        if (ok) {
+                            renderCurrentListOrDetail()
+                        }
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showAddRuleDialog(
@@ -934,6 +1070,7 @@ class UserScriptsActivity : FragmentActivity() {
         private const val MENU_NEW_SCRIPT = 1
         private const val MENU_DOWNLOAD_SCRIPT = 2
         private const val MENU_IMPORT_SCRIPT = 3
+        private const val MENU_CHECK_UPDATES = 4
         private const val MAX_IMPORT_BYTES = 4 * 1024 * 1024
 
         private const val EXTRA_START_PAGE = "extra_start_page"

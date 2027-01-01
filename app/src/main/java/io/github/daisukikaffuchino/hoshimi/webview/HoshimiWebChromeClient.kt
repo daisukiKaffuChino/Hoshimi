@@ -1,13 +1,18 @@
 package io.github.daisukikaffuchino.hoshimi.webview
 
 import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Message
 import android.view.View
 import android.webkit.GeolocationPermissions
+import android.webkit.JsPromptResult
+import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import android.webkit.WebView
+import io.github.daisukikaffuchino.hoshimi.data.model.SitePermissionMode
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.site.EffectiveSiteConfig
 
 interface HoshimiChromeCallbacks {
@@ -17,6 +22,31 @@ interface HoshimiChromeCallbacks {
     fun onEnterFullscreen(view: View, callback: WebChromeClient.CustomViewCallback)
     fun onExitFullscreen()
     fun onCreateNewWindow(url: String, isIncognito: Boolean) {}
+    fun onShowFileChooser(
+        view: HoshimiWebView,
+        filePathCallback: ValueCallback<Array<Uri>>,
+        fileChooserParams: WebChromeClient.FileChooserParams?
+    ): Boolean = false
+    fun onJsAlert(view: HoshimiWebView, url: String, message: String, result: JsResult): Boolean = false
+    fun onJsConfirm(view: HoshimiWebView, url: String, message: String, result: JsResult): Boolean = false
+    fun onJsPrompt(
+        view: HoshimiWebView,
+        url: String,
+        message: String,
+        defaultValue: String,
+        result: JsPromptResult
+    ): Boolean = false
+    fun onJsBeforeUnload(view: HoshimiWebView, url: String, message: String, result: JsResult): Boolean = false
+    fun onGeolocationPermissionRequest(
+        origin: String?,
+        callback: GeolocationPermissions.Callback,
+        shouldPrompt: Boolean
+    ): Boolean = false
+    fun onMediaPermissionRequest(
+        request: PermissionRequest,
+        autoAllowResources: List<String>,
+        askResources: List<String>
+    ): Boolean = false
 }
 
 class HoshimiWebChromeClient(
@@ -44,13 +74,85 @@ class HoshimiWebChromeClient(
         }
     }
 
+    override fun onShowFileChooser(
+        webView: WebView?,
+        filePathCallback: ValueCallback<Array<Uri>>?,
+        fileChooserParams: FileChooserParams?
+    ): Boolean {
+        val callback = filePathCallback ?: return false
+        val hoshimiView = webView as? HoshimiWebView ?: return false
+        return callbacks.onShowFileChooser(hoshimiView, callback, fileChooserParams)
+    }
+
+    override fun onJsAlert(
+        view: WebView?,
+        url: String?,
+        message: String?,
+        result: JsResult?
+    ): Boolean {
+        val hoshimiView = view as? HoshimiWebView ?: return false
+        val jsResult = result ?: return false
+        return callbacks.onJsAlert(hoshimiView, url.orEmpty(), message.orEmpty(), jsResult)
+    }
+
+    override fun onJsConfirm(
+        view: WebView?,
+        url: String?,
+        message: String?,
+        result: JsResult?
+    ): Boolean {
+        val hoshimiView = view as? HoshimiWebView ?: return false
+        val jsResult = result ?: return false
+        return callbacks.onJsConfirm(hoshimiView, url.orEmpty(), message.orEmpty(), jsResult)
+    }
+
+    override fun onJsPrompt(
+        view: WebView?,
+        url: String?,
+        message: String?,
+        defaultValue: String?,
+        result: JsPromptResult?
+    ): Boolean {
+        val hoshimiView = view as? HoshimiWebView ?: return false
+        val promptResult = result ?: return false
+        return callbacks.onJsPrompt(
+            hoshimiView,
+            url.orEmpty(),
+            message.orEmpty(),
+            defaultValue.orEmpty(),
+            promptResult
+        )
+    }
+
+    override fun onJsBeforeUnload(
+        view: WebView?,
+        url: String?,
+        message: String?,
+        result: JsResult?
+    ): Boolean {
+        val hoshimiView = view as? HoshimiWebView ?: return false
+        val jsResult = result ?: return false
+        return callbacks.onJsBeforeUnload(hoshimiView, url.orEmpty(), message.orEmpty(), jsResult)
+    }
+
     override fun onGeolocationPermissionsShowPrompt(
         origin: String?,
         callback: GeolocationPermissions.Callback?
     ) {
         if (callback == null) return
-        val allow = siteConfigProvider(origin)?.location == true
-        callback.invoke(origin, allow, false)
+        val mode = siteConfigProvider(origin)?.location ?: SitePermissionMode.ASK
+        if (mode == SitePermissionMode.BLOCK) {
+            callback.invoke(origin, false, false)
+            return
+        }
+        val handled = callbacks.onGeolocationPermissionRequest(
+            origin = origin,
+            callback = callback,
+            shouldPrompt = mode == SitePermissionMode.ASK
+        )
+        if (!handled) {
+            callback.invoke(origin, mode == SitePermissionMode.ALLOW, false)
+        }
     }
 
     override fun onPermissionRequest(request: PermissionRequest?) {
@@ -61,17 +163,31 @@ class HoshimiWebChromeClient(
             request.deny()
             return
         }
-        val granted = request.resources.filter { resource ->
-            when (resource) {
+        val autoAllow = ArrayList<String>()
+        val askList = ArrayList<String>()
+        for (resource in request.resources) {
+            val mode = when (resource) {
                 PermissionRequest.RESOURCE_VIDEO_CAPTURE -> config.camera
                 PermissionRequest.RESOURCE_AUDIO_CAPTURE -> config.microphone
-                else -> false
+                else -> SitePermissionMode.BLOCK
+            }
+            when (mode) {
+                SitePermissionMode.ALLOW -> autoAllow.add(resource)
+                SitePermissionMode.ASK -> askList.add(resource)
+                SitePermissionMode.BLOCK -> Unit
             }
         }
-        if (granted.isNotEmpty()) {
-            request.grant(granted.toTypedArray())
-        } else {
+        if (autoAllow.isEmpty() && askList.isEmpty()) {
             request.deny()
+            return
+        }
+        val handled = callbacks.onMediaPermissionRequest(request, autoAllow, askList)
+        if (!handled) {
+            if (autoAllow.isNotEmpty()) {
+                request.grant(autoAllow.toTypedArray())
+            } else {
+                request.deny()
+            }
         }
     }
 

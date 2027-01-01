@@ -30,8 +30,8 @@ class Milestone4FeaturesTest {
     }
 
     @Test
-    fun allSevenImageSearchEnginesBuildEncodedUrls() {
-        assertEquals(7, ImageSearchEngine.entries.size)
+    fun allImageSearchEnginesBuildEncodedUrls() {
+        assertEquals(11, ImageSearchEngine.entries.size)
         val imgUrl = "https://cdn.example.com/pic.jpg?size=large&a=1"
         ImageSearchEngine.entries.forEach { engine ->
             val target = engine.buildSearchUrl(imgUrl)

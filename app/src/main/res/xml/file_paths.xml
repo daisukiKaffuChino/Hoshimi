@@ -3,6 +3,9 @@
     <cache-path
         name="downloads_cache"
         path="downloads/" />
+    <cache-path
+        name="shared_images_cache"
+        path="shared_images/" />
     <files-path
         name="downloads_files"
         path="downloads/" />

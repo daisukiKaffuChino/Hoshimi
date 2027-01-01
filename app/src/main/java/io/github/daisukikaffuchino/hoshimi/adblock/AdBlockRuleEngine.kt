@@ -272,6 +272,12 @@ class CompiledAdBlockSnapshot(
     }
 }
 
+data class RuleValidationError(
+    val lineNumber: Int,
+    val line: String,
+    val reason: String
+)
+
 object AdBlockRuleEngine {
 
     private val PURE_DOMAIN_ANCHOR_REGEX = Regex("""^[a-z0-9.-]+$""")
@@ -799,5 +805,115 @@ object AdBlockRuleEngine {
             }
         }
         return candidates.maxByOrNull { it.length }
+    }
+
+    /**
+     * Estimates saved network payload bytes for a blocked request by resource type.
+     */
+    fun estimateSavedBytesForResourceType(resourceType: Int): Long = when (resourceType) {
+        AdBlockResourceType.MEDIA -> 262_144L
+        AdBlockResourceType.IMAGE -> 65_536L
+        AdBlockResourceType.SCRIPT -> 49_152L
+        AdBlockResourceType.FONT -> 40_960L
+        AdBlockResourceType.SUBDOCUMENT -> 32_768L
+        AdBlockResourceType.STYLESHEET -> 24_576L
+        AdBlockResourceType.XMLHTTPREQUEST -> 8_192L
+        else -> 12_288L
+    }
+
+    /**
+     * Validates a multi-line custom rule list (one ABP/EasyList rule per line).
+     * Returns any syntax errors with 1-based line numbers so callers can surface them
+     * without discarding the user's input.
+     */
+    fun validateCustomRulesText(rawText: String): List<RuleValidationError> {
+        val errors = ArrayList<RuleValidationError>()
+        rawText.lineSequence().forEachIndexed { idx, rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || line.startsWith('!') || line.startsWith('[')) {
+                return@forEachIndexed
+            }
+            val lineNum = idx + 1
+            val cosmeticExcIdx = line.indexOf("#@#")
+            val cosmeticIdx = line.indexOf("##")
+            if (cosmeticExcIdx >= 0 || (cosmeticIdx >= 0 && !line.contains("#?#") && !line.contains("#$#"))) {
+                val sepLen = if (cosmeticExcIdx >= 0) 3 else 2
+                val sepIdx = if (cosmeticExcIdx >= 0) cosmeticExcIdx else cosmeticIdx
+                val selector = line.substring(sepIdx + sepLen).trim()
+                if (selector.isEmpty()) {
+                    errors += RuleValidationError(lineNum, line, "Empty CSS selector")
+                } else if (!hasBalancedBrackets(selector)) {
+                    errors += RuleValidationError(lineNum, line, "Unbalanced brackets in selector")
+                }
+                return@forEachIndexed
+            }
+
+            if (line.contains("#?#") || line.contains("#$#")) {
+                return@forEachIndexed
+            }
+
+            val isException = line.startsWith("@@")
+            val body = if (isException) line.substring(2) else line
+            if (body.isEmpty()) {
+                errors += RuleValidationError(lineNum, line, "Empty exception rule")
+                return@forEachIndexed
+            }
+            if (body.any { it.isWhitespace() }) {
+                errors += RuleValidationError(lineNum, line, "Whitespace in network rule")
+                return@forEachIndexed
+            }
+            val isPureRegex = body.startsWith('/') && body.endsWith('/') && body.length > 2
+            if (isPureRegex) {
+                val pattern = body.substring(1, body.length - 1)
+                if (runCatching { Regex(pattern) }.isFailure) {
+                    errors += RuleValidationError(lineNum, line, "Invalid regex")
+                }
+                return@forEachIndexed
+            }
+            val dollarIdx = body.lastIndexOf('$')
+            val patternPart = if (dollarIdx > 0) body.substring(0, dollarIdx) else body
+            if (dollarIdx > 0 && dollarIdx == body.lastIndex) {
+                errors += RuleValidationError(lineNum, line, "Empty options after '$'")
+                return@forEachIndexed
+            }
+            if (patternPart.length < 3) {
+                errors += RuleValidationError(lineNum, line, "Rule pattern too short")
+            }
+        }
+        return errors
+    }
+
+    private fun hasBalancedBrackets(selector: String): Boolean {
+        var parens = 0
+        var squares = 0
+        var inSingle = false
+        var inDouble = false
+        var escaped = false
+        for (ch in selector) {
+            if (escaped) {
+                escaped = false
+                continue
+            }
+            if (ch == '\\') {
+                escaped = true
+                continue
+            }
+            if (ch == '\'' && !inDouble) {
+                inSingle = !inSingle
+                continue
+            }
+            if (ch == '"' && !inSingle) {
+                inDouble = !inDouble
+                continue
+            }
+            if (inSingle || inDouble) continue
+            when (ch) {
+                '(' -> parens++
+                ')' -> if (--parens < 0) return false
+                '[' -> squares++
+                ']' -> if (--squares < 0) return false
+            }
+        }
+        return !inSingle && !inDouble && parens == 0 && squares == 0
     }
 }

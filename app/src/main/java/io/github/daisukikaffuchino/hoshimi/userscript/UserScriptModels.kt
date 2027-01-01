@@ -163,6 +163,7 @@ data class ParsedUserScript(
     val homepageUrl: String?,
     val supportUrl: String?,
     val downloadUrl: String?,
+    val updateUrl: String? = null,
     val noFrames: Boolean,
     val rawSource: String
 )
@@ -195,6 +196,7 @@ object UserScriptHeaderParser {
         var homepageUrl: String? = null
         var supportUrl: String? = null
         var downloadUrl: String? = null
+        var updateUrl: String? = null
         var noFrames = false
 
         val matches = mutableListOf<String>()
@@ -245,7 +247,8 @@ object UserScriptHeaderParser {
                 "icon", "iconurl", "defaulticon" -> if (iconUrl == null && value.isNotEmpty()) iconUrl = value
                 "homepage", "homepageurl", "website" -> if (homepageUrl == null && value.isNotEmpty()) homepageUrl = value
                 "supporturl" -> if (supportUrl == null && value.isNotEmpty()) supportUrl = value
-                "downloadurl", "updateurl" -> if (downloadUrl == null && value.isNotEmpty()) downloadUrl = value
+                "downloadurl" -> if (downloadUrl == null && value.isNotEmpty()) downloadUrl = value
+                "updateurl" -> if (updateUrl == null && value.isNotEmpty()) updateUrl = value
                 "noframes" -> noFrames = true
             }
         }
@@ -276,7 +279,8 @@ object UserScriptHeaderParser {
             iconUrl = iconUrl,
             homepageUrl = homepageUrl,
             supportUrl = supportUrl,
-            downloadUrl = downloadUrl ?: fallbackUrl,
+            downloadUrl = downloadUrl ?: updateUrl ?: fallbackUrl,
+            updateUrl = updateUrl ?: downloadUrl ?: fallbackUrl,
             noFrames = noFrames,
             rawSource = source
         )
@@ -332,6 +336,53 @@ data class UserScriptOverrides(
                 } else null
                 UserScriptOverrides(runAtOverride = runAt, matchesOverride = matches, excludesOverride = excludes)
             }.getOrDefault(UserScriptOverrides())
+        }
+    }
+}
+
+/**
+ * Compares UserScript version strings numerically segment-by-segment (e.g. `1.10.0 > 1.2`).
+ */
+object ScriptVersionComparator {
+
+    fun compare(remoteRaw: String?, currentRaw: String?): Int {
+        val remote = normalize(remoteRaw)
+        val current = normalize(currentRaw)
+        if (remote == current) return 0
+        val (rCore, rPre) = splitPreRelease(remote)
+        val (cCore, cPre) = splitPreRelease(current)
+        val rParts = rCore.split('.').map { it.toLongOrNull() ?: -1L }
+        val cParts = cCore.split('.').map { it.toLongOrNull() ?: -1L }
+        if (rParts.none { it < 0L } && cParts.none { it < 0L }) {
+            val maxLen = maxOf(rParts.size, cParts.size)
+            for (i in 0 until maxLen) {
+                val rv = rParts.getOrElse(i) { 0L }
+                val cv = cParts.getOrElse(i) { 0L }
+                if (rv != cv) return rv.compareTo(cv)
+            }
+            return when {
+                rPre == null && cPre != null -> 1
+                rPre != null && cPre == null -> -1
+                rPre != null && cPre != null -> rPre.compareTo(cPre, ignoreCase = true)
+                else -> 0
+            }
+        }
+        return remote.compareTo(current, ignoreCase = true)
+    }
+
+    fun isNewer(remoteVersion: String?, currentVersion: String?): Boolean =
+        compare(remoteVersion, currentVersion) > 0
+
+    private fun normalize(raw: String?): String =
+        raw?.trim()?.removePrefix("v")?.removePrefix("V")?.trim().orEmpty()
+
+    private fun splitPreRelease(version: String): Pair<String, String?> {
+        val noBuild = version.substringBefore('+')
+        val dashIdx = noBuild.indexOf('-')
+        return if (dashIdx >= 0) {
+            noBuild.substring(0, dashIdx) to noBuild.substring(dashIdx + 1)
+        } else {
+            noBuild to null
         }
     }
 }

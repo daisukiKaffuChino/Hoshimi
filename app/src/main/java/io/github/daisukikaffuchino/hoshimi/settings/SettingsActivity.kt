@@ -1,11 +1,14 @@
 package io.github.daisukikaffuchino.hoshimi.settings
 
 import android.app.role.RoleManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.os.Build
 import android.os.Bundle
 import android.text.Editable
 import android.text.TextWatcher
@@ -39,20 +42,30 @@ import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockActivity
 import io.github.daisukikaffuchino.hoshimi.ai.AiAssistantActivity
 import io.github.daisukikaffuchino.hoshimi.backup.BackupRestoreActivity
+import androidx.webkit.WebViewFeature
+import io.github.daisukikaffuchino.hoshimi.cache.FaviconCache
+import io.github.daisukikaffuchino.hoshimi.data.db.HoshimiDatabase
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SiteConfDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SiteConfEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
+import io.github.daisukikaffuchino.hoshimi.dev.DebugLabServer
 import io.github.daisukikaffuchino.hoshimi.download.DownloadsActivity
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
+import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
 import io.github.daisukikaffuchino.hoshimi.legal.LegalDocuments
 import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
 import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
+import io.github.daisukikaffuchino.hoshimi.onboarding.OnboardingStore
+import io.github.daisukikaffuchino.hoshimi.onboarding.WelcomeActivity
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultActivity
+import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.search.SearchHistoryStore
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
+import com.google.android.material.checkbox.MaterialCheckBox
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
@@ -60,7 +73,10 @@ import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import javax.inject.Inject
 
 /**
@@ -80,6 +96,7 @@ class SettingsActivity : FragmentActivity() {
         SITE_SETTINGS_LIST,
         PRIVACY,
         ADVANCED,
+        DEVELOPER,
         ABOUT,
         OSS_LICENSES
     }
@@ -94,13 +111,23 @@ class SettingsActivity : FragmentActivity() {
     lateinit var siteConfDao: SiteConfDao
 
     @Inject
+    lateinit var database: HoshimiDatabase
+
+    @Inject
+    lateinit var faviconCache: FaviconCache
+
+    @Inject
     lateinit var browserDataCleaner: BrowserDataCleaner
 
     @Inject
     lateinit var eventBus: BrowserEventBus
 
+    @Inject
+    lateinit var searchHistoryStore: SearchHistoryStore
+
     private lateinit var binding: ActivitySettingsBinding
     private val adapter = SettingListAdapter()
+    private var searchHistoryCount: Int = 0
 
     private var currentCategory: SettingsCategory = SettingsCategory.HOME
     private var latestSnapshot: BrowserSettingsSnapshot? = null
@@ -153,6 +180,9 @@ class SettingsActivity : FragmentActivity() {
             ?: intent?.getStringExtra(EXTRA_CATEGORY)
                 ?.let { runCatching { SettingsCategory.valueOf(it) }.getOrNull() }
             ?: SettingsCategory.HOME
+        if (!BuildConfig.DEBUG && currentCategory == SettingsCategory.DEVELOPER) {
+            currentCategory = SettingsCategory.HOME
+        }
 
         binding.settingsRecyclerView.layoutManager = LinearLayoutManager(this)
         binding.settingsRecyclerView.adapter = adapter
@@ -177,6 +207,20 @@ class SettingsActivity : FragmentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString(STATE_CATEGORY, currentCategory.name)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        lifecycleScope.launch {
+            val latestCount = searchHistoryStore.count()
+            if (latestCount != searchHistoryCount) {
+                searchHistoryCount = latestCount
+                latestSnapshot?.let {
+                    rebuildModels(it)
+                    renderVisibleRows()
+                }
+            }
+        }
     }
 
     override fun onDestroy() {
@@ -270,6 +314,7 @@ class SettingsActivity : FragmentActivity() {
         SettingsCategory.GENERAL,
         SettingsCategory.PRIVACY,
         SettingsCategory.ADVANCED,
+        SettingsCategory.DEVELOPER,
         SettingsCategory.ABOUT -> 1
         SettingsCategory.SEARCH_SETTINGS,
         SettingsCategory.TRANSLATION_SETTINGS,
@@ -392,6 +437,7 @@ class SettingsActivity : FragmentActivity() {
             SettingsCategory.SITE_SETTINGS_LIST -> getString(R.string.settings_site_settings_list)
             SettingsCategory.PRIVACY -> getString(R.string.settings_cat_privacy)
             SettingsCategory.ADVANCED -> getString(R.string.settings_cat_advanced)
+            SettingsCategory.DEVELOPER -> getString(R.string.settings_cat_developer)
             SettingsCategory.ABOUT -> getString(R.string.settings_cat_about)
             SettingsCategory.OSS_LICENSES -> getString(R.string.about_oss_licenses_title)
         }
@@ -468,6 +514,7 @@ class SettingsActivity : FragmentActivity() {
         val siteListRows = buildSiteSettingsListRows()
         val privacyRows = buildPrivacyRows(snapshot)
         val advancedRows = buildAdvancedRows(snapshot)
+        val developerRows = if (BuildConfig.DEBUG) buildDeveloperRows(snapshot) else emptyList()
         val aboutRows = buildAboutRows()
         val ossRows = buildOssLicensesRows()
 
@@ -480,6 +527,7 @@ class SettingsActivity : FragmentActivity() {
             SettingsCategory.SITE_SETTINGS_LIST -> siteListRows
             SettingsCategory.PRIVACY -> privacyRows
             SettingsCategory.ADVANCED -> advancedRows
+            SettingsCategory.DEVELOPER -> if (BuildConfig.DEBUG) developerRows else homeRows
             SettingsCategory.ABOUT -> aboutRows
             SettingsCategory.OSS_LICENSES -> ossRows
         }
@@ -499,6 +547,9 @@ class SettingsActivity : FragmentActivity() {
         register(SettingsCategory.TRANSLATION_SETTINGS, translationRows)
         register(SettingsCategory.PRIVACY, privacyRows)
         register(SettingsCategory.ADVANCED, advancedRows)
+        if (BuildConfig.DEBUG) {
+            register(SettingsCategory.DEVELOPER, developerRows)
+        }
         register(
             SettingsCategory.ABOUT,
             aboutRows.filterNot { it is SettingRow.BrandHeroRow || it is SettingRow.GleaningRow }
@@ -513,50 +564,62 @@ class SettingsActivity : FragmentActivity() {
         allSearchableRows = searchable
     }
 
-    private fun buildHomeRows(): List<SettingRow> = listOf(
-        SettingRow.ActionRow(
-            id = "cat_appearance",
-            title = getString(R.string.settings_cat_appearance),
-            onClick = { openCategory(SettingsCategory.APPEARANCE) },
-            iconRes = R.drawable.ic_sym_palette,
-            showChevron = true
-        ),
-        SettingRow.ActionRow(
-            id = "cat_general",
-            title = getString(R.string.settings_cat_general),
-            onClick = { openCategory(SettingsCategory.GENERAL) },
-            iconRes = R.drawable.ic_sym_tune,
-            showChevron = true
-        ),
-        SettingRow.ActionRow(
-            id = "cat_privacy",
-            title = getString(R.string.settings_cat_privacy),
-            onClick = { openCategory(SettingsCategory.PRIVACY) },
-            iconRes = R.drawable.ic_sym_shield,
-            showChevron = true
-        ),
-        SettingRow.ActionRow(
-            id = "cat_advanced",
-            title = getString(R.string.settings_cat_advanced),
-            onClick = { openCategory(SettingsCategory.ADVANCED) },
-            iconRes = R.drawable.ic_sym_build,
-            showChevron = true
-        ),
-        SettingRow.ActionRow(
-            id = "cat_scripts",
-            title = getString(R.string.settings_cat_scripts),
-            onClick = { startActivity(UserScriptsActivity.createIntent(this)) },
-            iconRes = R.drawable.ic_sym_code,
-            showChevron = true
-        ),
-        SettingRow.ActionRow(
-            id = "cat_about",
-            title = getString(R.string.settings_cat_about),
-            onClick = { openCategory(SettingsCategory.ABOUT) },
-            iconRes = R.drawable.ic_sym_info,
-            showChevron = true
+    private fun buildHomeRows(): List<SettingRow> {
+        val rows = mutableListOf<SettingRow>(
+            SettingRow.ActionRow(
+                id = "cat_appearance",
+                title = getString(R.string.settings_cat_appearance),
+                onClick = { openCategory(SettingsCategory.APPEARANCE) },
+                iconRes = R.drawable.ic_sym_palette,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "cat_general",
+                title = getString(R.string.settings_cat_general),
+                onClick = { openCategory(SettingsCategory.GENERAL) },
+                iconRes = R.drawable.ic_sym_tune,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "cat_privacy",
+                title = getString(R.string.settings_cat_privacy),
+                onClick = { openCategory(SettingsCategory.PRIVACY) },
+                iconRes = R.drawable.ic_sym_shield,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "cat_advanced",
+                title = getString(R.string.settings_cat_advanced),
+                onClick = { openCategory(SettingsCategory.ADVANCED) },
+                iconRes = R.drawable.ic_sym_build,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "cat_scripts",
+                title = getString(R.string.settings_cat_scripts),
+                onClick = { startActivity(UserScriptsActivity.createIntent(this)) },
+                iconRes = R.drawable.ic_sym_code,
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "cat_about",
+                title = getString(R.string.settings_cat_about),
+                onClick = { openCategory(SettingsCategory.ABOUT) },
+                iconRes = R.drawable.ic_sym_info,
+                showChevron = true
+            )
         )
-    )
+        if (BuildConfig.DEBUG) {
+            rows += SettingRow.ActionRow(
+                id = "cat_developer",
+                title = getString(R.string.settings_cat_developer),
+                onClick = { openCategory(SettingsCategory.DEVELOPER) },
+                iconRes = R.drawable.ic_sym_terminal,
+                showChevron = true
+            )
+        }
+        return rows
+    }
 
     private fun buildAppearanceRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
         val isNight = NipponThemeColors.isNightMode(this)
@@ -618,6 +681,23 @@ class SettingsActivity : FragmentActivity() {
                     }
                 }
             ),
+            SettingRow.SwitchRow(
+                id = "force_web_dark",
+                title = getString(R.string.settings_force_web_dark),
+                summary = getString(R.string.settings_force_web_dark_desc),
+                checked = snapshot.forceWebDark,
+                onToggle = { checked -> updatePref { preferences.setForceWebDark(checked) } }
+            ),
+            SettingRow.SliderRow(
+                id = "web_overlay_alpha",
+                title = getString(R.string.settings_web_overlay_alpha),
+                value = snapshot.webOverlayAlpha,
+                min = 0,
+                max = 70,
+                step = 5,
+                unitSuffix = "%",
+                onCommitted = { alpha -> updatePref { preferences.setWebOverlayAlpha(alpha) } }
+            ),
             SettingRow.Header("h_appear_layout", getString(R.string.settings_appearance_group_layout)),
             SettingRow.ActionRow(
                 id = "home_page",
@@ -653,12 +733,26 @@ class SettingsActivity : FragmentActivity() {
         val uaOptions = listOf(
             BrowserSettingsSnapshot.UA_DEFAULT to getString(R.string.settings_ua_default),
             BrowserSettingsSnapshot.UA_ANDROID to getString(R.string.settings_ua_android),
+            BrowserSettingsSnapshot.UA_ANDROID_TABLET to getString(R.string.settings_ua_android_tablet),
             BrowserSettingsSnapshot.UA_IPHONE to getString(R.string.settings_ua_iphone),
+            BrowserSettingsSnapshot.UA_IPAD to getString(R.string.settings_ua_ipad),
             BrowserSettingsSnapshot.UA_DESKTOP to getString(R.string.settings_ua_desktop),
+            BrowserSettingsSnapshot.UA_MACOS to getString(R.string.settings_ua_macos),
+            BrowserSettingsSnapshot.UA_WINDOWS_IE to getString(R.string.settings_ua_windows_ie),
             BrowserSettingsSnapshot.UA_CUSTOM to getString(R.string.settings_ua_custom)
         )
         val uaLabel = uaOptions.firstOrNull { it.first == snapshot.userAgentMode }?.second
             ?: getString(R.string.settings_ua_default)
+
+        val desktopUaOptions = listOf(
+            BrowserSettingsSnapshot.DESKTOP_UA_LINUX_CHROME to getString(R.string.settings_desktop_ua_linux_chrome),
+            BrowserSettingsSnapshot.DESKTOP_UA_WINDOWS_CHROME to getString(R.string.settings_desktop_ua_windows_chrome),
+            BrowserSettingsSnapshot.DESKTOP_UA_MACOS_SAFARI to getString(R.string.settings_desktop_ua_macos_safari),
+            BrowserSettingsSnapshot.DESKTOP_UA_WINDOWS_IE to getString(R.string.settings_desktop_ua_windows_ie),
+            BrowserSettingsSnapshot.DESKTOP_UA_CUSTOM to getString(R.string.settings_ua_custom)
+        )
+        val desktopUaLabel = desktopUaOptions.firstOrNull { it.first == snapshot.desktopUserAgentMode }?.second
+            ?: getString(R.string.settings_desktop_ua_linux_chrome)
 
         val restoreOptions = listOf(
             BrowserSettingsSnapshot.RESTORE_DISABLED to getString(R.string.settings_restore_disabled),
@@ -682,6 +776,12 @@ class SettingsActivity : FragmentActivity() {
                 title = getString(R.string.settings_ua_title),
                 summary = uaLabel,
                 onClick = { showUserAgentDialog(snapshot, uaOptions) }
+            ),
+            SettingRow.ActionRow(
+                id = "desktop_user_agent",
+                title = getString(R.string.settings_desktop_ua_title),
+                summary = desktopUaLabel,
+                onClick = { showDesktopUserAgentDialog(snapshot, desktopUaOptions) }
             ),
             SettingRow.ActionRow(
                 id = "site_settings_list",
@@ -791,6 +891,26 @@ class SettingsActivity : FragmentActivity() {
             title = getString(R.string.settings_search_suggestions),
             summary = describeSuggestionsMask(snapshot.searchSuggestionsMask),
             onClick = { showSearchSuggestionsDialog(snapshot.searchSuggestionsMask) }
+        ),
+        SettingRow.ActionRow(
+            id = "clear_search_history",
+            title = getString(R.string.settings_clear_search_history),
+            summary = getString(R.string.settings_clear_search_history_desc, searchHistoryCount),
+            onClick = {
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.settings_clear_search_history)
+                    .setMessage(getString(R.string.settings_clear_search_history_desc, searchHistoryCount))
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        lifecycleScope.launch {
+                            searchHistoryStore.clearAll()
+                            searchHistoryCount = 0
+                            latestSnapshot?.let { rebuildModels(it); renderVisibleRows() }
+                            Toast.makeText(this@SettingsActivity, R.string.settings_clear_done_toast, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show()
+            }
         )
     )
 
@@ -846,11 +966,21 @@ class SettingsActivity : FragmentActivity() {
             checked = snapshot.javascriptEnabled,
             onToggle = { checked -> updatePref { preferences.setJavascriptEnabled(checked) } }
         ),
-        SettingRow.SwitchRow(
+        SettingRow.SingleChoiceRow(
             id = "cookies",
             title = getString(R.string.settings_cookies),
-            checked = snapshot.acceptCookies,
-            onToggle = { checked -> updatePref { preferences.setAcceptCookies(checked) } }
+            currentLabel = when (snapshot.cookiePolicy) {
+                BrowserSettingsSnapshot.COOKIE_BLOCK_THIRD_PARTY -> getString(R.string.cookie_policy_block_third_party)
+                BrowserSettingsSnapshot.COOKIE_BLOCK_ALL -> getString(R.string.cookie_policy_block)
+                else -> getString(R.string.cookie_policy_allow)
+            },
+            options = listOf(
+                getString(R.string.cookie_policy_allow),
+                getString(R.string.cookie_policy_block_third_party),
+                getString(R.string.cookie_policy_block)
+            ),
+            selectedIndex = snapshot.cookiePolicy.coerceIn(0, 2),
+            onSelected = { idx -> updatePref { preferences.setCookiePolicy(idx) } }
         ),
         SettingRow.SingleChoiceRow(
             id = "images",
@@ -945,6 +1075,228 @@ class SettingsActivity : FragmentActivity() {
                 onClick = { showProxyDialog(snapshot.customProxySpec) }
             )
         )
+    }
+
+    private fun buildDeveloperRows(snapshot: BrowserSettingsSnapshot): List<SettingRow> {
+        val serverUrl = DebugLabServer.currentUrl()
+        val rows = mutableListOf<SettingRow>(
+            SettingRow.Header("h_dev_playground", getString(R.string.dev_group_playground)),
+            SettingRow.ActionRow(
+                id = "dev_open_test_page",
+                title = getString(R.string.dev_open_test_page),
+                summary = if (serverUrl != null) {
+                    getString(R.string.dev_test_page_running_desc, serverUrl)
+                } else {
+                    getString(R.string.dev_test_page_idle_desc)
+                },
+                onClick = {
+                    val appContext = applicationContext
+                    lifecycleScope.launch {
+                        val url = withContext(Dispatchers.IO) {
+                            DebugLabServer.ensureStarted(appContext)
+                        }
+                        if (isFinishing || isDestroyed) return@launch
+                        if (url.isNullOrBlank()) {
+                            Toast.makeText(
+                                this@SettingsActivity,
+                                R.string.dev_server_start_failed_toast,
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            startActivity(ShellIntents.openUrl(this@SettingsActivity, url, newTab = true, source = "dev_lab"))
+                            finish()
+                        }
+                    }
+                },
+                showChevron = true
+            )
+        )
+        if (serverUrl != null) {
+            rows += SettingRow.ActionRow(
+                id = "dev_stop_test_server",
+                title = getString(R.string.dev_stop_test_server),
+                summary = getString(R.string.dev_stop_test_server_desc),
+                onClick = {
+                    DebugLabServer.stop()
+                    latestSnapshot?.let {
+                        rebuildModels(it)
+                        renderVisibleRows()
+                    }
+                    Toast.makeText(this, R.string.dev_server_stopped_toast, Toast.LENGTH_SHORT).show()
+                }
+            )
+        }
+        rows += listOf(
+            SettingRow.ActionRow(
+                id = "dev_open_error_page",
+                title = getString(R.string.dev_open_error_page),
+                summary = getString(R.string.dev_open_error_page_desc),
+                onClick = {
+                    val errorUrl = InternalPageRoutes.buildErrorPageUrl(
+                        "https://unreachable.hoshimi.test/",
+                        -2,
+                        "ERR_NAME_NOT_RESOLVED"
+                    )
+                    startActivity(ShellIntents.openUrl(this, errorUrl, newTab = true, source = "dev_lab"))
+                    finish()
+                },
+                showChevron = true
+            ),
+            SettingRow.Header("h_dev_state", getString(R.string.dev_group_state)),
+            SettingRow.ActionRow(
+                id = "dev_replay_welcome",
+                title = getString(R.string.dev_replay_welcome),
+                summary = getString(R.string.dev_replay_welcome_desc),
+                onClick = {
+                    OnboardingStore.reset(this)
+                    startActivity(WelcomeActivity.createIntent(this))
+                    finish()
+                },
+                showChevron = true
+            ),
+            SettingRow.ActionRow(
+                id = "dev_reset_hints",
+                title = getString(R.string.dev_reset_hints),
+                summary = getString(R.string.dev_reset_hints_desc),
+                onClick = {
+                    lifecycleScope.launch {
+                        withContext(Dispatchers.IO) {
+                            preferences.resetOneTimeHints()
+                        }
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(this@SettingsActivity, R.string.dev_reset_hints_toast, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            ),
+            SettingRow.ActionRow(
+                id = "dev_clear_caches",
+                title = getString(R.string.dev_clear_caches),
+                summary = getString(R.string.dev_clear_caches_desc),
+                onClick = {
+                    val appCacheDir = cacheDir
+                    lifecycleScope.launch {
+                        val deletedFiles = withContext(Dispatchers.IO) {
+                            runCatching { faviconCache.clearAll() }
+                            val sharedDir = File(appCacheDir, "shared_images")
+                            val files = sharedDir.listFiles().orEmpty()
+                            var count = 0
+                            files.forEach { if (it.delete()) count++ }
+                            count
+                        }
+                        if (!isFinishing && !isDestroyed) {
+                            Toast.makeText(
+                                this@SettingsActivity,
+                                getString(R.string.dev_clear_caches_toast, deletedFiles),
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+            ),
+            SettingRow.Header("h_dev_diag", getString(R.string.dev_group_diagnostics)),
+            SettingRow.SwitchRow(
+                id = "dev_web_debug",
+                title = getString(R.string.settings_web_debug),
+                checked = snapshot.webDebuggingEnabled,
+                onToggle = { checked ->
+                    WebView.setWebContentsDebuggingEnabled(checked)
+                    updatePref { preferences.setWebDebuggingEnabled(checked) }
+                }
+            ),
+            SettingRow.ActionRow(
+                id = "dev_runtime_info",
+                title = getString(R.string.dev_runtime_info),
+                summary = getString(R.string.dev_runtime_info_desc),
+                onClick = { showRuntimeDiagnosticsDialog(snapshot) },
+                showChevron = true
+            )
+        )
+        return rows
+    }
+
+    private fun showRuntimeDiagnosticsDialog(snapshot: BrowserSettingsSnapshot) {
+        lifecycleScope.launch {
+            val report = withContext(Dispatchers.IO) {
+                val bookmarkCount = runCatching { database.bookmarkDao().getAllItems().size }.getOrDefault(-1)
+                val historyCount = runCatching { database.historyDao().count() }.getOrDefault(-1)
+                val tabCount = runCatching { database.tabDao().getAll().size }.getOrDefault(-1)
+                val siteConfCount = runCatching { siteConfDao.getAll().size }.getOrDefault(-1)
+                val scriptCount = runCatching { database.userScriptDao().getAllScripts().size }.getOrDefault(-1)
+                val passCount = runCatching { database.passwordDao().getAll().size }.getOrDefault(-1)
+                val downloadCount = runCatching { database.downloadDao().observeTasks().first().size }.getOrDefault(-1)
+                val searchHistorySize = runCatching { searchHistoryStore.count() }.getOrDefault(-1)
+
+                val runtime = Runtime.getRuntime()
+                val usedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+                val maxMb = runtime.maxMemory() / (1024 * 1024)
+                val features = listOf(
+                    WebViewFeature.DOCUMENT_START_SCRIPT,
+                    WebViewFeature.MULTI_PROFILE,
+                    WebViewFeature.ALGORITHMIC_DARKENING,
+                    WebViewFeature.FORCE_DARK,
+                    WebViewFeature.FORCE_DARK_STRATEGY,
+                    WebViewFeature.VISUAL_STATE_CALLBACK,
+                    WebViewFeature.PROXY_OVERRIDE
+                )
+
+                val kernelSummary = cachedWebViewKernelSummary
+                    ?: WebViewKernelInfo.resolve(this@SettingsActivity).also {
+                        cachedWebViewKernelSummary = it
+                    }
+                buildString {
+                    appendLine("=== 构建与设备 ===")
+                    appendLine("版本: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) / ${if (BuildConfig.DEBUG) "Debug" else "Release"}")
+                    appendLine("Android: ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})")
+                    appendLine("ABI: ${Build.SUPPORTED_ABIS.joinToString(", ")}")
+                    appendLine("堆内存: ${usedMb} MB / ${maxMb} MB")
+                    appendLine()
+                    appendLine("=== WebView ===")
+                    appendLine("内核: $kernelSummary")
+                    features.forEach { flag ->
+                        val supported = runCatching { WebViewFeature.isFeatureSupported(flag) }.getOrDefault(false)
+                        appendLine("  $flag: $supported")
+                    }
+                    appendLine()
+                    appendLine("=== 数据库计数 ===")
+                    appendLine("书签: $bookmarkCount")
+                    appendLine("历史: $historyCount")
+                    appendLine("标签页(持久): $tabCount")
+                    appendLine("网站设定: $siteConfCount")
+                    appendLine("用户脚本: $scriptCount")
+                    appendLine("保存密码: $passCount")
+                    appendLine("下载任务: $downloadCount")
+                    appendLine("搜索历史: $searchHistorySize")
+                    appendLine()
+                    appendLine("=== 当前状态 ===")
+                    appendLine("主题色: ${snapshot.themeColorId}")
+                    appendLine("深色模式: ${snapshot.nightMode} (强制网页暗色: ${snapshot.forceWebDark})")
+                    appendLine("UA 模式: ${snapshot.userAgentMode} (桌面 UA: ${snapshot.desktopUserAgentMode})")
+                    appendLine("代理: ${snapshot.customProxySpec.ifBlank { "直连" }}")
+                    appendLine("测试服务: ${DebugLabServer.currentUrl() ?: "未启动"}")
+                }
+            }
+            if (isFinishing || isDestroyed) return@launch
+            val pad = (20 * resources.displayMetrics.density).toInt()
+            val textView = TextView(this@SettingsActivity).apply {
+                text = report
+                textSize = 12f
+                typeface = android.graphics.Typeface.MONOSPACE
+                setTextIsSelectable(true)
+                setPadding(pad, pad / 2, pad, pad / 2)
+            }
+            val scroll = ScrollView(this@SettingsActivity).apply { addView(textView) }
+            MaterialAlertDialogBuilder(this@SettingsActivity)
+                .setTitle(R.string.dev_runtime_info_title)
+                .setView(scroll)
+                .setNeutralButton(R.string.dev_copy_all) { _, _ ->
+                    val cm = getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("Hoshimi Diagnostics", report))
+                    Toast.makeText(this@SettingsActivity, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+                }
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
     }
 
     private fun buildAboutRows(): List<SettingRow> {
@@ -1112,6 +1464,38 @@ class SettingsActivity : FragmentActivity() {
         }
     }
 
+    private fun showDesktopUserAgentDialog(
+        snapshot: BrowserSettingsSnapshot,
+        desktopUaOptions: List<Pair<String, String>>
+    ) {
+        val currentIdx = desktopUaOptions.indexOfFirst { it.first == snapshot.desktopUserAgentMode }.coerceAtLeast(0)
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            titleRes = R.string.settings_desktop_ua_title,
+            options = desktopUaOptions.map { it.second },
+            selectedIndex = currentIdx
+        ) { which ->
+            val chosen = desktopUaOptions[which].first
+            if (chosen == BrowserSettingsSnapshot.DESKTOP_UA_CUSTOM) {
+                showTextInputDialog(
+                    titleRes = R.string.settings_desktop_ua_title,
+                    hint = getString(R.string.settings_ua_custom_hint),
+                    initialValue = snapshot.customDesktopUserAgent
+                ) { value ->
+                    updatePref {
+                        preferences.setCustomDesktopUserAgent(value)
+                        preferences.setDesktopUserAgentMode(
+                            if (value.isBlank()) BrowserSettingsSnapshot.DESKTOP_UA_LINUX_CHROME
+                            else BrowserSettingsSnapshot.DESKTOP_UA_CUSTOM
+                        )
+                    }
+                }
+            } else {
+                updatePref { preferences.setDesktopUserAgentMode(chosen) }
+            }
+        }
+    }
+
     private fun showHomePageDialog(
         snapshot: BrowserSettingsSnapshot,
         homeOptions: List<Pair<String, String>>
@@ -1207,6 +1591,8 @@ class SettingsActivity : FragmentActivity() {
         BrowserSettingsSnapshot.CLEAR_COOKIES to getString(R.string.settings_clear_opt_cookies),
         BrowserSettingsSnapshot.CLEAR_STORAGE to getString(R.string.settings_clear_opt_storage),
         BrowserSettingsSnapshot.CLEAR_HISTORY to getString(R.string.settings_clear_opt_history),
+        BrowserSettingsSnapshot.CLEAR_SEARCH_HISTORY to getString(R.string.settings_clear_opt_search_history),
+        BrowserSettingsSnapshot.CLEAR_FAVICONS to getString(R.string.settings_clear_opt_favicons),
         BrowserSettingsSnapshot.CLEAR_PASSWORDS to getString(R.string.settings_clear_opt_passwords)
     )
 
@@ -1217,28 +1603,130 @@ class SettingsActivity : FragmentActivity() {
 
     private fun showClearDataDialog() {
         val items = clearItems()
+        val ranges = listOf(
+            ClearTimeRange.LAST_HOUR to getString(R.string.clear_range_last_hour),
+            ClearTimeRange.TODAY to getString(R.string.clear_range_today),
+            ClearTimeRange.TODAY_AND_YESTERDAY to getString(R.string.clear_range_today_and_yesterday),
+            ClearTimeRange.LAST_7_DAYS to getString(R.string.clear_range_last_7_days),
+            ClearTimeRange.ALL_TIME to getString(R.string.clear_range_all_time)
+        )
+        var selectedRangeIdx = ranges.lastIndex
         val defaultMask = BrowserSettingsSnapshot.CLEAR_CACHE or BrowserSettingsSnapshot.CLEAR_HISTORY
-        val checked = BooleanArray(items.size) { i -> (defaultMask and items[i].first) != 0 }
-        MaterialDialogChoices.showMultiChoice(
-            context = this,
-            titleRes = R.string.settings_clear_data,
-            options = items.map { it.second },
-            checked = checked
-        ) { result ->
-            var mask = 0
-            items.forEachIndexed { idx, pair -> if (result[idx]) mask = mask or pair.first }
-            if (mask != 0) {
-                lifecycleScope.launch {
-                    browserDataCleaner.clear(mask) {
-                        WebView(this@SettingsActivity).apply {
-                            clearCache(true)
-                            destroy()
-                        }
-                    }
-                    Toast.makeText(this@SettingsActivity, R.string.settings_clear_done_toast, Toast.LENGTH_SHORT).show()
+        val state = BooleanArray(items.size) { i -> (defaultMask and items[i].first) != 0 }
+
+        val density = resources.displayMetrics.density
+        val padH = (24 * density).toInt()
+        val padV = (8 * density).toInt()
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, padV, 0, padV / 2)
+        }
+        val rangeValue = TextView(this).apply {
+            text = ranges[selectedRangeIdx].second
+            setTextAppearance(R.style.TextAppearance_Hoshimi_BodyMedium)
+            setTextColor(io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors.primary(this@SettingsActivity))
+        }
+        val rangeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            minimumHeight = (52 * density).toInt()
+            setPadding(padH, 0, padH, 0)
+            val tv = android.util.TypedValue()
+            if (theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
+                setBackgroundResource(tv.resourceId)
+            }
+            addView(
+                TextView(this@SettingsActivity).apply {
+                    text = getString(R.string.settings_clear_time_range)
+                    setTextAppearance(R.style.TextAppearance_Hoshimi_BodyLarge)
+                },
+                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            )
+            addView(rangeValue)
+            setOnClickListener {
+                MaterialDialogChoices.showSingleChoice(
+                    context = this@SettingsActivity,
+                    titleRes = R.string.settings_clear_time_range,
+                    options = ranges.map { it.second },
+                    selectedIndex = selectedRangeIdx
+                ) { which ->
+                    selectedRangeIdx = which
+                    rangeValue.text = ranges[which].second
                 }
             }
         }
+        root.addView(rangeRow)
+        val divider = View(this).apply {
+            setBackgroundColor(ContextCompat.getColor(this@SettingsActivity, R.color.md_theme_outlineVariant))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                (1 * density).toInt().coerceAtLeast(1)
+            ).apply {
+                setMargins(padH, (4 * density).toInt(), padH, (4 * density).toInt())
+            }
+        }
+        root.addView(divider)
+
+        items.forEachIndexed { idx, (_, label) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                minimumHeight = (48 * density).toInt()
+                setPadding(padH, 0, padH, 0)
+                val tv = android.util.TypedValue()
+                if (theme.resolveAttribute(android.R.attr.selectableItemBackground, tv, true)) {
+                    setBackgroundResource(tv.resourceId)
+                }
+            }
+            val cb = MaterialCheckBox(this).apply {
+                isChecked = state[idx]
+                isClickable = false
+                isFocusable = false
+                minWidth = 0
+                minHeight = 0
+                minimumWidth = 0
+                minimumHeight = 0
+            }
+            val labelTv = TextView(this).apply {
+                text = label
+                setTextAppearance(R.style.TextAppearance_Hoshimi_BodyLarge)
+                setPadding((12 * density).toInt(), 0, 0, 0)
+            }
+            row.addView(cb)
+            row.addView(labelTv, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            row.setOnClickListener {
+                state[idx] = !state[idx]
+                cb.isChecked = state[idx]
+            }
+            root.addView(row)
+        }
+
+        val scroll = ScrollView(this).apply { addView(root) }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_clear_data)
+            .setView(scroll)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                var mask = 0
+                items.forEachIndexed { idx, pair -> if (state[idx]) mask = mask or pair.first }
+                if (mask != 0) {
+                    val chosenRange = ranges[selectedRangeIdx].first
+                    lifecycleScope.launch {
+                        browserDataCleaner.clear(mask, timeRange = chosenRange) {
+                            WebView(this@SettingsActivity).apply {
+                                clearCache(true)
+                                destroy()
+                            }
+                        }
+                        if ((mask and BrowserSettingsSnapshot.CLEAR_SEARCH_HISTORY) != 0) {
+                            searchHistoryCount = searchHistoryStore.count()
+                            latestSnapshot?.let { rebuildModels(it); renderVisibleRows() }
+                        }
+                        Toast.makeText(this@SettingsActivity, R.string.settings_clear_done_toast, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun showClearOnExitDialog(currentMask: Int) {

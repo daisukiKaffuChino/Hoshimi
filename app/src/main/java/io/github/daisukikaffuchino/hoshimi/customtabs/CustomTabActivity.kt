@@ -10,6 +10,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -17,6 +18,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -39,6 +41,7 @@ import io.github.daisukikaffuchino.hoshimi.databinding.ActivityCustomTabBinding
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
+import io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -57,6 +60,14 @@ class CustomTabActivity : FragmentActivity() {
 
     private lateinit var binding: ActivityCustomTabBinding
     private var webView: HoshimiWebView? = null
+    private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
+    private val fileChooserLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val callback = pendingFilePathCallback
+        pendingFilePathCallback = null
+        callback?.onReceiveValue(WebFileChooserHelper.extractResultUris(result.resultCode, result.data))
+    }
     @Volatile
     private var currentUrl: String = ""
     @Volatile
@@ -113,6 +124,8 @@ class CustomTabActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
+        pendingFilePathCallback?.onReceiveValue(null)
+        pendingFilePathCallback = null
         webView?.let { wv ->
             binding.customTabWebContainer.removeView(wv)
             wv.destroy()
@@ -262,6 +275,34 @@ class CustomTabActivity : FragmentActivity() {
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 if (!title.isNullOrBlank()) binding.customTabTitle.text = title
+            }
+
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                val callback = filePathCallback ?: return false
+                pendingFilePathCallback?.onReceiveValue(null)
+                pendingFilePathCallback = callback
+                val allowMultiple = fileChooserParams?.mode == FileChooserParams.MODE_OPEN_MULTIPLE
+                val chooserIntent = WebFileChooserHelper.buildChooserIntent(
+                    acceptTypes = fileChooserParams?.acceptTypes,
+                    allowMultiple = allowMultiple
+                )
+                return runCatching {
+                    fileChooserLauncher.launch(chooserIntent)
+                    true
+                }.getOrElse {
+                    pendingFilePathCallback?.onReceiveValue(null)
+                    pendingFilePathCallback = null
+                    Toast.makeText(
+                        this@CustomTabActivity,
+                        R.string.file_chooser_unavailable_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    true
+                }
             }
         }
         binding.customTabWebContainer.addView(

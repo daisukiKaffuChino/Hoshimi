@@ -2,7 +2,9 @@ package io.github.daisukikaffuchino.hoshimi.site
 
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SiteConfDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SiteConfEntity
+import io.github.daisukikaffuchino.hoshimi.data.model.CookiePolicy
 import io.github.daisukikaffuchino.hoshimi.data.model.SiteConfig
+import io.github.daisukikaffuchino.hoshimi.data.model.SitePermissionMode
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -59,7 +61,7 @@ class SiteConfigRepositoryUpdateTest {
         val domain = "Example.COM"
 
         repo.updateOverride(domain) { (it ?: SiteConfig(enabled = true)).copy(enabled = true, javascript = false) }
-        repo.updateOverride(domain) { (it ?: SiteConfig(enabled = true)).copy(enabled = true, cookies = false) }
+        repo.updateOverride(domain) { (it ?: SiteConfig(enabled = true)).copy(enabled = true, cookies = CookiePolicy.BLOCK) }
         repo.updateOverride(domain) { (it ?: SiteConfig(enabled = true)).copy(enabled = true, images = false) }
         repo.updateOverride(domain) { (it ?: SiteConfig(enabled = true)).copy(enabled = true, desktopMode = true) }
 
@@ -67,7 +69,7 @@ class SiteConfigRepositoryUpdateTest {
         assertNotNull(stored)
         assertTrue(stored!!.enabled)
         assertEquals(false, stored.javascript)
-        assertEquals(false, stored.cookies)
+        assertEquals(CookiePolicy.BLOCK, stored.cookies)
         assertEquals(false, stored.images)
         assertEquals(true, stored.desktopMode)
 
@@ -83,12 +85,12 @@ class SiteConfigRepositoryUpdateTest {
 
         val jobs = listOf(
             async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, javascript = false) } },
-            async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, cookies = false) } },
+            async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, cookies = CookiePolicy.BLOCK_THIRD_PARTY) } },
             async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, images = false) } },
             async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, desktopMode = true) } },
             async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, popups = true) } },
-            async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, pageRedirection = false) } },
-            async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, openApp = false) } },
+            async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, pageRedirection = SitePermissionMode.BLOCK) } },
+            async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, openApp = SitePermissionMode.ASK) } },
             async { repo.updateOverride(domain) { (it ?: SiteConfig()).copy(enabled = true, textSize = 140) } }
         )
         jobs.awaitAll()
@@ -97,12 +99,12 @@ class SiteConfigRepositoryUpdateTest {
         assertNotNull(result)
         assertTrue(result!!.enabled)
         assertEquals(false, result.javascript)
-        assertEquals(false, result.cookies)
+        assertEquals(CookiePolicy.BLOCK_THIRD_PARTY, result.cookies)
         assertEquals(false, result.images)
         assertEquals(true, result.desktopMode)
         assertEquals(true, result.popups)
-        assertEquals(false, result.pageRedirection)
-        assertEquals(false, result.openApp)
+        assertEquals(SitePermissionMode.BLOCK, result.pageRedirection)
+        assertEquals(SitePermissionMode.ASK, result.openApp)
         assertEquals(140, result.textSize)
     }
 
@@ -121,11 +123,11 @@ class SiteConfigRepositoryUpdateTest {
         assertNull(dao.getByDomain("example.com"))
 
         repo.updateOverride("example.com") {
-            (it ?: SiteConfig()).copy(enabled = true, cookies = false)
+            (it ?: SiteConfig()).copy(enabled = true, cookies = CookiePolicy.BLOCK)
         }
         val fresh = repo.getOverrideSync("example.com")
         assertNotNull(fresh)
-        assertEquals(false, fresh!!.cookies)
+        assertEquals(CookiePolicy.BLOCK, fresh!!.cookies)
         assertNull(fresh.javascript)
         assertNull(fresh.textSize)
     }

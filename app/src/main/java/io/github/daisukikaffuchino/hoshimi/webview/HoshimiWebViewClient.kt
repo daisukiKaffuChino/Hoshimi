@@ -3,6 +3,7 @@ package io.github.daisukikaffuchino.hoshimi.webview
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
+import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.WebResourceError
@@ -13,10 +14,12 @@ import android.webkit.WebViewClient
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockResourceType
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockRuleEngine
+import io.github.daisukikaffuchino.hoshimi.data.model.SitePermissionMode
 import io.github.daisukikaffuchino.hoshimi.internal.InternalAssetHandler
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
 import io.github.daisukikaffuchino.hoshimi.network.NetworkLogStore
 import io.github.daisukikaffuchino.hoshimi.site.EffectiveSiteConfig
+import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptHeaderParser
 
 interface HoshimiWebViewCallbacks {
@@ -26,9 +29,26 @@ interface HoshimiWebViewCallbacks {
     fun onPageFinished(view: HoshimiWebView, url: String)
     fun onPageError(view: HoshimiWebView, url: String, errorCode: Int, description: String)
     fun onSslError(view: HoshimiWebView, handler: SslErrorHandler, error: SslError): Boolean = false
+    fun onHttpAuthRequest(
+        view: HoshimiWebView,
+        handler: HttpAuthHandler,
+        host: String,
+        realm: String
+    ): Boolean = false
+    fun onCrossOriginRedirectRequested(
+        view: HoshimiWebView,
+        targetUri: Uri,
+        sourceUrl: String
+    ): Boolean = false
     fun onSubresourceRequested(view: HoshimiWebView, url: String) {}
     fun onUserScriptInstallRequested(url: String) {}
-    fun onExternalSchemeRequested(uri: Uri): Boolean
+    fun onExternalSchemeRequested(
+        view: HoshimiWebView?,
+        currentPageUrl: String,
+        uri: Uri,
+        isForMainFrame: Boolean,
+        hasGesture: Boolean
+    ): Boolean
     fun onRenderProcessGone(
         view: HoshimiWebView,
         didCrash: Boolean,
@@ -117,9 +137,28 @@ class HoshimiWebViewClient(
                 callbacks.onUserScriptInstallRequested(uri.toString())
                 return true
             }
-            // Respect per-site PageRedirection toggle on non-gesture redirects.
-            if (request.isRedirect && !request.hasGesture() && currentConfig?.pageRedirection == false) {
-                return true
+            // Respect per-site three-state PageRedirection policy on non-gesture redirects.
+            if (request.isRedirect && !request.hasGesture() && (scheme == "http" || scheme == "https")) {
+                val redirectMode = currentConfig?.pageRedirection ?: SitePermissionMode.ALLOW
+                if (redirectMode == SitePermissionMode.BLOCK) {
+                    return true
+                }
+                if (redirectMode == SitePermissionMode.ASK) {
+                    val sourceUrl = view.url.orEmpty()
+                    val currentHost = SiteSettingsResolver.extractDomain(sourceUrl)
+                    val targetHost = SiteSettingsResolver.extractDomain(uri.toString())
+                    val isCrossOrigin = currentHost != null &&
+                        targetHost != null &&
+                        !currentHost.equals(targetHost, ignoreCase = true)
+                    if (isCrossOrigin) {
+                        val hoshimiView = view as? HoshimiWebView
+                        if (hoshimiView != null &&
+                            callbacks.onCrossOriginRedirectRequested(hoshimiView, uri, sourceUrl)
+                        ) {
+                            return true
+                        }
+                    }
+                }
             }
             if (request.isForMainFrame && (scheme == "http" || scheme == "https")) {
                 (view as? HoshimiWebView)?.let { hoshimiView ->
@@ -129,11 +168,17 @@ class HoshimiWebViewClient(
             return false
         }
 
-        // Respect per-site OpenApp toggle for external app schemes (intent://, tel:, custom apps).
-        if (currentConfig?.openApp == false) {
+        // Respect per-site three-state OpenApp policy for external app schemes (intent://, tel:, etc.).
+        if ((currentConfig?.openApp ?: SitePermissionMode.ASK) == SitePermissionMode.BLOCK) {
             return true
         }
-        return callbacks.onExternalSchemeRequested(uri)
+        return callbacks.onExternalSchemeRequested(
+            view = view as? HoshimiWebView,
+            currentPageUrl = view.url.orEmpty(),
+            uri = uri,
+            isForMainFrame = request.isForMainFrame,
+            hasGesture = request.hasGesture()
+        )
     }
 
     override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
@@ -184,6 +229,22 @@ class HoshimiWebViewClient(
         }
         val hoshimiView = view as? HoshimiWebView
         if (hoshimiView != null && error != null && callbacks.onSslError(hoshimiView, handler, error)) {
+            return
+        }
+        handler.cancel()
+    }
+
+    override fun onReceivedHttpAuthRequest(
+        view: WebView?,
+        handler: HttpAuthHandler?,
+        host: String?,
+        realm: String?
+    ) {
+        if (handler == null) return
+        val hoshimiView = view as? HoshimiWebView
+        if (hoshimiView != null &&
+            callbacks.onHttpAuthRequest(hoshimiView, handler, host.orEmpty(), realm.orEmpty())
+        ) {
             return
         }
         handler.cancel()

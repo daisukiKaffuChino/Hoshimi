@@ -15,6 +15,7 @@ enum class OmniboxSuggestionKind {
     OPEN_TAB,
     BOOKMARK,
     HISTORY,
+    SEARCH_HISTORY,
     SEARCH
 }
 
@@ -30,7 +31,8 @@ data class OmniboxSuggestion(
 
 class OmniboxSuggestionAdapter(
     private val onSelect: (OmniboxSuggestion) -> Unit,
-    private val onFill: (OmniboxSuggestion) -> Unit
+    private val onFill: (OmniboxSuggestion) -> Unit,
+    private val onLongPress: (OmniboxSuggestion) -> Unit = {}
 ) : ListAdapter<OmniboxSuggestion, OmniboxSuggestionAdapter.Holder>(Diff) {
 
     private var isIncognitoStyle: Boolean = false
@@ -65,7 +67,7 @@ class OmniboxSuggestionAdapter(
             val iconRes = when (item.kind) {
                 OmniboxSuggestionKind.OPEN_TAB -> R.drawable.ic_sym_open_in_new
                 OmniboxSuggestionKind.BOOKMARK -> R.drawable.ic_sym_bookmark
-                OmniboxSuggestionKind.HISTORY -> R.drawable.ic_sym_history
+                OmniboxSuggestionKind.HISTORY, OmniboxSuggestionKind.SEARCH_HISTORY -> R.drawable.ic_sym_history
                 OmniboxSuggestionKind.SEARCH -> R.drawable.ic_sym_search
             }
             binding.omniboxItemIcon.setImageResource(iconRes)
@@ -84,6 +86,20 @@ class OmniboxSuggestionAdapter(
                 val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
                     onSelect(getItem(pos))
+                }
+            }
+            binding.root.setOnLongClickListener {
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    val current = getItem(pos)
+                    if (current.kind == OmniboxSuggestionKind.SEARCH_HISTORY) {
+                        onLongPress(current)
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
                 }
             }
             binding.omniboxItemFill.setOnClickListener {

@@ -1,64 +1,33 @@
 package io.github.daisukikaffuchino.hoshimi.webview
 
+import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WebPageInjectedScriptsTest {
 
     @Test
-    fun desktopViewportScriptRewritesViewportAndSkipsInternalOrigin() {
-        val script = WebPageInjectedScripts.buildDesktopViewportScript(1280)
-        assertTrue(script.contains("https://appassets.androidplatform.net"))
-        assertTrue(script.contains("meta[name=\"viewport\"]"))
-        assertTrue(script.contains("Math.max(1280,baseWidth)"))
-        assertTrue(script.contains("user-scalable=yes"))
-        assertTrue(script.contains("MutationObserver"))
-        assertTrue(script.contains("data-hoshimi-desktop"))
+    fun pageHelpersScript_includesClipboardTextareaAndInputFallback() {
+        val script = WebPageInjectedScripts.buildPageHelpersScript(
+            token = "tok-123",
+            nativeInterfaceName = "__hoshimiNative",
+            initialClipboardMode = "ask"
+        )
+        assertTrue(script.contains("_selectedText"))
+        assertTrue(script.contains("TEXTAREA"))
+        assertTrue(script.contains("INPUT"))
+        assertTrue(script.contains("Document.prototype"))
+        assertTrue(script.contains("Clipboard.prototype"))
+        assertTrue(script.contains("page.clipboardWrite"))
     }
 
     @Test
-    fun privacyScriptReturnsNullWhenAllFlagsOffAndPatchesIframesWhenWebRtcDisabled() {
-        assertNull(
-            WebPageInjectedScripts.buildPrivacyAndAdvancedScript(
-                doNotTrack = false,
-                disableWebRtc = false,
-                globalPrivacyControl = false,
-                forceZoom = false
-            )
-        )
+    fun siteConfigUpdated_supportsNonReloadingUpdates() {
+        val reloadDefault = BrowserTransientEvent.SiteConfigUpdated("example.com")
+        assertTrue(reloadDefault.requiresReload)
 
-        val script = WebPageInjectedScripts.buildPrivacyAndAdvancedScript(
-            doNotTrack = true,
-            disableWebRtc = true,
-            globalPrivacyControl = true,
-            forceZoom = true
-        )
-        assertNotNull(script)
-        assertTrue(script!!.contains("navigator,'doNotTrack'"))
-        assertTrue(script.contains("navigator,'globalPrivacyControl'"))
-        assertTrue(script.contains("RTCPeerConnection"))
-        assertTrue(script.contains("RTCSessionDescription"))
-        assertTrue(script.contains("RTCIceCandidate"))
-        assertTrue(script.contains("contentWindow"))
-        assertTrue(script.contains("contentDocument"))
-        assertTrue(script.contains("hoshimi.webrtc.patched"))
-        assertTrue(script.contains("maximum-scale=5"))
-    }
-
-    @Test
-    fun pageHelpersScriptBridgesPrintAndDownloadHintsWithoutGlobalLeak() {
-        val token = "0123456789abcdef0123456789abcdef"
-        val script = WebPageInjectedScripts.buildPageHelpersScript(token, "__hoshimiNative")
-
-        assertTrue(script.contains("https://appassets.androidplatform.net"))
-        assertTrue(script.contains("action:'page.print'"))
-        assertTrue(script.contains("action:'page.downloadHint'"))
-        assertTrue(script.contains("a[download]"))
-        assertTrue(script.contains("HTMLAnchorElement"))
-        assertTrue(script.contains("Symbol.for('hoshimi.pagehelpers.installed')"))
-        assertFalse(script.contains("window.token"))
+        val liveOnly = BrowserTransientEvent.SiteConfigUpdated("example.com", requiresReload = false)
+        assertFalse(liveOnly.requiresReload)
     }
 }

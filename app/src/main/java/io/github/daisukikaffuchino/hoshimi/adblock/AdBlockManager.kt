@@ -7,13 +7,17 @@ import io.github.daisukikaffuchino.hoshimi.bridge.BridgeBootstrapScript
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SettingRecordDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -25,6 +29,7 @@ import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -48,6 +53,7 @@ data class SubscriptionSyncSummary(
 @Singleton
 class AdBlockManager @Inject constructor(
     @param:ApplicationContext private val context: Context,
+    private val preferences: BrowserPreferences,
     private val settingRecordDao: SettingRecordDao,
     private val okHttpClient: OkHttpClient
 ) {
@@ -63,10 +69,16 @@ class AdBlockManager @Inject constructor(
     val totalBlockedSession: StateFlow<Int> = _totalBlockedSession.asStateFlow()
 
     private val blockedByTab = ConcurrentHashMap<String, AtomicInteger>()
+    private val pendingBlockedDelta = AtomicLong(0L)
+    private val pendingSavedBytesDelta = AtomicLong(0L)
+    private val flushLock = Any()
+    @Volatile
+    private var statsFlushJob: Job? = null
 
     init {
         scope.launch {
             reloadRules()
+            maybeAutoSyncSubscriptions()
         }
     }
 
@@ -88,8 +100,37 @@ class AdBlockManager @Inject constructor(
             if (tabId != null) {
                 blockedByTab.computeIfAbsent(tabId) { AtomicInteger(0) }.incrementAndGet()
             }
+            recordBlockedMetrics(resourceType)
         }
         return blocked
+    }
+
+    private fun recordBlockedMetrics(resourceType: Int) {
+        pendingBlockedDelta.incrementAndGet()
+        pendingSavedBytesDelta.addAndGet(AdBlockRuleEngine.estimateSavedBytesForResourceType(resourceType))
+        synchronized(flushLock) {
+            if (statsFlushJob?.isActive == true) return
+            statsFlushJob = scope.launch {
+                delay(STATS_FLUSH_DEBOUNCE_MS)
+                flushDeltasNow()
+            }
+        }
+    }
+
+    fun flushPendingStats() {
+        synchronized(flushLock) {
+            statsFlushJob?.cancel()
+            statsFlushJob = null
+        }
+        scope.launch { flushDeltasNow() }
+    }
+
+    private suspend fun flushDeltasNow() {
+        val count = pendingBlockedDelta.getAndSet(0L)
+        val bytes = pendingSavedBytesDelta.getAndSet(0L)
+        if (count > 0L || bytes > 0L) {
+            runCatching { preferences.incrementAdBlockStats(count, bytes) }
+        }
     }
 
     fun blockedCountForTab(tabId: String): Int = blockedByTab[tabId]?.get() ?: 0
@@ -194,11 +235,14 @@ class AdBlockManager @Inject constructor(
 
     suspend fun reloadRules() = withContext(Dispatchers.IO) {
         val sources = ArrayList<String>()
+        val settings = preferences.settingsFlow.first()
 
-        // 1. Built-in clean-room baseline list
-        runCatching {
-            context.assets.open(BASELINE_ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
-        }.onSuccess { sources += it }
+        // 1. Built-in clean-room baseline list (optional toggle)
+        if (settings.adBlockBuiltInEnabled) {
+            runCatching {
+                context.assets.open(BASELINE_ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }.onSuccess { sources += it }
+        }
 
         // 2. Enabled remote subscriptions cached on disk
         val subscriptions = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION)
@@ -280,6 +324,28 @@ class AdBlockManager @Inject constructor(
             existing.forEach { settingRecordDao.deleteById(it.id) }
         }
         reloadRules()
+    }
+
+    suspend fun replaceAllCustomRules(lines: List<String>): Int {
+        val cleaned = lines.map { it.trim() }.filter { it.isNotEmpty() }
+        val now = System.currentTimeMillis()
+        withContext(Dispatchers.IO) {
+            val existing = settingRecordDao.getByType(TYPE_ADBLOCK_CUSTOM_RULE)
+            existing.forEach { settingRecordDao.deleteById(it.id) }
+            cleaned.forEach { rule ->
+                settingRecordDao.upsert(
+                    SettingRecordEntity(
+                        title = rule.take(48),
+                        content = rule,
+                        type = TYPE_ADBLOCK_CUSTOM_RULE,
+                        createdAt = now,
+                        updatedAt = now
+                    )
+                )
+            }
+        }
+        reloadRules()
+        return cleaned.size
     }
 
     suspend fun addSubscription(title: String, url: String): Long {
@@ -368,10 +434,24 @@ class AdBlockManager @Inject constructor(
                 SyncOutcome.FAILED -> failed++
             }
         }
+        preferences.setAdBlockLastAutoSyncMs(System.currentTimeMillis())
         if (updated > 0) {
             reloadRules()
         }
         SubscriptionSyncSummary(updated, notModified, failed)
+    }
+
+    private suspend fun maybeAutoSyncSubscriptions() {
+        val settings = preferences.settingsFlow.first()
+        val days = settings.adBlockAutoUpdateDays
+        if (days <= 0) return
+        val intervalMs = days.toLong() * 24L * 60L * 60L * 1000L
+        val now = System.currentTimeMillis()
+        if (now - settings.adBlockLastAutoSyncMs < intervalMs) return
+        val hasEnabledSubs = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION)
+            .any { (it.flag and FLAG_DISABLED) == 0 }
+        if (!hasEnabledSubs) return
+        runCatching { syncAllSubscriptions() }
     }
 
     private suspend fun syncSubscriptionById(id: Long) = withContext(Dispatchers.IO) {
@@ -449,6 +529,7 @@ class AdBlockManager @Inject constructor(
 
     companion object {
         private const val MAX_SUB_BYTES = 16 * 1024 * 1024
+        private const val STATS_FLUSH_DEBOUNCE_MS = 2_000L
         const val RESULT_DUPLICATE = -2L
         const val TYPE_ADBLOCK_SUBSCRIPTION = 10
         const val TYPE_ADBLOCK_CUSTOM_RULE = 11

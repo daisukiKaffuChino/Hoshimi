@@ -6,6 +6,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import io.github.daisukikaffuchino.hoshimi.data.model.CookiePolicy
 
 /**
  * Applies [EffectiveSiteConfig] live to a [WebView]'s `WebSettings` and its profile-scoped
@@ -48,8 +49,8 @@ object SiteConfigApplier {
             } else {
                 CookieManager.getInstance()
             }
-            cookieManager.setAcceptCookie(config.cookies)
-            cookieManager.setAcceptThirdPartyCookies(webView, config.cookies)
+            cookieManager.setAcceptCookie(config.cookies != CookiePolicy.BLOCK)
+            cookieManager.setAcceptThirdPartyCookies(webView, config.cookies == CookiePolicy.ALLOW)
         }
     }
 }

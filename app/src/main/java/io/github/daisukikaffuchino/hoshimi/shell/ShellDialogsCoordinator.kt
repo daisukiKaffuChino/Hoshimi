@@ -4,6 +4,7 @@ import android.app.Dialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.http.SslError
 import android.text.SpannableString
@@ -12,14 +13,23 @@ import android.text.TextPaint
 import android.text.format.Formatter
 import android.text.method.LinkMovementMethod
 import android.text.style.ClickableSpan
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.SslErrorHandler
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
@@ -37,6 +47,7 @@ import io.github.daisukikaffuchino.hoshimi.download.MediaSniffer
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
+import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.pass.DeviceAuthHelper
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
@@ -45,8 +56,10 @@ import io.github.daisukikaffuchino.hoshimi.data.model.SiteConfig
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
+import io.github.daisukikaffuchino.hoshimi.tabs.WebLongPressTarget
 import io.github.daisukikaffuchino.hoshimi.tools.ImageSearchEngine
 import io.github.daisukikaffuchino.hoshimi.tools.PageToolsController
+import io.github.daisukikaffuchino.hoshimi.tools.WebImageToolsHelper
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
@@ -60,6 +73,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import java.io.File
 
 /**
  * Coordinates secondary browser dialogs and progressive page translation state on behalf of
@@ -77,6 +92,7 @@ class ShellDialogsCoordinator(
     private val mediaSniffer: MediaSniffer,
     private val pageToolsController: PageToolsController,
     private val webPageTranslator: WebPageTranslator,
+    private val webImageToolsHelper: WebImageToolsHelper,
     private val passwordVaultRepository: PasswordVaultRepository,
     private val sslErrorSessionStore: SslErrorSessionStore,
     private val tabManagerProvider: () -> TabManager,
@@ -133,8 +149,12 @@ class ShellDialogsCoordinator(
         val uaOptions = listOf(
             BrowserSettingsSnapshot.UA_DEFAULT to activity.getString(R.string.settings_ua_default),
             BrowserSettingsSnapshot.UA_ANDROID to activity.getString(R.string.settings_ua_android),
+            BrowserSettingsSnapshot.UA_ANDROID_TABLET to activity.getString(R.string.settings_ua_android_tablet),
             BrowserSettingsSnapshot.UA_IPHONE to activity.getString(R.string.settings_ua_iphone),
+            BrowserSettingsSnapshot.UA_IPAD to activity.getString(R.string.settings_ua_ipad),
             BrowserSettingsSnapshot.UA_DESKTOP to activity.getString(R.string.settings_ua_desktop),
+            BrowserSettingsSnapshot.UA_MACOS to activity.getString(R.string.settings_ua_macos),
+            BrowserSettingsSnapshot.UA_WINDOWS_IE to activity.getString(R.string.settings_ua_windows_ie),
             BrowserSettingsSnapshot.UA_CUSTOM to activity.getString(R.string.settings_ua_custom)
         )
         val currentIdx = uaOptions.indexOfFirst { it.first == settings.userAgentMode }.coerceAtLeast(0)
@@ -584,62 +604,447 @@ class ShellDialogsCoordinator(
             .show()
     }
 
-    fun showImageLongPressDialog(imageUrl: String) {
-        val options = arrayOf(
-            activity.getString(R.string.img_action_save),
-            activity.getString(R.string.img_action_view),
-            activity.getString(R.string.img_action_copy_url),
-            activity.getString(R.string.img_action_share),
-            activity.getString(R.string.img_action_block),
-            activity.getString(R.string.img_action_search)
-        )
-        MaterialAlertDialogBuilder(activity)
-            .setTitle(R.string.img_menu_title)
-            .setItems(options) { _, which ->
-                when (which) {
-                    0 -> {
-                        val fileName = ChunkPlanner.resolveFileName(imageUrl, null, "image/*")
-                        activity.lifecycleScope.launch {
-                            downloadCoordinator.enqueue(
-                                url = imageUrl,
-                                suggestedName = fileName,
-                                mimeType = "image/*",
-                                headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.isHttpOrHttpsUrl() }
-                            )
-                            DownloadSnackbarHelper.showDownloadStarted(activity, fileName)
-                        }
+    fun showWebLongPressDialog(target: WebLongPressTarget) {
+        val linkUrl = target.linkUrl
+            ?.takeIf { it.isNotBlank() && !it.startsWith("javascript:", ignoreCase = true) }
+        val isHttpLink = linkUrl != null && linkUrl.isHttpOrHttpsUrl()
+        val linkText = target.linkText?.trim()?.takeIf { it.isNotEmpty() }
+        val imageUrl = target.imageUrl?.takeIf { it.isHttpOrHttpsUrl() }
+
+        val actions = ArrayList<Pair<String, () -> Unit>>()
+        val tabManager = tabManagerProvider()
+        val isIncognito = tabManager.activeTab()?.isIncognito == true
+
+        fun enqueueUrlDownload(url: String, mimeHint: String) {
+            val fileName = ChunkPlanner.resolveFileName(url, null, mimeHint.ifBlank { null })
+            activity.lifecycleScope.launch {
+                downloadCoordinator.enqueue(
+                    url = url,
+                    suggestedName = fileName,
+                    mimeType = mimeHint.ifBlank { null },
+                    headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.isHttpOrHttpsUrl() }
+                )
+                DownloadSnackbarHelper.showDownloadStarted(activity, fileName)
+            }
+        }
+
+        if (linkUrl != null) {
+            if (isHttpLink) {
+                actions.add(activity.getString(R.string.link_action_open_new_tab) to {
+                    tabManager.openNewTab(linkUrl, isIncognito = isIncognito, activate = true, insertAfterActive = true)
+                    onSyncActiveTabChrome()
+                })
+                actions.add(activity.getString(R.string.link_action_open_background) to {
+                    tabManager.openNewTab(linkUrl, isIncognito = isIncognito, activate = false, insertAfterActive = true)
+                    Toast.makeText(activity, R.string.link_opened_background_toast, Toast.LENGTH_SHORT).show()
+                    onSyncActiveTabChrome()
+                })
+            }
+            actions.add(activity.getString(R.string.link_action_copy_url) to {
+                val cm = activity.getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(ClipData.newPlainText("Link URL", linkUrl))
+                Toast.makeText(activity, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+            })
+            if (linkText != null) {
+                actions.add(activity.getString(R.string.link_action_copy_text) to {
+                    val cm = activity.getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("Link Text", linkText))
+                    Toast.makeText(activity, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+                })
+            }
+            if (isHttpLink) {
+                actions.add(activity.getString(R.string.link_action_download) to {
+                    enqueueUrlDownload(linkUrl, "")
+                })
+            }
+            actions.add(activity.getString(R.string.link_action_share) to {
+                SafeSystemLaunch.shareTextSafely(activity, linkUrl, activity.getString(R.string.link_action_share))
+            })
+            if (isHttpLink && imageUrl == null) {
+                actions.add(activity.getString(R.string.link_action_block) to {
+                    activity.lifecycleScope.launch {
+                        adBlockManager.addCustomRule(linkUrl, label = "Link block")
+                        tabManager.activeWebView()?.reload()
+                        Toast.makeText(activity, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()
                     }
-                    1 -> {
-                        val tabManager = tabManagerProvider()
-                        val isIncognito = tabManager.activeTab()?.isIncognito == true
-                        tabManager.openNewTab(
-                            imageUrl,
+                })
+            }
+        }
+
+        if (imageUrl != null) {
+            actions.add(activity.getString(R.string.img_action_save) to {
+                enqueueUrlDownload(imageUrl, "image/*")
+            })
+            actions.add(activity.getString(R.string.img_action_view) to {
+                tabManager.openNewTab(imageUrl, isIncognito = isIncognito, activate = true, insertAfterActive = true)
+                onSyncActiveTabChrome()
+            })
+            actions.add(activity.getString(R.string.img_action_gallery) to {
+                openImageGalleryMode(imageUrl, isIncognito)
+            })
+            actions.add(activity.getString(R.string.img_action_copy_image) to {
+                copyImageToClipboard(imageUrl, isIncognito)
+            })
+            actions.add(activity.getString(R.string.img_action_copy_url_image) to {
+                val cm = activity.getSystemService(ClipboardManager::class.java)
+                cm?.setPrimaryClip(ClipData.newPlainText("Image URL", imageUrl))
+                Toast.makeText(activity, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+            })
+            actions.add(activity.getString(R.string.img_action_share_image) to {
+                shareImageWithFallback(imageUrl, isIncognito)
+            })
+            actions.add(activity.getString(R.string.img_action_scan_qr) to {
+                scanQrCodeInImage(imageUrl, isIncognito)
+            })
+            actions.add(activity.getString(R.string.img_action_block) to {
+                activity.lifecycleScope.launch {
+                    adBlockManager.addCustomRule(imageUrl, label = "Image block")
+                    tabManager.activeWebView()?.reload()
+                    Toast.makeText(activity, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()
+                }
+            })
+            actions.add(activity.getString(R.string.img_action_search) to {
+                showImageSearchEngineDialog(imageUrl)
+            })
+        }
+
+        if (actions.isEmpty()) return
+        val title = linkUrl ?: activity.getString(R.string.img_menu_title)
+        MaterialAlertDialogBuilder(activity)
+            .setTitle(title)
+            .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
+                actions.getOrNull(which)?.second?.invoke()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun readCookieForImage(imageUrl: String, isIncognito: Boolean): String? {
+        if (isIncognito) return null
+        return runCatching { CookieManager.getInstance().getCookie(imageUrl) }.getOrNull()
+    }
+
+    private fun copyImageToClipboard(imageUrl: String, isIncognito: Boolean) {
+        val referer = currentPageUrlProvider()
+        val cookie = readCookieForImage(imageUrl, isIncognito)
+        val appContext = activity.applicationContext
+        activity.lifecycleScope.launch {
+            val fetched = webImageToolsHelper.fetchImageToCache(appContext, imageUrl, referer, cookie)
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            if (fetched == null) {
+                Toast.makeText(activity, R.string.img_fetch_failed_toast, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val ok = webImageToolsHelper.copyImageToClipboard(activity, fetched.first, fetched.second)
+            Toast.makeText(
+                activity,
+                if (ok) R.string.img_copied_toast else R.string.img_fetch_failed_toast,
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    private fun shareImageWithFallback(imageUrl: String, isIncognito: Boolean) {
+        val referer = currentPageUrlProvider()
+        val cookie = readCookieForImage(imageUrl, isIncognito)
+        val title = activity.getString(R.string.img_action_share_image)
+        val appContext = activity.applicationContext
+        activity.lifecycleScope.launch {
+            val fetched = webImageToolsHelper.fetchImageToCache(appContext, imageUrl, referer, cookie)
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            val shared = fetched != null && webImageToolsHelper.shareImageFile(
+                context = activity,
+                file = fetched.first,
+                mimeType = fetched.second,
+                chooserTitle = title
+            )
+            if (!shared) {
+                SafeSystemLaunch.shareTextSafely(activity, imageUrl, title)
+            }
+        }
+    }
+
+    private fun scanQrCodeInImage(imageUrl: String, isIncognito: Boolean) {
+        val referer = currentPageUrlProvider()
+        val cookie = readCookieForImage(imageUrl, isIncognito)
+        val appContext = activity.applicationContext
+        activity.lifecycleScope.launch {
+            val fetched = webImageToolsHelper.fetchImageToCache(appContext, imageUrl, referer, cookie)
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            if (fetched == null) {
+                Toast.makeText(activity, R.string.img_fetch_failed_toast, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val decoded = withContext(Dispatchers.IO) {
+                webImageToolsHelper.decodeQrCodeFromFile(fetched.first)
+            }
+            if (activity.isFinishing || activity.isDestroyed) return@launch
+            if (decoded.isNullOrBlank()) {
+                Toast.makeText(activity, R.string.scanner_no_code_found, Toast.LENGTH_SHORT).show()
+                return@launch
+            }
+            val isUrl = decoded.isHttpOrHttpsUrl()
+            val builder = MaterialAlertDialogBuilder(activity)
+                .setTitle(R.string.scanner_result_title)
+                .setMessage(decoded)
+                .setPositiveButton(
+                    if (isUrl) R.string.scanner_action_open_link else R.string.scanner_action_search
+                ) { _, _ ->
+                    val target = if (isUrl) {
+                        decoded
+                    } else {
+                        NavigationInputResolver.resolveUserInput(
+                            decoded,
+                            globalSettingsProvider().defaultSearchEngineUrl
+                        )
+                    }
+                    if (target.isNotBlank()) {
+                        tabManagerProvider().openNewTab(
+                            target,
                             isIncognito = isIncognito,
                             activate = true,
                             insertAfterActive = true
                         )
                         onSyncActiveTabChrome()
                     }
-                    2 -> {
-                        val cm = activity.getSystemService(ClipboardManager::class.java)
-                        cm?.setPrimaryClip(ClipData.newPlainText("Image URL", imageUrl))
-                        Toast.makeText(activity, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+                }
+                .setNeutralButton(R.string.scanner_action_copy) { _, _ ->
+                    val cm = activity.getSystemService(ClipboardManager::class.java)
+                    cm?.setPrimaryClip(ClipData.newPlainText("QR Result", decoded))
+                    Toast.makeText(activity, R.string.pass_copied_toast, Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+            builder.show()
+        }
+    }
+
+    private fun openImageGalleryMode(initialImageUrl: String, isIncognito: Boolean) {
+        val wv = tabManagerProvider().activeWebView()
+        if (wv == null) {
+            showImageGalleryDialog(listOf(initialImageUrl), 0, isIncognito)
+            return
+        }
+        wv.evaluateJavascript(WebImageToolsHelper.EXTRACT_PAGE_IMAGES_JS) { raw ->
+            if (activity.isFinishing || activity.isDestroyed) return@evaluateJavascript
+            val urls = LinkedHashSet<String>()
+            runCatching {
+                val decoded = raw?.trim().orEmpty()
+                val jsonText = if (decoded.startsWith("\"") && decoded.endsWith("\"")) {
+                    org.json.JSONTokener(decoded).nextValue() as? String
+                } else {
+                    decoded
+                }
+                if (!jsonText.isNullOrBlank()) {
+                    val arr = JSONArray(jsonText)
+                    for (i in 0 until arr.length()) {
+                        val u = arr.optString(i).trim()
+                        if (u.isHttpOrHttpsUrl()) urls.add(u)
                     }
-                    3 -> {
-                        SafeSystemLaunch.shareTextSafely(activity, imageUrl, activity.getString(R.string.img_action_share))
-                    }
-                    4 -> {
-                        activity.lifecycleScope.launch {
-                            adBlockManager.addCustomRule(imageUrl, label = "Image block")
-                            tabManagerProvider().activeWebView()?.reload()
-                            Toast.makeText(activity, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                    5 -> showImageSearchEngineDialog(imageUrl)
                 }
             }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+            val list = urls.toMutableList()
+            var startIdx = list.indexOf(initialImageUrl)
+            if (startIdx < 0) {
+                list.add(0, initialImageUrl)
+                startIdx = 0
+            }
+            if (list.isEmpty()) {
+                Toast.makeText(activity, R.string.img_gallery_empty_toast, Toast.LENGTH_SHORT).show()
+                return@evaluateJavascript
+            }
+            showImageGalleryDialog(list, startIdx, isIncognito)
+        }
+    }
+
+    private fun showImageGalleryDialog(images: List<String>, startIndex: Int, isIncognito: Boolean) {
+        if (activity.isFinishing || activity.isDestroyed || images.isEmpty()) return
+        val density = activity.resources.displayMetrics.density
+        val pad = (12 * density).toInt()
+        val referer = currentPageUrlProvider()
+
+        var currentIndex = startIndex.coerceIn(0, images.lastIndex)
+        var currentBitmap: Bitmap? = null
+        var currentCache: Pair<File, String>? = null
+        var loadJob: Job? = null
+        var loadGen = 0
+        var dismissed = false
+
+        val counterView = TextView(activity).apply {
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(activity, R.color.md_theme_onSurfaceVariant))
+        }
+        val titleView = TextView(activity).apply {
+            text = activity.getString(R.string.img_gallery_title)
+            textSize = 16f
+            setTextColor(ContextCompat.getColor(activity, R.color.md_theme_onSurface))
+            setPadding(0, 0, (12 * density).toInt(), 0)
+        }
+        val headerTitles = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addView(titleView)
+            addView(counterView)
+        }
+        val closeBtn = ImageButton(activity).apply {
+            setImageResource(R.drawable.ic_sym_close)
+            imageTintList = ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.md_theme_onSurface))
+            background = null
+            contentDescription = activity.getString(android.R.string.cancel)
+        }
+        val header = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad, pad / 2, pad / 2, pad / 2)
+            addView(headerTitles)
+            addView(closeBtn, LinearLayout.LayoutParams((40 * density).toInt(), (40 * density).toInt()))
+        }
+
+        val imageView = ImageView(activity).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+        }
+        val progressBar = ProgressBar(activity)
+        val previewHeight = (activity.resources.displayMetrics.heightPixels * 0.5f).toInt().coerceAtLeast((240 * density).toInt())
+        val previewBox = FrameLayout(activity).apply {
+            setBackgroundColor(Color.parseColor("#111318"))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, previewHeight)
+            addView(imageView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            addView(progressBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
+        }
+
+        val prevBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = activity.getString(R.string.img_gallery_prev)
+            isAllCaps = false
+        }
+        val saveBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = activity.getString(R.string.img_gallery_save)
+            isAllCaps = false
+        }
+        val shareBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = activity.getString(R.string.menu_share_short)
+            isAllCaps = false
+        }
+        val nextBtn = MaterialButton(activity, null, com.google.android.material.R.attr.borderlessButtonStyle).apply {
+            text = activity.getString(R.string.img_gallery_next)
+            isAllCaps = false
+        }
+        val footer = LinearLayout(activity).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(pad / 2, pad / 2, pad / 2, pad / 2)
+            addView(prevBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(saveBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(shareBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            addView(nextBtn, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        }
+
+        val root = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(header)
+            addView(previewBox)
+            addView(footer)
+        }
+
+        fun recycleCurrentBitmap() {
+            imageView.setImageDrawable(null)
+            currentBitmap?.let { if (!it.isRecycled) it.recycle() }
+            currentBitmap = null
+        }
+
+        fun showAt(index: Int) {
+            currentIndex = index.coerceIn(0, images.lastIndex)
+            counterView.text = "${currentIndex + 1} / ${images.size}"
+            prevBtn.isEnabled = currentIndex > 0
+            prevBtn.alpha = if (prevBtn.isEnabled) 1f else 0.35f
+            nextBtn.isEnabled = currentIndex < images.lastIndex
+            nextBtn.alpha = if (nextBtn.isEnabled) 1f else 0.35f
+
+            val targetUrl = images[currentIndex]
+            val cookie = readCookieForImage(targetUrl, isIncognito)
+            loadJob?.cancel()
+            val gen = ++loadGen
+            currentCache = null
+            recycleCurrentBitmap()
+            progressBar.visibility = View.VISIBLE
+            saveBtn.isEnabled = false
+            saveBtn.alpha = 0.45f
+            shareBtn.isEnabled = false
+            shareBtn.alpha = 0.45f
+
+            val appContext = activity.applicationContext
+            loadJob = activity.lifecycleScope.launch {
+                val fetched = webImageToolsHelper.fetchImageToCache(appContext, targetUrl, referer, cookie)
+                val bmp = fetched?.let { pair ->
+                    withContext(Dispatchers.IO) {
+                        webImageToolsHelper.decodeSampledBitmap(pair.first, maxDimensionPx = 1440)
+                    }
+                }
+                if (dismissed || gen != loadGen || activity.isFinishing || activity.isDestroyed) {
+                    bmp?.let { if (!it.isRecycled) it.recycle() }
+                    return@launch
+                }
+                progressBar.visibility = View.GONE
+                if (fetched != null && bmp != null) {
+                    currentCache = fetched
+                    currentBitmap = bmp
+                    imageView.setImageBitmap(bmp)
+                    saveBtn.isEnabled = true
+                    saveBtn.alpha = 1f
+                    shareBtn.isEnabled = true
+                    shareBtn.alpha = 1f
+                } else {
+                    Toast.makeText(activity, R.string.img_fetch_failed_toast, Toast.LENGTH_SHORT).show()
+                    shareBtn.isEnabled = true
+                    shareBtn.alpha = 1f
+                }
+            }
+        }
+
+        val dialog = MaterialAlertDialogBuilder(activity)
+            .setView(root)
+            .create()
+
+        closeBtn.setOnClickListener { dialog.dismiss() }
+        prevBtn.setOnClickListener { if (currentIndex > 0) showAt(currentIndex - 1) }
+        nextBtn.setOnClickListener { if (currentIndex < images.lastIndex) showAt(currentIndex + 1) }
+        saveBtn.setOnClickListener {
+            val cached = currentCache ?: return@setOnClickListener
+            val url = images[currentIndex]
+            val name = ChunkPlanner.resolveFileName(url, null, cached.second)
+            val appContext = activity.applicationContext
+            activity.lifecycleScope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    webImageToolsHelper.saveFileToGallery(appContext, cached.first, cached.second, name)
+                }
+                if (!activity.isFinishing && !activity.isDestroyed) {
+                    Toast.makeText(
+                        activity,
+                        if (ok) R.string.img_saved_toast else R.string.img_save_failed_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        shareBtn.setOnClickListener {
+            val cached = currentCache
+            val title = activity.getString(R.string.img_action_share_image)
+            if (cached != null) {
+                if (!webImageToolsHelper.shareImageFile(activity, cached.first, cached.second, title)) {
+                    SafeSystemLaunch.shareTextSafely(activity, images[currentIndex], title)
+                }
+            } else {
+                SafeSystemLaunch.shareTextSafely(activity, images[currentIndex], title)
+            }
+        }
+
+        dialog.setOnDismissListener {
+            dismissed = true
+            loadJob?.cancel()
+            recycleCurrentBitmap()
+        }
+        dialog.show()
+        showAt(startIndex)
     }
 
     private fun showImageSearchEngineDialog(imageUrl: String) {

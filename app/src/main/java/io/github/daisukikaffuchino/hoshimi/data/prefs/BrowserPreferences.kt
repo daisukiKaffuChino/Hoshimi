@@ -6,7 +6,9 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -17,6 +19,7 @@ data class BrowserSettingsSnapshot(
     val adBlockEnabled: Boolean = true,
     val javascriptEnabled: Boolean = true,
     val acceptCookies: Boolean = true,
+    val cookiePolicy: Int = COOKIE_ALLOW_ALL,
     val loadImages: Boolean = true,
     val imageLoadMode: Int = IMAGE_MODE_ALL,
     val desktopMode: Boolean = false,
@@ -28,7 +31,11 @@ data class BrowserSettingsSnapshot(
     val cleanExitMarker: Boolean = true,
     val userAgentMode: String = UA_DEFAULT,
     val customUserAgent: String = "",
+    val desktopUserAgentMode: String = DESKTOP_UA_LINUX_CHROME,
+    val customDesktopUserAgent: String = "",
     val nightMode: Int = NIGHT_FOLLOW_SYSTEM,
+    val forceWebDark: Boolean = false,
+    val webOverlayAlpha: Int = 0,
     val homePageMode: String = HOME_DEFAULT,
     val customHomePageUrl: String = "",
     val searchSuggestionsMask: Int = SUGGEST_ALL,
@@ -51,16 +58,37 @@ data class BrowserSettingsSnapshot(
     val translateTargetLang: String = TRANSLATE_LANG_ZH_CN,
     val translateProvider: String = TRANSLATE_PROVIDER_MICROSOFT,
     val translateDisplayMode: Int = TRANSLATE_MODE_ONLY,
-    val caiyunTranslateToken: String = ""
+    val caiyunTranslateToken: String = "",
+    val promptSavePassword: Boolean = true,
+    val neverSavePasswordDomains: Set<String> = emptySet(),
+    val adBlockBuiltInEnabled: Boolean = true,
+    val adBlockAutoUpdateDays: Int = 3,
+    val adBlockLastAutoSyncMs: Long = 0L,
+    val adBlockTotalBlockedCount: Long = 0L,
+    val adBlockTotalSavedBytes: Long = 0L
 ) {
     companion object {
         const val DEFAULT_SEARCH_ENGINE_URL = "https://www.bing.com/search?q=%s"
 
+        const val COOKIE_ALLOW_ALL = 0
+        const val COOKIE_BLOCK_THIRD_PARTY = 1
+        const val COOKIE_BLOCK_ALL = 2
+
         const val UA_DEFAULT = "default"
         const val UA_ANDROID = "android"
+        const val UA_ANDROID_TABLET = "android_tablet"
         const val UA_IPHONE = "iphone"
+        const val UA_IPAD = "ipad"
         const val UA_DESKTOP = "desktop"
+        const val UA_MACOS = "macos"
+        const val UA_WINDOWS_IE = "windows_ie"
         const val UA_CUSTOM = "custom"
+
+        const val DESKTOP_UA_LINUX_CHROME = "linux_chrome"
+        const val DESKTOP_UA_WINDOWS_CHROME = "windows_chrome"
+        const val DESKTOP_UA_MACOS_SAFARI = "macos_safari"
+        const val DESKTOP_UA_WINDOWS_IE = "windows_ie"
+        const val DESKTOP_UA_CUSTOM = "custom"
 
         const val NIGHT_FOLLOW_SYSTEM = 0
         const val NIGHT_LIGHT = 1
@@ -89,6 +117,8 @@ data class BrowserSettingsSnapshot(
         const val CLEAR_STORAGE = 1 shl 2
         const val CLEAR_HISTORY = 1 shl 3
         const val CLEAR_PASSWORDS = 1 shl 4
+        const val CLEAR_FAVICONS = 1 shl 5
+        const val CLEAR_SEARCH_HISTORY = 1 shl 6
 
         const val RESTORE_DISABLED = 0
         const val RESTORE_ALWAYS = 1
@@ -125,10 +155,20 @@ class BrowserPreferences @Inject constructor(
             } else {
                 BrowserSettingsSnapshot.IMAGE_MODE_NONE
             }
+        val resolvedCookiePolicy = prefs[KEY_COOKIE_POLICY]
+            ?: if (prefs[KEY_ACCEPT_COOKIES] ?: true) {
+                BrowserSettingsSnapshot.COOKIE_ALLOW_ALL
+            } else {
+                BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
+            }
         BrowserSettingsSnapshot(
             adBlockEnabled = prefs[KEY_ADBLOCK_ENABLED] ?: true,
             javascriptEnabled = prefs[KEY_JAVASCRIPT_ENABLED] ?: true,
-            acceptCookies = prefs[KEY_ACCEPT_COOKIES] ?: true,
+            acceptCookies = resolvedCookiePolicy != BrowserSettingsSnapshot.COOKIE_BLOCK_ALL,
+            cookiePolicy = resolvedCookiePolicy.coerceIn(
+                BrowserSettingsSnapshot.COOKIE_ALLOW_ALL,
+                BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
+            ),
             loadImages = resolvedImageMode != BrowserSettingsSnapshot.IMAGE_MODE_NONE,
             imageLoadMode = resolvedImageMode.coerceIn(
                 BrowserSettingsSnapshot.IMAGE_MODE_ALL,
@@ -144,7 +184,12 @@ class BrowserPreferences @Inject constructor(
             cleanExitMarker = prefs[KEY_CLEAN_EXIT_MARKER] ?: true,
             userAgentMode = prefs[KEY_UA_MODE] ?: BrowserSettingsSnapshot.UA_DEFAULT,
             customUserAgent = prefs[KEY_CUSTOM_UA] ?: "",
+            desktopUserAgentMode = prefs[KEY_DESKTOP_UA_MODE]
+                ?: BrowserSettingsSnapshot.DESKTOP_UA_LINUX_CHROME,
+            customDesktopUserAgent = prefs[KEY_CUSTOM_DESKTOP_UA] ?: "",
             nightMode = prefs[KEY_NIGHT_MODE] ?: BrowserSettingsSnapshot.NIGHT_FOLLOW_SYSTEM,
+            forceWebDark = prefs[KEY_FORCE_WEB_DARK] ?: false,
+            webOverlayAlpha = (prefs[KEY_WEB_OVERLAY_ALPHA] ?: 0).coerceIn(0, 70),
             homePageMode = prefs[KEY_HOME_MODE] ?: BrowserSettingsSnapshot.HOME_DEFAULT,
             customHomePageUrl = prefs[KEY_CUSTOM_HOME_URL] ?: "",
             searchSuggestionsMask = prefs[KEY_SEARCH_SUGGEST_MASK] ?: BrowserSettingsSnapshot.SUGGEST_ALL,
@@ -171,7 +216,14 @@ class BrowserPreferences @Inject constructor(
                 ?: BrowserSettingsSnapshot.TRANSLATE_PROVIDER_MICROSOFT,
             translateDisplayMode = prefs[KEY_TRANSLATE_DISPLAY_MODE]
                 ?: BrowserSettingsSnapshot.TRANSLATE_MODE_ONLY,
-            caiyunTranslateToken = prefs[KEY_CAIYUN_TRANSLATE_TOKEN] ?: ""
+            caiyunTranslateToken = prefs[KEY_CAIYUN_TRANSLATE_TOKEN] ?: "",
+            promptSavePassword = prefs[KEY_PROMPT_SAVE_PASSWORD] ?: true,
+            neverSavePasswordDomains = prefs[KEY_NEVER_SAVE_PASS_DOMAINS] ?: emptySet(),
+            adBlockBuiltInEnabled = prefs[KEY_ADBLOCK_BUILTIN_ENABLED] ?: true,
+            adBlockAutoUpdateDays = (prefs[KEY_ADBLOCK_AUTO_UPDATE_DAYS] ?: 3).coerceIn(0, 30),
+            adBlockLastAutoSyncMs = prefs[KEY_ADBLOCK_LAST_AUTO_SYNC_MS] ?: 0L,
+            adBlockTotalBlockedCount = prefs[KEY_ADBLOCK_TOTAL_BLOCKED] ?: 0L,
+            adBlockTotalSavedBytes = prefs[KEY_ADBLOCK_TOTAL_SAVED_BYTES] ?: 0L
         )
     }
 
@@ -183,7 +235,27 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun setJavascriptEnabled(enabled: Boolean) = setPref(KEY_JAVASCRIPT_ENABLED, enabled)
 
-    suspend fun setAcceptCookies(enabled: Boolean) = setPref(KEY_ACCEPT_COOKIES, enabled)
+    suspend fun setAcceptCookies(enabled: Boolean) {
+        dataStore.edit {
+            it[KEY_ACCEPT_COOKIES] = enabled
+            it[KEY_COOKIE_POLICY] = if (enabled) {
+                BrowserSettingsSnapshot.COOKIE_ALLOW_ALL
+            } else {
+                BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
+            }
+        }
+    }
+
+    suspend fun setCookiePolicy(policy: Int) {
+        val clamped = policy.coerceIn(
+            BrowserSettingsSnapshot.COOKIE_ALLOW_ALL,
+            BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
+        )
+        dataStore.edit {
+            it[KEY_COOKIE_POLICY] = clamped
+            it[KEY_ACCEPT_COOKIES] = clamped != BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
+        }
+    }
 
     suspend fun setLoadImages(enabled: Boolean) {
         dataStore.edit {
@@ -225,7 +297,15 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun setCustomUserAgent(ua: String) = setPref(KEY_CUSTOM_UA, ua.trim())
 
+    suspend fun setDesktopUserAgentMode(mode: String) = setPref(KEY_DESKTOP_UA_MODE, mode)
+
+    suspend fun setCustomDesktopUserAgent(ua: String) = setPref(KEY_CUSTOM_DESKTOP_UA, ua.trim())
+
     suspend fun setNightMode(mode: Int) = setPref(KEY_NIGHT_MODE, mode)
+
+    suspend fun setForceWebDark(enabled: Boolean) = setPref(KEY_FORCE_WEB_DARK, enabled)
+
+    suspend fun setWebOverlayAlpha(percent: Int) = setPref(KEY_WEB_OVERLAY_ALPHA, percent.coerceIn(0, 70))
 
     suspend fun setHomePageMode(mode: String) = setPref(KEY_HOME_MODE, mode)
 
@@ -273,16 +353,64 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun setCaiyunTranslateToken(token: String) = setPref(KEY_CAIYUN_TRANSLATE_TOKEN, token.trim())
 
+    suspend fun setPromptSavePassword(enabled: Boolean) = setPref(KEY_PROMPT_SAVE_PASSWORD, enabled)
+
+    suspend fun addNeverSavePasswordDomain(rawDomain: String) {
+        val domain = rawDomain.trim().lowercase()
+        if (domain.isEmpty()) return
+        dataStore.edit { prefs ->
+            val next = HashSet(prefs[KEY_NEVER_SAVE_PASS_DOMAINS].orEmpty())
+            next.add(domain)
+            prefs[KEY_NEVER_SAVE_PASS_DOMAINS] = next
+        }
+    }
+
+    suspend fun removeNeverSavePasswordDomain(rawDomain: String) {
+        val domain = rawDomain.trim().lowercase()
+        if (domain.isEmpty()) return
+        dataStore.edit { prefs ->
+            val next = HashSet(prefs[KEY_NEVER_SAVE_PASS_DOMAINS].orEmpty())
+            next.remove(domain)
+            prefs[KEY_NEVER_SAVE_PASS_DOMAINS] = next
+        }
+    }
+
+    suspend fun setAdBlockBuiltInEnabled(enabled: Boolean) = setPref(KEY_ADBLOCK_BUILTIN_ENABLED, enabled)
+
+    suspend fun setAdBlockAutoUpdateDays(days: Int) = setPref(KEY_ADBLOCK_AUTO_UPDATE_DAYS, days.coerceIn(0, 30))
+
+    suspend fun setAdBlockLastAutoSyncMs(ts: Long) = setPref(KEY_ADBLOCK_LAST_AUTO_SYNC_MS, ts)
+
+    suspend fun incrementAdBlockStats(blockedDelta: Long, savedBytesDelta: Long) {
+        if (blockedDelta <= 0L && savedBytesDelta <= 0L) return
+        dataStore.edit { prefs ->
+            if (blockedDelta > 0L) {
+                prefs[KEY_ADBLOCK_TOTAL_BLOCKED] = (prefs[KEY_ADBLOCK_TOTAL_BLOCKED] ?: 0L) + blockedDelta
+            }
+            if (savedBytesDelta > 0L) {
+                prefs[KEY_ADBLOCK_TOTAL_SAVED_BYTES] = (prefs[KEY_ADBLOCK_TOTAL_SAVED_BYTES] ?: 0L) + savedBytesDelta
+            }
+        }
+    }
+
     suspend fun isBuiltInDevToolsSeeded(): Boolean =
         dataStore.data.first()[KEY_BUILTIN_DEVTOOLS_SEEDED] ?: false
 
     suspend fun markBuiltInDevToolsSeeded() = setPref(KEY_BUILTIN_DEVTOOLS_SEEDED, true)
+
+    suspend fun isIncognitoCloseHintShown(): Boolean =
+        dataStore.data.first()[KEY_INCOGNITO_CLOSE_HINT_SHOWN] ?: false
+
+    suspend fun markIncognitoCloseHintShown() = setPref(KEY_INCOGNITO_CLOSE_HINT_SHOWN, true)
+
+    suspend fun resetOneTimeHints() = setPref(KEY_INCOGNITO_CLOSE_HINT_SHOWN, false)
 
     companion object {
         const val DATASTORE_NAME = "hoshimi_prefs"
         private val KEY_ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
         private val KEY_JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
         private val KEY_ACCEPT_COOKIES = booleanPreferencesKey("accept_cookies")
+        private val KEY_COOKIE_POLICY = intPreferencesKey("cookie_policy")
         private val KEY_LOAD_IMAGES = booleanPreferencesKey("load_images")
         private val KEY_IMAGE_LOAD_MODE = intPreferencesKey("image_load_mode")
         private val KEY_DESKTOP_MODE = booleanPreferencesKey("desktop_mode")
@@ -294,7 +422,11 @@ class BrowserPreferences @Inject constructor(
         private val KEY_CLEAN_EXIT_MARKER = booleanPreferencesKey("clean_exit_marker")
         private val KEY_UA_MODE = stringPreferencesKey("ua_mode")
         private val KEY_CUSTOM_UA = stringPreferencesKey("custom_ua")
+        private val KEY_DESKTOP_UA_MODE = stringPreferencesKey("desktop_ua_mode")
+        private val KEY_CUSTOM_DESKTOP_UA = stringPreferencesKey("custom_desktop_ua")
         private val KEY_NIGHT_MODE = intPreferencesKey("night_mode")
+        private val KEY_FORCE_WEB_DARK = booleanPreferencesKey("force_web_dark")
+        private val KEY_WEB_OVERLAY_ALPHA = intPreferencesKey("web_overlay_alpha")
         private val KEY_HOME_MODE = stringPreferencesKey("home_mode")
         private val KEY_CUSTOM_HOME_URL = stringPreferencesKey("custom_home_url")
         private val KEY_SEARCH_SUGGEST_MASK = intPreferencesKey("search_suggest_mask")
@@ -319,5 +451,13 @@ class BrowserPreferences @Inject constructor(
         private val KEY_TRANSLATE_DISPLAY_MODE = intPreferencesKey("translate_display_mode")
         private val KEY_CAIYUN_TRANSLATE_TOKEN = stringPreferencesKey("caiyun_translate_token")
         private val KEY_BUILTIN_DEVTOOLS_SEEDED = booleanPreferencesKey("builtin_devtools_seeded")
+        private val KEY_INCOGNITO_CLOSE_HINT_SHOWN = booleanPreferencesKey("incognito_close_hint_shown")
+        private val KEY_PROMPT_SAVE_PASSWORD = booleanPreferencesKey("prompt_save_password")
+        private val KEY_NEVER_SAVE_PASS_DOMAINS = stringSetPreferencesKey("never_save_pass_domains")
+        private val KEY_ADBLOCK_BUILTIN_ENABLED = booleanPreferencesKey("adblock_builtin_enabled")
+        private val KEY_ADBLOCK_AUTO_UPDATE_DAYS = intPreferencesKey("adblock_auto_update_days")
+        private val KEY_ADBLOCK_LAST_AUTO_SYNC_MS = longPreferencesKey("adblock_last_auto_sync_ms")
+        private val KEY_ADBLOCK_TOTAL_BLOCKED = longPreferencesKey("adblock_total_blocked")
+        private val KEY_ADBLOCK_TOTAL_SAVED_BYTES = longPreferencesKey("adblock_total_saved_bytes")
     }
 }

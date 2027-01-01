@@ -24,7 +24,9 @@ import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockActivity
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
+import io.github.daisukikaffuchino.hoshimi.data.model.CookiePolicy
 import io.github.daisukikaffuchino.hoshimi.data.model.SiteConfig
+import io.github.daisukikaffuchino.hoshimi.data.model.SitePermissionMode
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
@@ -32,6 +34,7 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
+import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -172,13 +175,18 @@ class SiteSettingsActivity : FragmentActivity() {
                 },
                 enabled = masterEnabled
             ),
-            SettingRow.SwitchRow(
+            SettingRow.ActionRow(
                 id = "site_cookies",
                 title = getString(R.string.site_opt_cookies),
-                checked = effective.cookies,
-                onToggle = { v ->
-                    updateOverride { existing ->
-                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, cookies = v)
+                summary = cookiePolicySummary(
+                    effective.cookies,
+                    isDefault = !masterEnabled || override?.cookies == null
+                ),
+                onClick = {
+                    showCookiePolicyDialog(effective.cookies) { policy ->
+                        updateOverride { existing ->
+                            (existing ?: SiteConfig(enabled = true)).copy(enabled = true, cookies = policy)
+                        }
                     }
                 },
                 enabled = masterEnabled
@@ -240,24 +248,28 @@ class SiteSettingsActivity : FragmentActivity() {
                 },
                 enabled = masterEnabled
             ),
-            SettingRow.SwitchRow(
+            SettingRow.ActionRow(
                 id = "site_redirect",
                 title = getString(R.string.site_opt_redirect),
-                checked = effective.pageRedirection,
-                onToggle = { v ->
-                    updateOverride { existing ->
-                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, pageRedirection = v)
+                summary = permissionSummary(effective.pageRedirection, isDefault = !masterEnabled || override?.pageRedirection == null),
+                onClick = {
+                    showPermissionModeDialog(R.string.site_opt_redirect, effective.pageRedirection) { mode ->
+                        updateOverride { existing ->
+                            (existing ?: SiteConfig(enabled = true)).copy(enabled = true, pageRedirection = mode)
+                        }
                     }
                 },
                 enabled = masterEnabled
             ),
-            SettingRow.SwitchRow(
+            SettingRow.ActionRow(
                 id = "site_open_app",
                 title = getString(R.string.site_opt_open_app),
-                checked = effective.openApp,
-                onToggle = { v ->
-                    updateOverride { existing ->
-                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, openApp = v)
+                summary = permissionSummary(effective.openApp, isDefault = !masterEnabled || override?.openApp == null),
+                onClick = {
+                    showPermissionModeDialog(R.string.site_opt_open_app, effective.openApp) { mode ->
+                        updateOverride { existing ->
+                            (existing ?: SiteConfig(enabled = true)).copy(enabled = true, openApp = mode)
+                        }
                     }
                 },
                 enabled = masterEnabled
@@ -275,50 +287,113 @@ class SiteSettingsActivity : FragmentActivity() {
             ),
 
             SettingRow.Header("s_perms", getString(R.string.site_group_permissions)),
-            SettingRow.SwitchRow(
+            SettingRow.ActionRow(
                 id = "site_location",
                 title = getString(R.string.site_opt_location),
-                checked = effective.location,
-                onToggle = { v ->
-                    updateOverride { existing ->
-                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, location = v)
+                summary = permissionSummary(effective.location, isDefault = !masterEnabled || override?.location == null),
+                onClick = {
+                    showPermissionModeDialog(R.string.site_opt_location, effective.location) { mode ->
+                        updateOverride { existing ->
+                            (existing ?: SiteConfig(enabled = true)).copy(enabled = true, location = mode)
+                        }
                     }
                 },
                 enabled = masterEnabled
             ),
-            SettingRow.SwitchRow(
+            SettingRow.ActionRow(
                 id = "site_camera",
                 title = getString(R.string.site_opt_camera),
-                checked = effective.camera,
-                onToggle = { v ->
-                    updateOverride { existing ->
-                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, camera = v)
+                summary = permissionSummary(effective.camera, isDefault = !masterEnabled || override?.camera == null),
+                onClick = {
+                    showPermissionModeDialog(R.string.site_opt_camera, effective.camera) { mode ->
+                        updateOverride { existing ->
+                            (existing ?: SiteConfig(enabled = true)).copy(enabled = true, camera = mode)
+                        }
                     }
                 },
                 enabled = masterEnabled
             ),
-            SettingRow.SwitchRow(
+            SettingRow.ActionRow(
                 id = "site_microphone",
                 title = getString(R.string.site_opt_microphone),
-                checked = effective.microphone,
-                onToggle = { v ->
-                    updateOverride { existing ->
-                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, microphone = v)
+                summary = permissionSummary(effective.microphone, isDefault = !masterEnabled || override?.microphone == null),
+                onClick = {
+                    showPermissionModeDialog(R.string.site_opt_microphone, effective.microphone) { mode ->
+                        updateOverride { existing ->
+                            (existing ?: SiteConfig(enabled = true)).copy(enabled = true, microphone = mode)
+                        }
                     }
                 },
                 enabled = masterEnabled
             ),
-            SettingRow.SwitchRow(
+            SettingRow.ActionRow(
                 id = "site_clipboard",
                 title = getString(R.string.site_opt_clipboard),
-                checked = effective.clipboard,
-                onToggle = { v ->
-                    updateOverride { existing ->
-                        (existing ?: SiteConfig(enabled = true)).copy(enabled = true, clipboard = v)
+                summary = permissionSummary(effective.clipboard, isDefault = !masterEnabled || override?.clipboard == null),
+                onClick = {
+                    showPermissionModeDialog(R.string.site_opt_clipboard, effective.clipboard) { mode ->
+                        updateOverride { existing ->
+                            (existing ?: SiteConfig(enabled = true)).copy(enabled = true, clipboard = mode)
+                        }
                     }
                 },
                 enabled = masterEnabled
             )
+        )
+    }
+
+    private fun cookiePolicyLabel(policy: CookiePolicy): String = when (policy) {
+        CookiePolicy.ALLOW -> getString(R.string.cookie_policy_allow)
+        CookiePolicy.BLOCK_THIRD_PARTY -> getString(R.string.cookie_policy_block_third_party)
+        CookiePolicy.BLOCK -> getString(R.string.cookie_policy_block)
+    }
+
+    private fun cookiePolicySummary(policy: CookiePolicy, isDefault: Boolean): String {
+        val label = cookiePolicyLabel(policy)
+        return if (isDefault) getString(R.string.site_perm_default_format, label) else label
+    }
+
+    private fun showCookiePolicyDialog(
+        current: CookiePolicy,
+        onSelected: (CookiePolicy) -> Unit
+    ) {
+        val policies = listOf(CookiePolicy.ALLOW, CookiePolicy.BLOCK_THIRD_PARTY, CookiePolicy.BLOCK)
+        val labels = policies.map { cookiePolicyLabel(it) }
+        val selectedIndex = policies.indexOf(current).coerceAtLeast(0)
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            titleRes = R.string.site_opt_cookies,
+            options = labels,
+            selectedIndex = selectedIndex,
+            onSelected = { idx -> policies.getOrNull(idx)?.let(onSelected) }
+        )
+    }
+
+    private fun permissionLabel(mode: SitePermissionMode): String = when (mode) {
+        SitePermissionMode.ALLOW -> getString(R.string.site_perm_allow)
+        SitePermissionMode.ASK -> getString(R.string.site_perm_ask)
+        SitePermissionMode.BLOCK -> getString(R.string.site_perm_block)
+    }
+
+    private fun permissionSummary(mode: SitePermissionMode, isDefault: Boolean): String {
+        val label = permissionLabel(mode)
+        return if (isDefault) getString(R.string.site_perm_default_format, label) else label
+    }
+
+    private fun showPermissionModeDialog(
+        titleRes: Int,
+        current: SitePermissionMode,
+        onSelected: (SitePermissionMode) -> Unit
+    ) {
+        val modes = listOf(SitePermissionMode.ALLOW, SitePermissionMode.ASK, SitePermissionMode.BLOCK)
+        val labels = modes.map { permissionLabel(it) }
+        val selectedIndex = modes.indexOf(current).coerceAtLeast(0)
+        MaterialDialogChoices.showSingleChoice(
+            context = this,
+            titleRes = titleRes,
+            options = labels,
+            selectedIndex = selectedIndex,
+            onSelected = { idx -> modes.getOrNull(idx)?.let(onSelected) }
         )
     }
 

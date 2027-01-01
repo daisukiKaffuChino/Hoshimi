@@ -34,6 +34,8 @@ interface HoshimiBridgeListener {
     ) {}
     fun onBridgePrint(grant: BridgeGrant) {}
     fun onBridgeDownloadFilenameHint(grant: BridgeGrant, url: String, fileName: String) {}
+    fun onBridgeClipboardWrite(grant: BridgeGrant, text: String) {}
+    fun onBridgePasswordSubmit(grant: BridgeGrant, username: String, password: String) {}
 }
 
 /**
@@ -161,6 +163,20 @@ class HoshimiJsBridge(
                     listener.onBridgeDownloadFilenameHint(grant, url, fileName)
                 }
             }
+            "page.clipboardWrite" -> {
+                val text = params.optString("text", "")
+                if (text.isNotEmpty()) {
+                    listener.onBridgeClipboardWrite(grant, text.take(65_536))
+                }
+            }
+            "page.passwordSubmit" -> {
+                if (isTabIncognitoProvider(grant.tabId)) return
+                val username = params.optString("user", "").trim().take(256)
+                val password = params.optString("pass", "").take(512)
+                if (password.isNotEmpty()) {
+                    listener.onBridgePasswordSubmit(grant, username, password)
+                }
+            }
         }
     }
 
@@ -171,7 +187,7 @@ class HoshimiJsBridge(
         "bookmarks.add", "bookmarks.manage" -> BridgePermissions.BOOKMARKS_WRITE
         "blob.chunk", "blob.finish", "blob.error" -> BridgePermissions.BLOB_DOWNLOAD
         "adblock.addCosmetic", "adblock.markState" -> BridgePermissions.AD_MARKING
-        "page.print", "page.downloadHint" -> BridgePermissions.PAGE_HELPERS
+        "page.print", "page.downloadHint", "page.clipboardWrite", "page.passwordSubmit" -> BridgePermissions.PAGE_HELPERS
         else -> null
     }
 

@@ -27,6 +27,9 @@ interface HistoryDao {
     @Query("DELETE FROM history WHERE id = :id")
     suspend fun deleteById(id: Long)
 
+    @Query("DELETE FROM history WHERE updated_at >= :sinceMs")
+    suspend fun deleteSince(sinceMs: Long)
+
     @Query("DELETE FROM history")
     suspend fun clearAll()
 }

@@ -1,0 +1,396 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Hoshimi 综合测试页</title>
+  <style>
+    :root {
+      --bg: #f6f4ef;
+      --card: #ffffff;
+      --fg: #1d1f23;
+      --muted: #5f6672;
+      --line: #e2dfd7;
+      --accent: #2a4c65;
+      --accent-fg: #ffffff;
+      --code-bg: #efede7;
+      --ad-bg: #fff3f1;
+      --ad-border: #d96b60;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #121417;
+        --card: #1b1f24;
+        --fg: #e7eaf0;
+        --muted: #9aa3b2;
+        --line: #2b313a;
+        --accent: #7aa7cc;
+        --accent-fg: #0f1419;
+        --code-bg: #242932;
+        --ad-bg: #2d1b1b;
+        --ad-border: #b85c52;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px 14px 48px;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.55;
+    }
+    main { max-width: 760px; margin: 0 auto; }
+    header { margin-bottom: 16px; }
+    header h1 { margin: 0 0 4px; font-size: 20px; }
+    header p { margin: 0; color: var(--muted); font-size: 13px; }
+    section {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+    section h2 {
+      margin: 0 0 10px;
+      font-size: 15px;
+      color: var(--accent);
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 8px;
+    }
+    button, .btn {
+      display: inline-block;
+      padding: 8px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+      background: var(--card);
+      color: var(--fg);
+      font-size: 13px;
+      text-decoration: none;
+      cursor: pointer;
+    }
+    button.primary, .btn.primary {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: var(--accent-fg);
+    }
+    pre, .output {
+      margin: 8px 0 0;
+      padding: 10px;
+      background: var(--code-bg);
+      border-radius: 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
+    input[type="text"], input[type="password"], input[type="file"] {
+      width: 100%;
+      padding: 8px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--bg);
+      color: var(--fg);
+      font-size: 13px;
+    }
+    label { display: block; margin-bottom: 8px; color: var(--muted); font-size: 12px; }
+    .gallery {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+      gap: 10px;
+    }
+    .gallery img {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 8px;
+      border: 1px solid var(--line);
+    }
+    .gallery figure { margin: 0; }
+    .gallery figcaption { font-size: 12px; color: var(--muted); margin-top: 4px; text-align: center; }
+    .dev-ad-banner {
+      padding: 12px;
+      border: 2px dashed var(--ad-border);
+      background: var(--ad-bg);
+      border-radius: 8px;
+      margin-bottom: 10px;
+      text-align: center;
+      font-weight: 600;
+    }
+    .small { font-size: 12px; color: var(--muted); }
+    article h3 { margin: 8px 0 6px; font-size: 15px; }
+    article p { margin: 0 0 10px; }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Hoshimi 综合测试页</h1>
+    <p>仅 Debug 构建可见 · 本地回环服务（127.0.0.1），无外部依赖。</p>
+  </header>
+
+  <section id="sec-env">
+    <h2>1. 环境与请求头诊断</h2>
+    <div class="row">
+      <button class="primary" type="button" onclick="refreshDiagnostics()">刷新检测</button>
+      <button type="button" onclick="writeTestCookie()">写入测试 Cookie</button>
+    </div>
+    <pre id="envOutput">检测中…</pre>
+  </section>
+
+  <section id="sec-dialogs">
+    <h2>2. JS 弹窗与 HTTP Basic Auth</h2>
+    <div class="row">
+      <button type="button" onclick="alert('来自测试页的 alert 提示')">alert</button>
+      <button type="button" onclick="setOut('dialogOut', 'confirm 结果: ' + confirm('确认继续吗？'))">confirm</button>
+      <button type="button" onclick="setOut('dialogOut', 'prompt 结果: ' + prompt('请输入测试文本', 'Hoshimi'))">prompt</button>
+      <button type="button" onclick="spamAlerts()">连续 3 次 alert</button>
+      <button type="button" onclick="toggleBeforeUnload()">切换 beforeunload 拦截</button>
+      <a class="btn" href="/auth">Basic Auth (test / 1234)</a>
+    </div>
+    <div id="dialogOut" class="output">等待操作</div>
+  </section>
+
+  <section id="sec-perms">
+    <h2>3. 文件选择、剪贴板与站点权限</h2>
+    <label>单选文件<input type="file" onchange="showFiles(this)"></label>
+    <label>多选文件<input type="file" multiple onchange="showFiles(this)"></label>
+    <label>仅图片<input type="file" accept="image/*" onchange="showFiles(this)"></label>
+    <div class="row">
+      <button type="button" onclick="copyWithApi()">navigator.clipboard.writeText</button>
+      <button type="button" onclick="copyWithExec()">execCommand('copy')</button>
+    </div>
+    <div class="row">
+      <button type="button" onclick="reqGeo()">请求定位</button>
+      <button type="button" onclick="reqMedia({video:true})">请求相机</button>
+      <button type="button" onclick="reqMedia({audio:true})">请求麦克风</button>
+    </div>
+    <div id="permOut" class="output">等待操作</div>
+  </section>
+
+  <section id="sec-links">
+    <h2>4. 链接、弹窗、重定向与外部应用</h2>
+    <div class="row">
+      <a class="btn" href="https://example.com/">普通链接 (example.com)</a>
+      <button type="button" onclick="window.open('https://example.com/', '_blank')">window.open 弹窗</button>
+      <a class="btn" href="/redirect">302 跨域重定向</a>
+      <a class="btn" href="mailto:test@example.com">mailto:</a>
+      <a class="btn" href="tel:10086">tel:</a>
+      <a class="btn" href="hoshimi-demo://open">hoshimi-demo://</a>
+    </div>
+    <p class="small">长按下方图文链接可测试合并菜单：</p>
+    <a href="https://example.com/"><img src="/img/card1.png" alt="图文链接示例" style="max-width:220px;border-radius:8px;border:1px solid var(--line);"></a>
+  </section>
+
+  <section id="sec-downloads">
+    <h2>5. 下载与脚本安装</h2>
+    <div class="row">
+      <a class="btn primary" href="/download/range.bin">Range 2MB 断点续传</a>
+      <a class="btn" href="/download/no-range.bin">非 Range 512KB</a>
+      <a class="btn" href="/download/sample.txt" download="hoshimi_hint_demo.txt">a[download] 文件名提示</a>
+      <button type="button" onclick="downloadBlob()">blob: 下载</button>
+      <a class="btn" href="/download/demo.user.js">安装 demo.user.js</a>
+    </div>
+  </section>
+
+  <section id="sec-images">
+    <h2>6. 图片操作与看图模式</h2>
+    <p class="small">长按任意图片可测试：保存、查看原图、看图模式、复制图片、分享图片、扫描二维码、屏蔽、以图搜图。</p>
+    <div class="gallery">
+      <figure>
+        <img src="/img/card1.png" alt="测试图片 1">
+        <figcaption>card1.png</figcaption>
+      </figure>
+      <figure>
+        <img src="/img/card2.png" alt="测试图片 2">
+        <figcaption>card2.png</figcaption>
+      </figure>
+      <figure>
+        <img src="/img/qr.png" alt="可扫描二维码">
+        <figcaption>qr.png（Hoshimi 仓库）</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="sec-login">
+    <h2>7. 登录表单（密码填充测试）</h2>
+    <form action="/login" method="post">
+      <label>用户名 / 邮箱<input type="text" name="username" autocomplete="username" placeholder="demo@example.com"></label>
+      <label>密码<input type="password" name="password" autocomplete="current-password" placeholder="••••••"></label>
+      <button class="primary" type="submit">提交登录表单</button>
+    </form>
+  </section>
+
+  <section id="sec-adblock">
+    <h2>8. 广告拦截与网络日志</h2>
+    <div class="dev-ad-banner" id="devAdBanner">模拟广告横幅（.dev-ad-banner）— 可用工具箱「标记广告」隐藏</div>
+    <div class="row">
+      <button type="button" onclick="loadAdProbe()">请求 /ads/tracker.js</button>
+    </div>
+    <div id="adOut" class="output">尚未触发请求</div>
+  </section>
+
+  <section id="sec-read">
+    <h2>9. 打印、翻译与阅读模式</h2>
+    <div class="row">
+      <button type="button" onclick="window.print()">调用 window.print()</button>
+    </div>
+    <article>
+      <h3>English Translation Sample</h3>
+      <p>Hoshimi is a lightweight browser designed for calm daily reading, fast navigation, and clean local privacy controls without unnecessary background telemetry.</p>
+      <h3>中文长文样本（阅读模式与朗读）</h3>
+      <p>夜幕初垂时，星光穿过稀薄的云层洒在窗棂上。优秀的工具往往不喧哗，它们在需要时准确回应，在闲置时安静退后，让注意力重新回到内容本身。</p>
+      <p>浏览器作为日常最常打开的应用，既需要可靠地解析各式现代网页、处理表单与文件上传，也应当对权限、网络请求与本地数据保持透明而克制的边界。</p>
+      <p>借助本地回环测试页，我们可以脱离外部网络波动，稳定复现请求头变化、断点续传、二维码识别、弹窗防骚扰与深浅色主题渲染等核心行为，在修改代码后快速确认效果。</p>
+      <p>这段文字特意保持足够的段落长度与自然标点，用于检验阅读模式的正文抽取算法以及网页朗读的断句节奏是否自然流畅。</p>
+    </article>
+  </section>
+</main>
+
+<script>
+  'use strict';
+  let blockUnload = false;
+  window.addEventListener('beforeunload', function(e) {
+    if (!blockUnload) return;
+    e.preventDefault();
+    e.returnValue = '';
+  });
+
+  function setOut(id, text) {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  }
+
+  async function refreshDiagnostics() {
+    const client = {
+      userAgent: navigator.userAgent,
+      doNotTrack: navigator.doNotTrack,
+      globalPrivacyControl: navigator.globalPrivacyControl,
+      RTCPeerConnection: typeof window.RTCPeerConnection,
+      isSecureContext: window.isSecureContext,
+      innerWidth: window.innerWidth,
+      prefersDark: window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches,
+      documentCookie: document.cookie || '(空)'
+    };
+    let serverText = '';
+    try {
+      const res = await fetch('/api/headers', { cache: 'no-store' });
+      const data = await res.json();
+      serverText = JSON.stringify({
+        userAgent: data.userAgent,
+        dnt: data.dnt || '(未携带)',
+        secGpc: data.secGpc || '(未携带)',
+        cookie: data.cookie || '(未携带)'
+      }, null, 2);
+    } catch (err) {
+      serverText = 'fetch /api/headers 失败: ' + err;
+    }
+    setOut('envOutput', '=== 服务端实收请求头 ===\n' + serverText + '\n\n=== 客户端环境 ===\n' + JSON.stringify(client, null, 2));
+  }
+
+  async function writeTestCookie() {
+    try {
+      const res = await fetch('/api/set-cookie', { cache: 'no-store' });
+      const data = await res.json();
+      await refreshDiagnostics();
+      setOut('envOutput', '已写入 Cookie: ' + data.cookie + '\n\n' + document.getElementById('envOutput').textContent);
+    } catch (err) {
+      setOut('envOutput', '写入 Cookie 失败: ' + err);
+    }
+  }
+
+  function spamAlerts() {
+    for (let i = 1; i <= 3; i++) {
+      alert('连续弹窗测试 #' + i);
+    }
+  }
+
+  function toggleBeforeUnload() {
+    blockUnload = !blockUnload;
+    setOut('dialogOut', 'beforeunload 拦截: ' + (blockUnload ? '已开启（刷新或离开将提示）' : '已关闭'));
+  }
+
+  function showFiles(input) {
+    const names = Array.from(input.files || []).map(f => f.name + ' (' + f.size + ' B)');
+    setOut('permOut', names.length ? '已选文件:\n' + names.join('\n') : '未选择文件');
+  }
+
+  async function copyWithApi() {
+    try {
+      await navigator.clipboard.writeText('Hoshimi Clipboard API Test ' + Date.now());
+      setOut('permOut', 'clipboard.writeText 调用已完成');
+    } catch (err) {
+      setOut('permOut', 'clipboard.writeText 拒绝/失败: ' + err);
+    }
+  }
+
+  function copyWithExec() {
+    const ta = document.createElement('textarea');
+    ta.value = 'Hoshimi execCommand Copy Test ' + Date.now();
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    document.body.removeChild(ta);
+    setOut('permOut', 'execCommand("copy") 返回: ' + ok);
+  }
+
+  function reqGeo() {
+    if (!navigator.geolocation) {
+      setOut('permOut', '当前环境不支持 geolocation');
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      pos => setOut('permOut', '定位成功: ' + pos.coords.latitude.toFixed(4) + ', ' + pos.coords.longitude.toFixed(4)),
+      err => setOut('permOut', '定位拒绝/失败: ' + err.message),
+      { timeout: 8000 }
+    );
+  }
+
+  async function reqMedia(constraints) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setOut('permOut', '当前环境不支持 getUserMedia（可能因 HTTP 非安全上下文或已禁用）');
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      stream.getTracks().forEach(t => t.stop());
+      setOut('permOut', '媒体权限授予成功: ' + JSON.stringify(constraints));
+    } catch (err) {
+      setOut('permOut', '媒体权限拒绝/失败: ' + err.name + ' - ' + err.message);
+    }
+  }
+
+  function downloadBlob() {
+    const content = 'Hoshimi Blob Download Demo\nTime: ' + new Date().toISOString() + '\n';
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'hoshimi_blob_demo.txt';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function loadAdProbe() {
+    const s = document.createElement('script');
+    s.src = '/ads/tracker.js?t=' + Date.now();
+    s.onload = () => setOut('adOut', '/ads/tracker.js 已加载（未被拦截），可去网络日志查看');
+    s.onerror = () => setOut('adOut', '/ads/tracker.js 加载失败或已被拦截');
+    document.head.appendChild(s);
+  }
+
+  refreshDiagnostics();
+</script>
+</body>
+</html>

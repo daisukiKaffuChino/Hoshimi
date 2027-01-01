@@ -289,6 +289,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent" />
 
+            <!-- Web page dimming filter overlay (touch pass-through) -->
+            <View
+                android:id="@+id/webDimOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/black"
+                android:clickable="false"
+                android:focusable="false"
+                android:importantForAccessibility="no"
+                android:visibility="gone" />
+
             <!-- Native Material 3 Ad-Marking Floating Toolbar -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/adMarkBar"
@@ -462,6 +473,68 @@
                         android:minHeight="@dimen/touch_target_min"
                         android:text="@string/session_recovery_dismiss"
                         android:textColor="@color/md_theme_onSurfaceVariant" />
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Non-blocking floating web permission prompt pill (openApp / redirect / clipboard) -->
+            <com.google.android.material.card.MaterialCardView
+                android:id="@+id/webPromptBanner"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_gravity="bottom|center_horizontal"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginBottom="12dp"
+                android:clickable="true"
+                android:focusable="true"
+                android:visibility="gone"
+                app:cardBackgroundColor="@color/md_theme_surfaceContainerHigh"
+                app:cardCornerRadius="24dp"
+                app:cardElevation="6dp"
+                app:strokeColor="@color/md_theme_outlineVariant"
+                app:strokeWidth="1dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:minHeight="48dp"
+                    android:orientation="horizontal"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="8dp"
+                    android:paddingVertical="4dp">
+
+                    <ImageView
+                        android:id="@+id/webPromptIcon"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_marginEnd="10dp"
+                        android:importantForAccessibility="no"
+                        android:scaleType="centerInside"
+                        android:src="@drawable/ic_sym_open_in_new"
+                        android:tint="@color/md_theme_onSurfaceVariant" />
+
+                    <TextView
+                        android:id="@+id/webPromptText"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="4dp"
+                        android:layout_weight="1"
+                        android:ellipsize="end"
+                        android:maxLines="2"
+                        android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
+                        android:textColor="@color/md_theme_onSurface" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/webPromptActionButton"
+                        style="@style/Widget.Material3.Button.TextButton"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="44dp"
+                        android:minWidth="0dp"
+                        android:paddingHorizontal="12dp"
+                        android:textAllCaps="false"
+                        android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
+                        android:textStyle="bold" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
@@ -1758,15 +1831,16 @@
                     android:textAppearance="@style/TextAppearance.Hoshimi.TitleMedium"
                     android:textColor="@color/md_theme_onSurface" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/closeAllIncognitoButton"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/touch_target_min"
-                    android:text="@string/tabs_close_incognito"
-                    android:textColor="@color/md_theme_onSurfaceVariant"
-                    android:visibility="gone" />
+                <ImageButton
+                    android:id="@+id/tabSheetClearAllButton"
+                    android:layout_width="@dimen/touch_target_min"
+                    android:layout_height="@dimen/touch_target_min"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/cd_clear_all_tabs"
+                    android:padding="@dimen/space_md"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_sym_clear_all"
+                    android:tint="@color/md_theme_onSurfaceVariant" />
             </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView

@@ -177,28 +177,57 @@ class NetworkLogActivity : FragmentActivity() {
     private fun showEntryActionsDialog(entry: NetworkLogEntry) {
         val host = SiteSettingsResolver.extractDomain(entry.url)
         val actions = ArrayList<Pair<String, () -> Unit>>()
-        if (!host.isNullOrBlank()) {
-            actions += getString(R.string.network_log_action_block_domain) to {
+        if (entry.blocked) {
+            if (!host.isNullOrBlank()) {
+                actions += getString(R.string.network_log_action_allow_domain) to {
+                    val rule = "@@||$host^"
+                    lifecycleScope.launch {
+                        adBlockManager.addCustomRule(rule, host)
+                        eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                        Toast.makeText(
+                            this@NetworkLogActivity,
+                            getString(R.string.network_log_allowed_toast, host),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            actions += getString(R.string.network_log_action_allow_url) to {
+                val rule = "@@|${entry.url}"
                 lifecycleScope.launch {
-                    adBlockManager.addCustomRule("||$host^", host)
+                    adBlockManager.addCustomRule(rule, entry.url.take(48))
                     eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
                     Toast.makeText(
                         this@NetworkLogActivity,
-                        getString(R.string.network_log_blocked_domain_toast, host),
+                        getString(R.string.network_log_allowed_toast, entry.url.take(48)),
                         Toast.LENGTH_SHORT
                     ).show()
                 }
             }
-        }
-        actions += getString(R.string.network_log_action_block_url) to {
-            lifecycleScope.launch {
-                adBlockManager.addCustomRule(entry.url, entry.url.take(48))
-                eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
-                Toast.makeText(
-                    this@NetworkLogActivity,
-                    R.string.network_log_blocked_url_toast,
-                    Toast.LENGTH_SHORT
-                ).show()
+        } else {
+            if (!host.isNullOrBlank()) {
+                actions += getString(R.string.network_log_action_block_domain) to {
+                    lifecycleScope.launch {
+                        adBlockManager.addCustomRule("||$host^", host)
+                        eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                        Toast.makeText(
+                            this@NetworkLogActivity,
+                            getString(R.string.network_log_blocked_domain_toast, host),
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
+            actions += getString(R.string.network_log_action_block_url) to {
+                lifecycleScope.launch {
+                    adBlockManager.addCustomRule(entry.url, entry.url.take(48))
+                    eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                    Toast.makeText(
+                        this@NetworkLogActivity,
+                        R.string.network_log_blocked_url_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
             }
         }
         actions += getString(R.string.network_log_action_open_tab) to {

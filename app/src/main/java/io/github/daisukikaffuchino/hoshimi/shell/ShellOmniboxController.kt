@@ -35,14 +35,17 @@ import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
 import io.github.daisukikaffuchino.hoshimi.library.LibraryActivity
 import io.github.daisukikaffuchino.hoshimi.read.ReadModeController
 import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
+import io.github.daisukikaffuchino.hoshimi.routing.SearchShortcutResolver
 import io.github.daisukikaffuchino.hoshimi.routing.UrlHighlightFormatter
 import io.github.daisukikaffuchino.hoshimi.scanner.QrCodeGenerator
 import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestion
 import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionAdapter
 import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionKind
+import io.github.daisukikaffuchino.hoshimi.search.SearchHistoryStore
 import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionService
 import io.github.daisukikaffuchino.hoshimi.settings.SiteSettingsActivity
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
+import io.github.daisukikaffuchino.hoshimi.tools.WebImageToolsHelper
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
@@ -64,6 +67,8 @@ class ShellOmniboxController(
     private val bookmarkDao: BookmarkDao,
     private val historyDao: HistoryDao,
     private val searchSuggestionService: SearchSuggestionService,
+    private val searchHistoryStore: SearchHistoryStore,
+    private val webImageToolsHelper: WebImageToolsHelper,
     private val readModeController: ReadModeController,
     private val userScriptManager: UserScriptManager,
     private val tabManagerProvider: () -> TabManager,
@@ -91,15 +96,36 @@ class ShellOmniboxController(
         omniboxAdapter = OmniboxSuggestionAdapter(
             onSelect = { item ->
                 clearAddressBarFocus()
-                if (item.kind == OmniboxSuggestionKind.OPEN_TAB && item.tabId != null) {
-                    tabManagerProvider().activateTab(item.tabId)
-                    onSyncActiveTabChrome()
-                } else {
-                    val resolved = NavigationInputResolver.resolveUserInput(
-                        item.targetUrl,
-                        globalSettingsProvider().defaultSearchEngineUrl
-                    )
-                    if (resolved.isNotEmpty()) onNavigateTo(resolved)
+                val tabManager = tabManagerProvider()
+                val isIncognito = tabManager.activeTab()?.isIncognito == true
+                when {
+                    item.kind == OmniboxSuggestionKind.OPEN_TAB && item.tabId != null -> {
+                        tabManager.activateTab(item.tabId)
+                        onSyncActiveTabChrome()
+                    }
+                    item.kind == OmniboxSuggestionKind.SEARCH_HISTORY -> {
+                        val resolved = NavigationInputResolver.formatSearchUrl(
+                            item.title,
+                            globalSettingsProvider().defaultSearchEngineUrl
+                        )
+                        if (!isIncognito) {
+                            activity.lifecycleScope.launch { searchHistoryStore.record(item.title) }
+                        }
+                        if (resolved.isNotEmpty()) onNavigateTo(resolved)
+                    }
+                    else -> {
+                        if (item.kind == OmniboxSuggestionKind.SEARCH && !isIncognito) {
+                            val queryToSave = SearchShortcutResolver.parse(item.fillText)?.query ?: item.title
+                            if (queryToSave.isNotBlank()) {
+                                activity.lifecycleScope.launch { searchHistoryStore.record(queryToSave) }
+                            }
+                        }
+                        val resolved = NavigationInputResolver.resolveUserInput(
+                            item.targetUrl,
+                            globalSettingsProvider().defaultSearchEngineUrl
+                        )
+                        if (resolved.isNotEmpty()) onNavigateTo(resolved)
+                    }
                 }
             },
             onFill = { item ->
@@ -107,6 +133,21 @@ class ShellOmniboxController(
                 binding.addressInput.setSelection(item.fillText.length)
                 updateAddressBarIcons(currentPageUrlProvider())
                 refreshOmniboxSuggestions(item.fillText)
+            },
+            onLongPress = { item ->
+                if (item.kind == OmniboxSuggestionKind.SEARCH_HISTORY) {
+                    MaterialAlertDialogBuilder(activity)
+                        .setTitle(R.string.omnibox_remove_search_history_title)
+                        .setMessage(activity.getString(R.string.omnibox_remove_search_history_msg, item.title))
+                        .setPositiveButton(R.string.cd_delete_item) { _, _ ->
+                            activity.lifecycleScope.launch {
+                                searchHistoryStore.remove(item.title)
+                                refreshOmniboxSuggestions(binding.addressInput.text?.toString().orEmpty())
+                            }
+                        }
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .show()
+                }
             }
         )
         binding.omniboxRecyclerView.layoutManager = LinearLayoutManager(activity)
@@ -420,13 +461,46 @@ class ShellOmniboxController(
         val settings = globalSettingsProvider()
         val searchTemplate = settings.defaultSearchEngineUrl
 
+        val appContext = activity.applicationContext
         omniboxSuggestJob = activity.lifecycleScope.launch {
             if (query.isNotEmpty()) delay(120L)
             val result = withContext(Dispatchers.IO) {
                 val list = ArrayList<OmniboxSuggestion>()
                 val seenKeys = HashSet<String>()
 
+                if (query.isNotEmpty()) {
+                    SearchShortcutResolver.parse(query)?.let { match ->
+                        list += OmniboxSuggestion(
+                            id = "shortcut_${match.shortcut.keyword}_${match.query}",
+                            kind = OmniboxSuggestionKind.SEARCH,
+                            title = appContext.getString(
+                                R.string.omnibox_shortcut_search_format,
+                                match.shortcut.engineName,
+                                match.query
+                            ),
+                            subtitle = "",
+                            targetUrl = match.resolvedUrl,
+                            fillText = query
+                        )
+                    }
+                }
+
                 val activeIsIncognito = tabManager.activeTab()?.isIncognito == true
+                if ((settings.searchSuggestionsMask and BrowserSettingsSnapshot.SUGGEST_HISTORY) != 0) {
+                    val searchEntries = searchHistoryStore.search(query, limit = 4)
+                    searchEntries.forEach { sh ->
+                        if (seenKeys.add("sh:${sh.query.lowercase()}")) {
+                            list += OmniboxSuggestion(
+                                id = "sh_${sh.query}",
+                                kind = OmniboxSuggestionKind.SEARCH_HISTORY,
+                                title = sh.query,
+                                subtitle = "",
+                                targetUrl = sh.query,
+                                fillText = sh.query
+                            )
+                        }
+                    }
+                }
                 if ((settings.searchSuggestionsMask and BrowserSettingsSnapshot.SUGGEST_TABS) != 0) {
                     openTabsSnapshot
                         .filter { tab ->
@@ -587,6 +661,25 @@ class ShellOmniboxController(
         MaterialAlertDialogBuilder(activity)
             .setTitle(R.string.page_qr_dialog_title)
             .setView(container)
+            .setNegativeButton(R.string.qr_save_action) { _, _ ->
+                val appContext = activity.applicationContext
+                activity.lifecycleScope.launch {
+                    val ok = withContext(Dispatchers.IO) {
+                        webImageToolsHelper.saveBitmapToGallery(
+                            appContext,
+                            bmp,
+                            "hoshimi_qr_${System.currentTimeMillis()}.png"
+                        )
+                    }
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        Toast.makeText(
+                            activity,
+                            if (ok) R.string.qr_saved_toast else R.string.qr_save_failed_toast,
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            }
             .setNeutralButton(R.string.page_qr_copy_link) { _, _ ->
                 val cm = activity.getSystemService(ClipboardManager::class.java)
                 cm?.setPrimaryClip(ClipData.newPlainText("Hoshimi URL", url))
@@ -758,6 +851,39 @@ class ShellOmniboxController(
                             activity.startActivity(UserScriptsActivity.createDetailIntent(activity, script.scriptId))
                         }
                     }
+                    val excludeBtn = ImageButton(activity).apply {
+                        setImageResource(R.drawable.ic_sym_block)
+                        contentDescription = activity.getString(R.string.site_scripts_exclude_action)
+                        background = null
+                        imageTintList = ColorStateList.valueOf(
+                            ContextCompat.getColor(activity, R.color.md_theme_onSurfaceVariant)
+                        )
+                        setOnClickListener {
+                            dialogRef?.dismiss()
+                            MaterialAlertDialogBuilder(activity)
+                                .setTitle(activity.getString(R.string.site_scripts_exclude_title, domain))
+                                .setMessage(
+                                    activity.getString(R.string.site_scripts_exclude_msg, script.name, domain)
+                                )
+                                .setPositiveButton(android.R.string.ok) { _, _ ->
+                                    activity.lifecycleScope.launch {
+                                        val added = userScriptManager.excludeDomainForScript(script.scriptId, domain)
+                                        withContext(Dispatchers.Main) {
+                                            tabManagerProvider().syncUserScriptsForLiveTabs()
+                                            if (added && !activity.isFinishing && !activity.isDestroyed) {
+                                                Toast.makeText(
+                                                    activity,
+                                                    activity.getString(R.string.site_scripts_excluded_toast, domain),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        }
+                                    }
+                                }
+                                .setNegativeButton(android.R.string.cancel, null)
+                                .show()
+                        }
+                    }
                     val toggle = MaterialSwitch(activity).apply {
                         isChecked = script.enabled
                         setOnCheckedChangeListener { _, checked ->
@@ -769,7 +895,9 @@ class ShellOmniboxController(
                             }
                         }
                     }
+                    val btnSize = activity.resources.getDimensionPixelSize(R.dimen.touch_target_min)
                     row.addView(label, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    row.addView(excludeBtn, LinearLayout.LayoutParams(btnSize, btnSize))
                     row.addView(toggle)
                     root.addView(row)
                 }

@@ -1,6 +1,8 @@
 package io.github.daisukikaffuchino.hoshimi.site
 
+import io.github.daisukikaffuchino.hoshimi.data.model.CookiePolicy
 import io.github.daisukikaffuchino.hoshimi.data.model.SiteConfig
+import io.github.daisukikaffuchino.hoshimi.data.model.SitePermissionMode
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -30,48 +32,54 @@ class SiteSettingsResolverTest {
         )
         val override = SiteConfig(
             javascript = false,
-            cookies = false,
+            cookies = CookiePolicy.BLOCK,
             images = false,
             desktopMode = true,
             userAgent = "CustomAgent/2.0",
             textSize = 135,
             popups = true,
-            pageRedirection = false,
-            openApp = false,
+            pageRedirection = SitePermissionMode.BLOCK,
+            openApp = SitePermissionMode.BLOCK,
             goBackWithoutReloading = false,
-            location = true,
-            camera = true,
-            microphone = true,
-            clipboard = false,
+            location = SitePermissionMode.ALLOW,
+            camera = SitePermissionMode.ALLOW,
+            microphone = SitePermissionMode.ALLOW,
+            clipboard = SitePermissionMode.BLOCK,
             adBlock = false
         )
 
         val effective = SiteSettingsResolver.resolve("example.com", global, override)
         assertFalse(effective.javascript)
-        assertFalse(effective.cookies)
+        assertEquals(CookiePolicy.BLOCK, effective.cookies)
         assertFalse(effective.images)
         assertTrue(effective.desktopMode)
         assertEquals("CustomAgent/2.0", effective.userAgent)
         assertEquals("CustomAgent/2.0", SiteSettingsResolver.effectiveUserAgent(effective, "MobileUA"))
         assertEquals(135, effective.textSize)
         assertTrue(effective.popups)
-        assertFalse(effective.pageRedirection)
-        assertFalse(effective.openApp)
+        assertEquals(SitePermissionMode.BLOCK, effective.pageRedirection)
+        assertEquals(SitePermissionMode.BLOCK, effective.openApp)
         assertFalse(effective.goBackWithoutReloading)
-        assertTrue(effective.location)
-        assertTrue(effective.camera)
-        assertTrue(effective.microphone)
-        assertFalse(effective.clipboard)
+        assertEquals(SitePermissionMode.ALLOW, effective.location)
+        assertEquals(SitePermissionMode.ALLOW, effective.camera)
+        assertEquals(SitePermissionMode.ALLOW, effective.microphone)
+        assertEquals(SitePermissionMode.BLOCK, effective.clipboard)
         assertFalse(effective.adBlock)
 
         // When custom UA is null and desktopMode is true -> uses DESKTOP_USER_AGENT
         val desktopOnly = SiteSettingsResolver.resolve("example.com", global, SiteConfig(desktopMode = true))
         assertEquals(SiteSettingsResolver.DESKTOP_USER_AGENT, SiteSettingsResolver.effectiveUserAgent(desktopOnly, "MobileUA"))
 
-        // When no override -> inherits global defaults
+        // When no override -> inherits global defaults (three-state permissions default cleanly)
         val inherited = SiteSettingsResolver.resolve("example.com", global, null)
         assertTrue(inherited.javascript)
         assertTrue(inherited.adBlock)
+        assertEquals(SitePermissionMode.ALLOW, inherited.pageRedirection)
+        assertEquals(SitePermissionMode.ASK, inherited.openApp)
+        assertEquals(SitePermissionMode.ASK, inherited.location)
+        assertEquals(SitePermissionMode.ASK, inherited.camera)
+        assertEquals(SitePermissionMode.ASK, inherited.microphone)
+        assertEquals(SitePermissionMode.ALLOW, inherited.clipboard)
         assertEquals("MobileUA", SiteSettingsResolver.effectiveUserAgent(inherited, "MobileUA"))
 
         // When master toggle is disabled -> keeps saved values but falls back to global defaults
@@ -128,6 +136,80 @@ class SiteSettingsResolverTest {
         assertFalse(
             SiteSettingsResolver.effectiveUserAgent(desktopWithSiteMobile, "MobileUA") == SiteSettingsResolver.DESKTOP_USER_AGENT
         )
+
+        // Additional global UA presets and independent desktop UA
+        val tabletUa = SiteSettingsResolver.effectiveUserAgent(
+            SiteSettingsResolver.resolve("example.com", global.copy(userAgentMode = BrowserSettingsSnapshot.UA_ANDROID_TABLET), null),
+            "MobileUA"
+        )
+        assertEquals(SiteSettingsResolver.ANDROID_TABLET_USER_AGENT, tabletUa)
+        val ipadUa = SiteSettingsResolver.effectiveUserAgent(
+            SiteSettingsResolver.resolve("example.com", global.copy(userAgentMode = BrowserSettingsSnapshot.UA_IPAD), null),
+            "MobileUA"
+        )
+        assertEquals(SiteSettingsResolver.IPAD_USER_AGENT, ipadUa)
+        val macUa = SiteSettingsResolver.effectiveUserAgent(
+            SiteSettingsResolver.resolve("example.com", global.copy(userAgentMode = BrowserSettingsSnapshot.UA_MACOS), null),
+            "MobileUA"
+        )
+        assertEquals(SiteSettingsResolver.MACOS_SAFARI_USER_AGENT, macUa)
+        val ieUa = SiteSettingsResolver.effectiveUserAgent(
+            SiteSettingsResolver.resolve("example.com", global.copy(userAgentMode = BrowserSettingsSnapshot.UA_WINDOWS_IE), null),
+            "MobileUA"
+        )
+        assertEquals(SiteSettingsResolver.WINDOWS_IE_USER_AGENT, ieUa)
+
+        val customDesktopGlobal = global.copy(
+            desktopUserAgentMode = BrowserSettingsSnapshot.DESKTOP_UA_WINDOWS_CHROME
+        )
+        assertEquals(
+            SiteSettingsResolver.WINDOWS_CHROME_USER_AGENT,
+            SiteSettingsResolver.effectiveUserAgent(
+                SiteSettingsResolver.resolve("example.com", customDesktopGlobal, SiteConfig(enabled = true, desktopMode = true)),
+                "MobileUA"
+            )
+        )
+        val userCustomDesktopGlobal = global.copy(
+            desktopUserAgentMode = BrowserSettingsSnapshot.DESKTOP_UA_CUSTOM,
+            customDesktopUserAgent = "HoshimiDesktop/2.0"
+        )
+        assertEquals(
+            "HoshimiDesktop/2.0",
+            SiteSettingsResolver.effectiveUserAgent(
+                SiteSettingsResolver.resolve("example.com", userCustomDesktopGlobal, SiteConfig(enabled = true, desktopMode = true)),
+                "MobileUA"
+            )
+        )
+    }
+
+    @Test
+    fun resolvesThreeStateCookiePolicyAndLegacyBooleanJson() {
+        val blockThirdParty = BrowserSettingsSnapshot(
+            cookiePolicy = BrowserSettingsSnapshot.COOKIE_BLOCK_THIRD_PARTY
+        )
+        assertEquals(
+            CookiePolicy.BLOCK_THIRD_PARTY,
+            SiteSettingsResolver.resolve("example.com", blockThirdParty, null).cookies
+        )
+        val blockAll = BrowserSettingsSnapshot(
+            cookiePolicy = BrowserSettingsSnapshot.COOKIE_BLOCK_ALL
+        )
+        assertEquals(
+            CookiePolicy.BLOCK,
+            SiteSettingsResolver.resolve("example.com", blockAll, null).cookies
+        )
+        assertEquals(
+            CookiePolicy.ALLOW,
+            SiteSettingsResolver.resolve("example.com", blockAll, SiteConfig(enabled = true, cookies = CookiePolicy.ALLOW)).cookies
+        )
+
+        val legacyFalse = SiteConfig.fromJson("""{"enabled":true,"cookies":false}""")
+        assertEquals(CookiePolicy.BLOCK, legacyFalse.cookies)
+        val legacyTrue = SiteConfig.fromJson("""{"enabled":true,"cookies":true}""")
+        assertEquals(CookiePolicy.ALLOW, legacyTrue.cookies)
+        val thirdParty = SiteConfig.fromJson("""{"enabled":true,"cookies":"block_third_party"}""")
+        assertEquals(CookiePolicy.BLOCK_THIRD_PARTY, thirdParty.cookies)
+        assertEquals(thirdParty, SiteConfig.fromJson(thirdParty.toJson()))
     }
 
     @Test
@@ -156,5 +238,30 @@ class SiteSettingsResolverTest {
                 isWifiConnected = false
             ).images
         )
+    }
+
+    @Test
+    fun deserializesLegacyBooleanAndStringPermissionModes() {
+        val legacyJson = """
+            {
+              "enabled": true,
+              "pageRedirection": false,
+              "openApp": true,
+              "location": false,
+              "camera": true,
+              "microphone": "ask",
+              "clipboard": "block"
+            }
+        """.trimIndent()
+        val parsed = SiteConfig.fromJson(legacyJson)
+        assertEquals(SitePermissionMode.BLOCK, parsed.pageRedirection)
+        assertEquals(SitePermissionMode.ALLOW, parsed.openApp)
+        assertEquals(SitePermissionMode.BLOCK, parsed.location)
+        assertEquals(SitePermissionMode.ALLOW, parsed.camera)
+        assertEquals(SitePermissionMode.ASK, parsed.microphone)
+        assertEquals(SitePermissionMode.BLOCK, parsed.clipboard)
+
+        val roundTrip = SiteConfig.fromJson(parsed.toJson())
+        assertEquals(parsed, roundTrip)
     }
 }

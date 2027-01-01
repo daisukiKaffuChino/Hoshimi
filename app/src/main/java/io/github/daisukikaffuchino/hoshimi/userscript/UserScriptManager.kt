@@ -57,6 +57,32 @@ data class RegisteredMenuCommand(
     val token: String
 )
 
+sealed interface ScriptUpdateCheckResult {
+    data class UpdateAvailable(
+        val script: UserScriptEntity,
+        val currentVersion: String,
+        val remoteVersion: String,
+        val parsed: ParsedUserScript
+    ) : ScriptUpdateCheckResult
+
+    data class AlreadyLatest(val script: UserScriptEntity, val version: String) : ScriptUpdateCheckResult
+    data class Failed(val script: UserScriptEntity) : ScriptUpdateCheckResult
+}
+
+data class ScriptBatchUpdateSummary(
+    val updatedCount: Int,
+    val latestCount: Int,
+    val failedCount: Int
+)
+
+data class ScriptDependencyStatus(
+    val label: String,
+    val url: String,
+    val isResource: Boolean,
+    val isCached: Boolean,
+    val isBuiltIn: Boolean
+)
+
 /**
  * Coordinates installed UserScripts, lock-free memory mirror of `GM_*` storage variables,
  * `.user.js` download + parse + install flow, `@require`/`@resource` caching, and per-tab menu commands.
@@ -408,6 +434,138 @@ class UserScriptManager @Inject constructor(
         }
         enabledScriptsRef.set(loaded)
         _scriptsRevision.value += 1L
+    }
+
+    suspend fun checkScriptUpdate(script: UserScriptEntity): ScriptUpdateCheckResult =
+        withContext(Dispatchers.IO) {
+            if (BuiltInUserScripts.isBuiltIn(script.scriptId)) {
+                return@withContext ScriptUpdateCheckResult.AlreadyLatest(script, script.version ?: "1.0")
+            }
+            val currentSource = storage.readScriptSource(script.contentPath)
+            val parsedLocal = UserScriptHeaderParser.parse(currentSource)
+            val updateCheckUrl = parsedLocal?.updateUrl?.takeIf { it.isHttpOrHttpsUrl() }
+                ?: script.downloadUrl?.takeIf { it.isHttpOrHttpsUrl() }
+                ?: return@withContext ScriptUpdateCheckResult.Failed(script)
+            val fullDownloadUrl = parsedLocal?.downloadUrl?.takeIf { it.isHttpOrHttpsUrl() }
+                ?: script.downloadUrl?.takeIf { it.isHttpOrHttpsUrl() }
+            val metaParsed = fetchAndParseFromUrl(updateCheckUrl)
+                ?: return@withContext ScriptUpdateCheckResult.Failed(script)
+            val currentVer = script.version?.takeIf { it.isNotBlank() } ?: "1.0"
+            if (ScriptVersionComparator.isNewer(metaParsed.version, currentVer)) {
+                val resolvedDownloadUrl = metaParsed.downloadUrl?.takeIf { it.isHttpOrHttpsUrl() }
+                    ?: fullDownloadUrl
+                val remoteParsed = if (resolvedDownloadUrl != null && resolvedDownloadUrl != updateCheckUrl) {
+                    fetchAndParseFromUrl(resolvedDownloadUrl)
+                        ?: return@withContext ScriptUpdateCheckResult.Failed(script)
+                } else {
+                    metaParsed
+                }
+                ScriptUpdateCheckResult.UpdateAvailable(
+                    script = script,
+                    currentVersion = currentVer,
+                    remoteVersion = remoteParsed.version,
+                    parsed = remoteParsed
+                )
+            } else {
+                ScriptUpdateCheckResult.AlreadyLatest(script, currentVer)
+            }
+        }
+
+    suspend fun applyScriptUpdate(
+        existing: UserScriptEntity,
+        remoteParsed: ParsedUserScript
+    ): UserScriptEntity = withContext(Dispatchers.IO) {
+        val patched = remoteParsed.copy(
+            scriptId = existing.scriptId,
+            downloadUrl = remoteParsed.downloadUrl ?: existing.downloadUrl,
+            updateUrl = remoteParsed.updateUrl ?: existing.downloadUrl
+        )
+        installScript(patched, initialEnabled = existing.enabled)
+    }
+
+    suspend fun checkAndUpdateAllScripts(): ScriptBatchUpdateSummary = withContext(Dispatchers.IO) {
+        val candidates = userScriptDao.observeAllScripts().first().filter { entity ->
+            !BuiltInUserScripts.isBuiltIn(entity.scriptId) &&
+                !entity.downloadUrl.isNullOrBlank() &&
+                entity.downloadUrl.isHttpOrHttpsUrl()
+        }
+        var updated = 0
+        var latest = 0
+        var failed = 0
+        for (script in candidates) {
+            when (val res = checkScriptUpdate(script)) {
+                is ScriptUpdateCheckResult.UpdateAvailable -> {
+                    applyScriptUpdate(res.script, res.parsed)
+                    updated++
+                }
+                is ScriptUpdateCheckResult.AlreadyLatest -> latest++
+                is ScriptUpdateCheckResult.Failed -> failed++
+            }
+        }
+        ScriptBatchUpdateSummary(updated, latest, failed)
+    }
+
+    fun inspectDependencies(script: UserScriptEntity): List<ScriptDependencyStatus> {
+        val result = ArrayList<ScriptDependencyStatus>()
+        decodeStringList(script.requires).forEach { reqUrl ->
+            val isBuiltIn = BuiltInUserScripts.resolveBuiltInRequire(appContext, reqUrl) != null
+            val isCached = isBuiltIn || storage.readCachedDependencyBytes(reqUrl) != null
+            val shortName = reqUrl.substringBefore('?').substringAfterLast('/').ifBlank { reqUrl }
+            result += ScriptDependencyStatus(
+                label = shortName,
+                url = reqUrl,
+                isResource = false,
+                isCached = isCached,
+                isBuiltIn = isBuiltIn
+            )
+        }
+        decodeStringMap(script.resources).forEach { (resName, resUrl) ->
+            val isCached = storage.readCachedDependencyBytes(resUrl) != null
+            result += ScriptDependencyStatus(
+                label = resName,
+                url = resUrl,
+                isResource = true,
+                isCached = isCached,
+                isBuiltIn = false
+            )
+        }
+        return result
+    }
+
+    suspend fun redownloadDependency(url: String): Boolean = withContext(Dispatchers.IO) {
+        if (!url.isHttpOrHttpsUrl()) return@withContext false
+        val ok = runCatching {
+            val req = Request.Builder().url(url).get().build()
+            val client = okHttpClient.newBuilder()
+                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+                .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return@use false
+                val bytes = readBoundedBytes(resp.body.byteStream(), MAX_DEP_BYTES) ?: return@use false
+                storage.writeCachedDependency(url, bytes)
+                true
+            }
+        }.getOrDefault(false)
+        if (ok) reloadAllEnabled()
+        ok
+    }
+
+    suspend fun excludeDomainForScript(scriptId: String, domain: String): Boolean {
+        val cleanDomain = domain.trim().lowercase()
+        if (cleanDomain.isEmpty()) return false
+        val pattern = "*://$cleanDomain/*"
+        var added = false
+        transformScriptOverrides(scriptId) { entity, ov ->
+            val base = ov.excludesOverride ?: decodeExcludes(entity)
+            if (pattern in base) {
+                ov
+            } else {
+                added = true
+                ov.copy(excludesOverride = base + pattern)
+            }
+        }
+        return added
     }
 
     private fun prefetchDependency(url: String) {

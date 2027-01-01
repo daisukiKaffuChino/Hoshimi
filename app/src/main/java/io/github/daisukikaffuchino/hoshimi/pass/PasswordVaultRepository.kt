@@ -28,30 +28,64 @@ class PasswordVaultRepository @Inject constructor(
         passwordDao.getByUrl(domain)
     }
 
+    suspend fun findMatching(url: String, username: String): PasswordEntryEntity? =
+        withContext(Dispatchers.IO) {
+            val trimmedUser = username.trim()
+            val domain = SiteSettingsResolver.extractDomain(url) ?: url.trim().lowercase()
+            if (domain.isEmpty()) return@withContext null
+            passwordDao.getByUrl(domain).firstOrNull {
+                it.username.equals(trimmedUser, ignoreCase = true)
+            }
+        }
+
+    /**
+     * Saves a new credential or updates the existing entry matching `(domain, username)` in place.
+     * @return `true` if an existing entry was updated, `false` if a new entry was inserted.
+     */
     suspend fun saveCredential(
         urlOrDomain: String,
         username: String,
         plaintextPassword: String,
         name: String? = null,
         note: String? = null
-    ) = withContext(Dispatchers.IO) {
+    ): Boolean = withContext(Dispatchers.IO) {
         val normalizedHost = SiteSettingsResolver.extractDomain(urlOrDomain)
             ?: urlOrDomain.trim().lowercase()
-        if (normalizedHost.isEmpty() || username.isBlank() || plaintextPassword.isEmpty()) return@withContext
+        val trimmedUser = username.trim()
+        if (normalizedHost.isEmpty() || trimmedUser.isEmpty() || plaintextPassword.isEmpty()) {
+            return@withContext false
+        }
         val encrypted = fieldCrypto.encrypt(plaintextPassword)
         val now = System.currentTimeMillis()
-        passwordDao.upsert(
-            PasswordEntryEntity(
-                id = "pass-${UUID.randomUUID()}",
-                name = name?.takeIf { it.isNotBlank() } ?: normalizedHost,
-                url = normalizedHost,
-                username = username.trim(),
-                passwordEnc = encrypted,
-                note = note?.takeIf { it.isNotBlank() },
-                createdAt = now,
-                updatedAt = now
+        val existing = passwordDao.getByUrl(normalizedHost).firstOrNull {
+            it.username.equals(trimmedUser, ignoreCase = true)
+        }
+        if (existing != null) {
+            passwordDao.upsert(
+                existing.copy(
+                    username = trimmedUser,
+                    passwordEnc = encrypted,
+                    name = name?.takeIf { it.isNotBlank() } ?: existing.name,
+                    note = note?.takeIf { it.isNotBlank() } ?: existing.note,
+                    updatedAt = now
+                )
             )
-        )
+            true
+        } else {
+            passwordDao.upsert(
+                PasswordEntryEntity(
+                    id = "pass-${UUID.randomUUID()}",
+                    name = name?.takeIf { it.isNotBlank() } ?: normalizedHost,
+                    url = normalizedHost,
+                    username = trimmedUser,
+                    passwordEnc = encrypted,
+                    note = note?.takeIf { it.isNotBlank() },
+                    createdAt = now,
+                    updatedAt = now
+                )
+            )
+            false
+        }
     }
 
     fun decryptPassword(entry: PasswordEntryEntity): String =

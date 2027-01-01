@@ -7,7 +7,10 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 sealed interface BrowserTransientEvent {
-    data class SiteConfigUpdated(val domain: String) : BrowserTransientEvent
+    data class SiteConfigUpdated(
+        val domain: String,
+        val requiresReload: Boolean = true
+    ) : BrowserTransientEvent
     data object GlobalSettingsUpdated : BrowserTransientEvent
     data object AdBlockRulesUpdated : BrowserTransientEvent
 }

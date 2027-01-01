@@ -2,34 +2,37 @@ package io.github.daisukikaffuchino.hoshimi.adblock
 
 import android.content.Context
 import android.content.Intent
-import android.content.res.Configuration
+import android.graphics.Typeface
 import android.os.Bundle
-import android.widget.EditText
-import android.widget.LinearLayout
+import android.text.InputType
+import android.text.format.Formatter
+import android.view.Gravity
 import android.widget.Toast
-import androidx.core.view.ViewCompat
-import androidx.core.view.WindowCompat
-import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
-import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.FragmentActivity
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
-import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
+import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivitySettingsBinding
 import io.github.daisukikaffuchino.hoshimi.events.BrowserEventBus
 import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.settings.SettingListAdapter
 import io.github.daisukikaffuchino.hoshimi.settings.SettingRow
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
+import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import javax.inject.Inject
 
 /**
@@ -42,11 +45,15 @@ class AdBlockActivity : FragmentActivity() {
     lateinit var adBlockManager: AdBlockManager
 
     @Inject
+    lateinit var preferences: BrowserPreferences
+
+    @Inject
     lateinit var eventBus: BrowserEventBus
 
     private lateinit var binding: ActivitySettingsBinding
     private val adapter = SettingListAdapter()
     private var latestSubscriptions: List<SettingRecordEntity> = emptyList()
+    private var latestCustomRules: List<SettingRecordEntity> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -67,6 +74,11 @@ class AdBlockActivity : FragmentActivity() {
         observeAdBlockState()
     }
 
+    override fun onStart() {
+        super.onStart()
+        adBlockManager.flushPendingStats()
+    }
+
     private fun observeAdBlockState() {
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -74,10 +86,12 @@ class AdBlockActivity : FragmentActivity() {
                     adBlockManager.stats,
                     adBlockManager.totalBlockedSession,
                     adBlockManager.observeSubscriptions(),
-                    adBlockManager.observeCustomRules()
-                ) { stats, blockedCount, subs, customRules ->
+                    adBlockManager.observeCustomRules(),
+                    preferences.settingsFlow
+                ) { stats, blockedCount, subs, customRules, settings ->
                     latestSubscriptions = subs
-                    buildRows(stats, blockedCount, subs, customRules)
+                    latestCustomRules = customRules
+                    buildRows(stats, blockedCount, subs, customRules, settings)
                 }.collect { rows ->
                     adapter.submitList(rows)
                 }
@@ -89,24 +103,72 @@ class AdBlockActivity : FragmentActivity() {
         stats: AdBlockStats,
         blockedCount: Int,
         subscriptions: List<SettingRecordEntity>,
-        customRules: List<SettingRecordEntity>
+        customRules: List<SettingRecordEntity>,
+        settings: BrowserSettingsSnapshot
     ): List<SettingRow> {
         val rows = ArrayList<SettingRow>()
+
+        val displayTotalBlocked = maxOf(settings.adBlockTotalBlockedCount, blockedCount.toLong())
+        val savedFormatted = Formatter.formatShortFileSize(this, settings.adBlockTotalSavedBytes)
+        val autoUpdateDaysList = AUTO_UPDATE_DAYS
+        val autoUpdateLabels = listOf(
+            getString(R.string.adblock_auto_update_off),
+            getString(R.string.adblock_auto_update_1d),
+            getString(R.string.adblock_auto_update_3d),
+            getString(R.string.adblock_auto_update_7d),
+            getString(R.string.adblock_auto_update_15d)
+        )
+        val selectedIntervalIdx = autoUpdateDaysList.indexOf(settings.adBlockAutoUpdateDays).takeIf { it >= 0 } ?: 2
+        val lastSyncText = if (settings.adBlockLastAutoSyncMs > 0L) {
+            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(settings.adBlockLastAutoSyncMs))
+        } else {
+            getString(R.string.adblock_never_updated)
+        }
 
         rows += SettingRow.Header("ab_h_stats", getString(R.string.adblock_group_status))
         rows += SettingRow.ActionRow(
             id = "ab_summary",
             title = getString(
+                R.string.adblock_blocked_traffic_summary,
+                displayTotalBlocked,
+                savedFormatted
+            ),
+            summary = getString(
                 R.string.adblock_stats_title,
                 stats.networkBlockCount,
                 stats.cosmeticRuleCount
-            ),
-            summary = getString(
+            ) + " · " + getString(
                 R.string.adblock_stats_summary,
                 stats.networkExceptionCount,
                 blockedCount
             ),
             onClick = { syncAllNow() }
+        )
+        rows += SettingRow.SwitchRow(
+            id = "ab_builtin_enabled",
+            title = getString(R.string.adblock_builtin_title),
+            summary = getString(R.string.adblock_builtin_desc),
+            checked = settings.adBlockBuiltInEnabled,
+            onToggle = { isChecked ->
+                lifecycleScope.launch {
+                    preferences.setAdBlockBuiltInEnabled(isChecked)
+                    adBlockManager.reloadRules()
+                    eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                }
+            }
+        )
+        rows += SettingRow.SingleChoiceRow(
+            id = "ab_auto_update",
+            title = getString(R.string.adblock_auto_update_title),
+            currentLabel = "${autoUpdateLabels[selectedIntervalIdx]} · $lastSyncText",
+            options = autoUpdateLabels,
+            selectedIndex = selectedIntervalIdx,
+            onSelected = { idx ->
+                val chosenDays = autoUpdateDaysList.getOrElse(idx) { 3 }
+                lifecycleScope.launch {
+                    preferences.setAdBlockAutoUpdateDays(chosenDays)
+                }
+            }
         )
         rows += SettingRow.ActionRow(
             id = "ab_sync_all",
@@ -118,6 +180,12 @@ class AdBlockActivity : FragmentActivity() {
         rows += SettingRow.Header(
             "ab_h_custom",
             getString(R.string.adblock_group_custom_rules, customRules.size)
+        )
+        rows += SettingRow.ActionRow(
+            id = "ab_bulk_edit_custom",
+            title = getString(R.string.adblock_bulk_edit_title),
+            summary = getString(R.string.adblock_bulk_edit_desc),
+            onClick = { showBulkEditCustomRulesDialog() }
         )
         customRules.forEach { rule ->
             rows += SettingRow.ActionRow(
@@ -343,7 +411,64 @@ class AdBlockActivity : FragmentActivity() {
             .show()
     }
 
+    private fun showBulkEditCustomRulesDialog(initialTextOverride: String? = null) {
+        val initialText = initialTextOverride ?: latestCustomRules.joinToString("\n") { it.content }
+        val (field, input) = MaterialDialogInputs.createField(
+            context = this,
+            hint = getString(R.string.adblock_bulk_edit_hint),
+            initialValue = initialText,
+            inputType = InputType.TYPE_CLASS_TEXT or
+                InputType.TYPE_TEXT_FLAG_MULTI_LINE or
+                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        )
+        input.typeface = Typeface.MONOSPACE
+        input.minLines = 8
+        input.maxLines = 14
+        input.gravity = Gravity.TOP or Gravity.START
+        input.isSingleLine = false
+        input.setHorizontallyScrolling(false)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.adblock_bulk_edit_title)
+            .setView(MaterialDialogInputs.createContainer(this, field))
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                val raw = input.text?.toString().orEmpty()
+                val errors = AdBlockRuleEngine.validateCustomRulesText(raw)
+                if (errors.isNotEmpty()) {
+                    val msg = buildString {
+                        append(getString(R.string.adblock_syntax_error_header)).append("\n\n")
+                        errors.take(20).forEach { err ->
+                            append('#').append(err.lineNumber).append(": ").append(err.line).append('\n')
+                        }
+                    }.trimEnd()
+                    MaterialAlertDialogBuilder(this)
+                        .setTitle(R.string.adblock_syntax_error_title)
+                        .setMessage(msg)
+                        .setPositiveButton(android.R.string.ok) { _, _ ->
+                            showBulkEditCustomRulesDialog(initialTextOverride = raw)
+                        }
+                        .show()
+                    return@setPositiveButton
+                }
+                val lines = raw.lineSequence()
+                    .map { it.trim() }
+                    .filter { it.isNotEmpty() }
+                    .toList()
+                lifecycleScope.launch {
+                    adBlockManager.replaceAllCustomRules(lines)
+                    eventBus.emit(BrowserTransientEvent.AdBlockRulesUpdated)
+                    Toast.makeText(
+                        this@AdBlockActivity,
+                        R.string.adblock_rule_saved_toast,
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
     companion object {
+        private val AUTO_UPDATE_DAYS = listOf(0, 1, 3, 7, 15)
         fun createIntent(context: Context): Intent = Intent(context, AdBlockActivity::class.java)
     }
 }

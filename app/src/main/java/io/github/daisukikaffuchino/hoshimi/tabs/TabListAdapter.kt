@@ -29,7 +29,9 @@ class TabListAdapter(
     private val thumbnailProvider: (String) -> Bitmap?,
     private val uiScope: CoroutineScope,
     private val onSelectTab: (String) -> Unit,
-    private val onCloseTab: (String) -> Unit
+    private val onCloseTab: (String) -> Unit,
+    private val onUnlockTab: (String) -> Unit = {},
+    private val onLongPressTab: (View, TabRecord) -> Unit = { _, _ -> }
 ) : ListAdapter<TabRowItem, TabListAdapter.TabViewHolder>(DiffCallback) {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): TabViewHolder {
@@ -132,6 +134,28 @@ class TabListAdapter(
             val badges = mutableListOf<String>()
             if (isIncognito) badges += ctx.getString(R.string.tab_badge_incognito)
             if (record.isFrozen) badges += ctx.getString(R.string.tab_badge_frozen)
+            val isLocked = record.isPinned && !isIncognito
+            if (isLocked) {
+                binding.tabCloseButton.setImageResource(R.drawable.ic_sym_lock)
+                binding.tabCloseButton.imageTintList = ColorStateList.valueOf(ThemeAttrColors.toggleAccent(ctx))
+                binding.tabCloseButton.contentDescription = ctx.getString(R.string.cd_tab_locked)
+                binding.tabCloseButton.isLongClickable = true
+                binding.tabCloseButton.setOnLongClickListener { v ->
+                    val pos = bindingAdapterPosition
+                    if (pos != RecyclerView.NO_POSITION) {
+                        v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                        onUnlockTab(getItem(pos).record.id)
+                        true
+                    } else {
+                        false
+                    }
+                }
+            } else {
+                binding.tabCloseButton.setImageResource(R.drawable.ic_sym_close)
+                binding.tabCloseButton.contentDescription = ctx.getString(R.string.cd_close_tab)
+                binding.tabCloseButton.setOnLongClickListener(null)
+                binding.tabCloseButton.isLongClickable = false
+            }
             if (badges.isNotEmpty()) {
                 binding.tabBadge.visibility = View.VISIBLE
                 binding.tabBadge.text = badges.joinToString(" · ")
@@ -181,6 +205,16 @@ class TabListAdapter(
                 val pos = bindingAdapterPosition
                 if (pos != RecyclerView.NO_POSITION) {
                     onSelectTab(getItem(pos).record.id)
+                }
+            }
+            binding.tabCard.setOnLongClickListener { v ->
+                val pos = bindingAdapterPosition
+                if (pos != RecyclerView.NO_POSITION) {
+                    v.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                    onLongPressTab(v, getItem(pos).record)
+                    true
+                } else {
+                    false
                 }
             }
             binding.tabCloseButton.setOnClickListener {

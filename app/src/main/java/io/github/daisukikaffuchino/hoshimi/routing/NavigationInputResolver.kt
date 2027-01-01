@@ -71,6 +71,8 @@ object NavigationInputResolver {
             }
         }
 
+        SearchShortcutResolver.parse(trimmed)?.let { return it.resolvedUrl }
+
         return formatSearchUrl(trimmed, searchTemplate)
     }
 

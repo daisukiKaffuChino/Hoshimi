@@ -58,6 +58,12 @@ import java.util.concurrent.atomic.AtomicReference
  *   the final incognito tab closes, and never writing incognito tabs to Room `tabs` or `history`.
  * - Per-tab 128-bit Token JS Bridge sessions and `onRenderProcessGone()` per-tab recovery.
  */
+data class WebLongPressTarget(
+    val linkUrl: String? = null,
+    val linkText: String? = null,
+    val imageUrl: String? = null
+)
+
 class TabManager(
     private val context: Context,
     private val container: FrameLayout,
@@ -83,7 +89,7 @@ class TabManager(
         contentLength: Long
     ) -> Unit = { _, _, _, _, _, _ -> },
     private val onTabCleared: (tabId: String) -> Unit = {},
-    private val onImageLongPressed: (imageUrl: String) -> Unit = {},
+    private val onWebLongPressed: (target: WebLongPressTarget) -> Unit = {},
     private val cosmeticScriptProvider: (url: String) -> String? = { null },
     private val ioScope: CoroutineScope,
     private val incognitoProfileManager: IncognitoProfileManager = IncognitoProfileManager.createDefault(context),
@@ -453,15 +459,58 @@ class TabManager(
         loadUrlInActiveTab(errorUrl)
     }
 
-    fun closeTab(
-        tabId: String,
-        replacementHomeUrl: String = InternalPageRoutes.HOME_ASSET_URL,
-        createFallbackHomeIfEmpty: Boolean = true
-    ): TabRecord? {
+    fun isTabLocked(tabId: String): Boolean =
+        records.firstOrNull { it.id == tabId }?.let { it.isPinned && !it.isIncognito } == true
+
+    fun toggleTabLocked(tabId: String): Boolean? {
+        val idx = records.indexOfFirst { it.id == tabId }
+        if (idx < 0 || records[idx].isIncognito) return null
+        val updated = records[idx].copy(isPinned = !records[idx].isPinned)
+        records[idx] = updated
+        persistNormalTabAsync(updated)
+        publishState()
+        return updated.isPinned
+    }
+
+    fun duplicateTab(tabId: String): TabRecord? {
+        val rec = records.firstOrNull { it.id == tabId } ?: return null
+        val targetUrl = rec.url.ifBlank { InternalPageRoutes.HOME_ASSET_URL }
+        return openNewTab(
+            initialUrl = targetUrl,
+            isIncognito = rec.isIncognito,
+            activate = true,
+            insertAfterActive = true
+        )
+    }
+
+    fun closeOtherTabs(keepTabId: String, replacementHomeUrl: String = InternalPageRoutes.HOME_ASSET_URL): Int {
+        val targets = records.filter { it.id != keepTabId && !it.isPinned }.map { it.id }
+        return closeBatchInternal(targets, replacementHomeUrl, preferredActiveId = keepTabId)
+    }
+
+    fun closeTabsAbove(anchorTabId: String): Int {
+        val idx = records.indexOfFirst { it.id == anchorTabId }
+        if (idx <= 0) return 0
+        val targets = records.subList(0, idx).filter { !it.isPinned }.map { it.id }
+        return closeBatchInternal(targets, InternalPageRoutes.HOME_ASSET_URL, preferredActiveId = activeTabId)
+    }
+
+    fun closeTabsBelow(anchorTabId: String): Int {
+        val idx = records.indexOfFirst { it.id == anchorTabId }
+        if (idx < 0 || idx >= records.lastIndex) return 0
+        val targets = records.subList(idx + 1, records.size).filter { !it.isPinned }.map { it.id }
+        return closeBatchInternal(targets, InternalPageRoutes.HOME_ASSET_URL, preferredActiveId = activeTabId)
+    }
+
+    fun closeAllUnlockedTabs(replacementHomeUrl: String = InternalPageRoutes.HOME_ASSET_URL): Int {
+        val targets = records.filter { !it.isPinned }.map { it.id }
+        return closeBatchInternal(targets, replacementHomeUrl, preferredActiveId = activeTabId)
+    }
+
+    private fun removeTabInternal(tabId: String): TabRecord? {
         val idx = records.indexOfFirst { it.id == tabId }
         if (idx < 0) return null
         val removed = records.removeAt(idx)
-        val wasActive = (tabId == activeTabId)
         closedTabIds.add(tabId)
         incognitoFrozenBundles.remove(tabId)
         pendingNormalFrozenBundles.remove(tabId)
@@ -477,7 +526,62 @@ class TabManager(
             ioScope.launch(Dispatchers.IO) {
                 tabDao.deleteById(tabId)
             }
+        }
+        return removed
+    }
+
+    private fun closeBatchInternal(
+        targetIds: List<String>,
+        replacementHomeUrl: String,
+        preferredActiveId: String?
+    ): Int {
+        if (targetIds.isEmpty()) return 0
+        var removedIncognito = false
+        var removedCount = 0
+        targetIds.forEach { id ->
+            val removed = removeTabInternal(id)
+            if (removed != null) {
+                removedCount++
+                if (removed.isIncognito) removedIncognito = true
+            }
+        }
+        if (removedCount == 0) return 0
+        if (removedIncognito) {
+            cleanupIncognitoIfNoneRemaining()
+        }
+        reindexOrderings()
+        if (records.isEmpty()) {
+            activeTabId = null
+            activeOriginSnapshot.set("")
+            openNewTab(replacementHomeUrl, isIncognito = false, activate = true)
+            return removedCount
+        }
+        val currentActive = activeTabId
+        val nextId: String = when {
+            preferredActiveId != null && records.any { it.id == preferredActiveId } -> preferredActiveId
+            currentActive != null && records.any { it.id == currentActive } -> currentActive
+            else -> records.last().id
+        }
+        if (nextId != currentActive) {
+            activateTab(nextId)
         } else {
+            publishState()
+        }
+        return removedCount
+    }
+
+    fun closeTab(
+        tabId: String,
+        replacementHomeUrl: String = InternalPageRoutes.HOME_ASSET_URL,
+        createFallbackHomeIfEmpty: Boolean = true,
+        allowCloseLocked: Boolean = false
+    ): TabRecord? {
+        val idx = records.indexOfFirst { it.id == tabId }
+        if (idx < 0) return null
+        if (records[idx].isPinned && !allowCloseLocked) return null
+        val wasActive = (tabId == activeTabId)
+        val removed = removeTabInternal(tabId) ?: return null
+        if (removed.isIncognito) {
             cleanupIncognitoIfNoneRemaining()
         }
 
@@ -611,6 +715,7 @@ class TabManager(
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
                 buildPrivacyAndAdvancedScript()?.let { view.evaluateJavascript(it, null) }
             }
+            injectPageHelpersIfNeeded(entry, url)
         }
     }
 
@@ -635,6 +740,7 @@ class TabManager(
 
         liveEntries[tabId]?.let { entry ->
             if (!InternalPageRoutes.isInternalUrl(url)) {
+                injectPageHelpersIfNeeded(entry, url)
                 injectPhaseUserScripts(entry, url, ScriptRunAt.DOCUMENT_IDLE)
             }
             if (entry.hasPendingScrollRestore) {
@@ -869,15 +975,44 @@ class TabManager(
         }
         webView.setOnLongClickListener {
             val hit = webView.hitTestResult
-            val extra = hit.extra
-            if (!extra.isNullOrBlank() &&
-                (hit.type == android.webkit.WebView.HitTestResult.IMAGE_TYPE ||
-                    hit.type == android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE)
-            ) {
-                onImageLongPressed(extra)
-                true
-            } else {
-                false
+            val extra = hit.extra?.takeIf { it.isNotBlank() }
+            when (hit.type) {
+                android.webkit.WebView.HitTestResult.IMAGE_TYPE -> {
+                    if (extra != null) {
+                        onWebLongPressed(WebLongPressTarget(imageUrl = extra))
+                        true
+                    } else {
+                        false
+                    }
+                }
+                android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE,
+                android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE -> {
+                    val hitType = hit.type
+                    val weakView = java.lang.ref.WeakReference(webView)
+                    val handler = android.os.Handler(android.os.Looper.getMainLooper()) { msg ->
+                        val targetView = weakView.get()
+                        if (targetView == null || targetView.isDestroyedSafely) return@Handler true
+                        val data = msg.data
+                        val resolvedLink = data?.getString("url")?.takeIf { it.isNotBlank() }
+                            ?: if (hitType == android.webkit.WebView.HitTestResult.SRC_ANCHOR_TYPE) extra else null
+                        val resolvedText = data?.getString("title")?.trim()?.takeIf { it.isNotEmpty() }
+                        val resolvedImage = data?.getString("src")?.takeIf { it.isNotBlank() }
+                            ?: if (hitType == android.webkit.WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) extra else null
+                        if (resolvedLink != null || resolvedImage != null) {
+                            onWebLongPressed(
+                                WebLongPressTarget(
+                                    linkUrl = resolvedLink,
+                                    linkText = resolvedText,
+                                    imageUrl = resolvedImage
+                                )
+                            )
+                        }
+                        true
+                    }
+                    webView.requestFocusNodeHref(handler.obtainMessage())
+                    true
+                }
+                else -> false
             }
         }
 
@@ -895,7 +1030,7 @@ class TabManager(
             tabUserAgentSnapshot[record.id] = ua
         }
         rotateInternalBridgeSession(entry)
-        installPageHelpersScript(entry)
+        installPageHelpersScript(entry, record.url)
 
         // Enforce adaptive live WebView memory cap BEFORE mounting heavy page content.
         val victims = freezePool.markLive(record.id, activeTabId = record.id)
@@ -1056,6 +1191,7 @@ class TabManager(
         clearPrivacyScriptHandler(entry)
         clearDesktopViewportScriptHandler(entry)
         clearPageHelpersScript(entry)
+        tokenRegistry.revokeForTab(tabId)
         entry.webView.destroySafely()
     }
 
@@ -1068,7 +1204,7 @@ class TabManager(
         if (InternalPageRoutes.isInternalUrl(resolved)) {
             clearCosmeticScriptHandler(entry)
             rotateInternalBridgeSession(entry)
-        installPageHelpersScript(entry)
+            installPageHelpersScript(entry, resolved)
         } else {
             syncPersistentDocumentStartUserScripts(entry)
             syncPrivacyAndAdvancedScript(entry)
@@ -1181,27 +1317,85 @@ class TabManager(
         )
     }
 
-    @SuppressLint("RequiresFeature")
-    private fun installPageHelpersScript(entry: LiveTabEntry) {
-        clearPageHelpersScript(entry)
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+    private fun ensurePageHelperGrant(entry: LiveTabEntry): BridgeGrant {
+        entry.pageHelperGrant?.let { return it }
         val grant = tokenRegistry.issueToken(
             tabId = entry.tabId,
             origin = BridgeTokenRegistry.ORIGIN_PREDICATE_SCOPED,
             grantMask = BridgePermissions.PAGE_HELPERS,
             originPredicate = { it.isHttpOrHttpsUrl() }
         )
+        entry.pageHelperGrant = grant
+        return grant
+    }
+
+    private fun shouldCapturePasswords(entry: LiveTabEntry, url: String?): Boolean {
+        if (entry.isIncognito) return false
+        val settings = globalSettingsProvider()
+        if (!settings.promptSavePassword) return false
+        if (url.isNullOrBlank()) return true
+        if (InternalPageRoutes.isInternalUrl(url)) return false
+        val domain = SiteSettingsResolver.extractDomain(url) ?: return false
+        return settings.neverSavePasswordDomains.none { it.equals(domain, ignoreCase = true) }
+    }
+
+    @SuppressLint("RequiresFeature")
+    private fun installPageHelpersScript(entry: LiveTabEntry, targetUrl: String? = null) {
+        runCatching { entry.pageHelperScriptHandler?.remove() }
+        entry.pageHelperScriptHandler = null
+        val grant = ensurePageHelperGrant(entry)
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+        val resolvedUrl = targetUrl ?: entry.webView.url
+        val initialMode = siteConfigRepository
+            .resolveForUrl(resolvedUrl, globalSettingsProvider())
+            .clipboard
+            .wireValue
+        val passCapture = shouldCapturePasswords(entry, resolvedUrl)
         val script = WebPageInjectedScripts.buildPageHelpersScript(
             token = grant.token,
-            nativeInterfaceName = BridgeBootstrapScript.NATIVE_INTERFACE_NAME
+            nativeInterfaceName = BridgeBootstrapScript.NATIVE_INTERFACE_NAME,
+            initialClipboardMode = initialMode,
+            initialPasswordCaptureEnabled = passCapture
         )
         runCatching {
             WebViewCompat.addDocumentStartJavaScript(entry.webView, script, setOf("*"))
         }.onSuccess { handler ->
             entry.pageHelperScriptHandler = handler
-            entry.pageHelperGrant = grant
-        }.onFailure {
-            tokenRegistry.revokeToken(grant.token)
+        }
+    }
+
+    private fun injectPageHelpersIfNeeded(entry: LiveTabEntry, url: String) {
+        if (entry.webView.isDestroyedSafely || url.isBlank() || InternalPageRoutes.isInternalUrl(url)) return
+        val helperGrant = ensurePageHelperGrant(entry)
+        val clipMode = siteConfigRepository.resolveForUrl(url, globalSettingsProvider()).clipboard.wireValue
+        val passCapture = shouldCapturePasswords(entry, url)
+        val helperScript = WebPageInjectedScripts.buildPageHelpersScript(
+            token = helperGrant.token,
+            nativeInterfaceName = BridgeBootstrapScript.NATIVE_INTERFACE_NAME,
+            initialClipboardMode = clipMode,
+            initialPasswordCaptureEnabled = passCapture
+        )
+        entry.webView.evaluateJavascript(helperScript, null)
+    }
+
+    fun syncClipboardModeForActiveTab(url: String? = null) {
+        val entry = activeTabId?.let { liveEntries[it] } ?: return
+        if (entry.webView.isDestroyedSafely) return
+        val resolvedUrl = url ?: entry.webView.url.orEmpty()
+        if (resolvedUrl.isBlank() || InternalPageRoutes.isInternalUrl(resolvedUrl)) return
+        injectPageHelpersIfNeeded(entry, resolvedUrl)
+    }
+
+    fun syncClipboardModeForWebView(view: HoshimiWebView, url: String? = null) {
+        if (view.isDestroyedSafely) return
+        val resolvedUrl = url ?: view.url.orEmpty()
+        if (resolvedUrl.isBlank() || InternalPageRoutes.isInternalUrl(resolvedUrl)) return
+        val entry = findTabIdForWebView(view)?.let { liveEntries[it] }
+        if (entry != null) {
+            injectPageHelpersIfNeeded(entry, resolvedUrl)
+        } else {
+            val mode = siteConfigRepository.resolveForUrl(resolvedUrl, globalSettingsProvider()).clipboard.wireValue
+            view.evaluateJavascript(WebPageInjectedScripts.buildUpdateClipboardModeScript(mode), null)
         }
     }
 
@@ -1329,6 +1523,9 @@ class TabManager(
             defaultMobileUserAgent = entry.webView.defaultMobileUserAgent,
             isIncognito = entry.isIncognito
         )
+        entry.webView.applyWebDarkening(
+            forceWebDark = !InternalPageRoutes.isInternalUrl(url) && global.forceWebDark
+        )
         syncDesktopViewportScript(entry, url, effective.desktopMode)
         entry.webView.settings.userAgentString?.takeIf { it.isNotBlank() }?.let { ua ->
             tabUserAgentSnapshot[entry.tabId] = ua
@@ -1373,8 +1570,8 @@ class TabManager(
     private fun clearInternalBridgeSession(entry: LiveTabEntry) {
         runCatching { entry.internalScriptHandler?.remove() }
         entry.internalScriptHandler = null
+        entry.activeInternalGrant?.let { tokenRegistry.revokeToken(it.token) }
         entry.activeInternalGrant = null
-        tokenRegistry.revokeForTab(entry.tabId)
     }
 
     private fun cleanupIncognitoIfNoneRemaining() {
