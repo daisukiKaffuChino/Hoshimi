@@ -5,7 +5,7 @@
     android:id="@+id/rootContainer"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/md_theme_surface"
+    android:background="?attr/colorSurface"
     android:descendantFocusability="beforeDescendants"
     android:focusableInTouchMode="true">
 
@@ -569,7 +569,7 @@
                     android:layout_gravity="top"
                     android:clickable="true"
                     android:focusable="true"
-                    app:cardBackgroundColor="@color/md_theme_surfaceContainerLowest"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerLowest"
                     app:cardElevation="4dp"
                     app:shapeAppearanceOverlay="@style/ShapeAppearance.Hoshimi.TopDropdown"
                     app:strokeWidth="0dp">
@@ -601,7 +601,7 @@
                     android:layout_gravity="top"
                     android:clickable="true"
                     android:focusable="true"
-                    app:cardBackgroundColor="@color/md_theme_surfaceContainerLowest"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainerLowest"
                     app:cardElevation="4dp"
                     app:shapeAppearanceOverlay="@style/ShapeAppearance.Hoshimi.TopDropdown"
                     app:strokeWidth="0dp">

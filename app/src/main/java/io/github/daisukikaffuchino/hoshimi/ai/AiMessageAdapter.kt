@@ -59,7 +59,7 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
                 cardLp.marginStart = 0
                 cardLp.marginEnd = (20f * density).toInt()
                 binding.aiMessageCard.setCardBackgroundColor(
-                    ContextCompat.getColor(ctx, R.color.md_theme_surfaceContainerLowest)
+                    ThemeAttrColors.surfaceContainerLowest(ctx)
                 )
                 binding.aiMessageCard.strokeColor = ContextCompat.getColor(ctx, R.color.md_theme_outlineVariant)
                 binding.aiRoleLabel.text = ctx.getString(R.string.ai_role_assistant)

@@ -472,6 +472,16 @@ object ThemeAttrColors {
     fun onPrimaryContainer(context: Context): Int =
         resolveColor(context, MaterialR.attr.colorOnPrimaryContainer, R.color.md_theme_onPrimaryContainer)
 
+    fun surface(context: Context): Int =
+        resolveColor(context, MaterialR.attr.colorSurface, R.color.md_theme_surface)
+
+    fun surfaceContainerLowest(context: Context): Int =
+        resolveColor(
+            context,
+            MaterialR.attr.colorSurfaceContainerLowest,
+            R.color.md_theme_surfaceContainerLowest
+        )
+
     private fun resolveColor(context: Context, attrRes: Int, fallbackRes: Int): Int {
         val tv = TypedValue()
         return if (context.theme.resolveAttribute(attrRes, tv, true)) {

@@ -242,10 +242,11 @@ class ShellOmniboxController(
         binding.topBar.isVisible = true
         if (isHomeIdle) {
             binding.topBar.setBackgroundColor(
-                ContextCompat.getColor(
-                    activity,
-                    if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
-                )
+                if (isIncognito) {
+                    ContextCompat.getColor(activity, R.color.hoshimi_incognito_bg)
+                } else {
+                    ThemeAttrColors.surface(activity)
+                }
             )
             binding.addressPill.isVisible = false
             binding.homeTopBar.isVisible = isIncognito

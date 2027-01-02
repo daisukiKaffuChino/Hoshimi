@@ -344,7 +344,7 @@ class HistoryFragment : Fragment() {
                 rowBinding.rowCard.strokeColor = if (isSelected) primary else outline
                 rowBinding.rowCard.setCardBackgroundColor(
                     if (isSelected) ThemeAttrColors.primaryContainer(ctx)
-                    else ContextCompat.getColor(ctx, R.color.md_theme_surfaceContainerLowest)
+                    else ThemeAttrColors.surfaceContainerLowest(ctx)
                 )
 
                 rowBinding.rowTitle.text = item.title.ifBlank { item.url }

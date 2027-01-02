@@ -2,7 +2,11 @@ package io.github.daisukikaffuchino.hoshimi.ui
 
 import android.app.Activity
 import android.content.res.Configuration
+import android.graphics.Color
 import android.view.View
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -20,16 +24,22 @@ fun Activity.syncEdgeToEdgeSystemBars(
     controller.isAppearanceLightNavigationBars = lightNavigationBars
 }
 
-fun Activity.enableEdgeToEdgeAndSyncBars(
+fun ComponentActivity.enableEdgeToEdgeAndSyncBars(
     lightStatusBars: Boolean = !isNightModeActive(),
     lightNavigationBars: Boolean = !isNightModeActive()
 ) {
-    WindowCompat.setDecorFitsSystemWindows(window, false)
-    syncEdgeToEdgeSystemBars(
-        lightStatusBars = lightStatusBars,
-        lightNavigationBars = lightNavigationBars
+    enableEdgeToEdge(
+        statusBarStyle = transparentBarStyle(lightBar = lightStatusBars),
+        navigationBarStyle = transparentBarStyle(lightBar = lightNavigationBars)
     )
 }
+
+private fun transparentBarStyle(lightBar: Boolean): SystemBarStyle =
+    if (lightBar) {
+        SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+    } else {
+        SystemBarStyle.dark(Color.TRANSPARENT)
+    }
 
 /**
  * Applies system-bar/cutout/optional-IME insets relative to the initial XML padding of

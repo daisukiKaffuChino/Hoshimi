@@ -117,7 +117,7 @@
                 android:layout_width="28dp"
                 android:layout_height="2dp"
                 android:layout_marginTop="14dp"
-                android:background="@color/md_theme_primary" />
+                android:background="?attr/colorPrimary" />
 
             <!-- Frameless magazine-style feature list: 01 开源 / 02 本地 / 03 扩展 -->
             <LinearLayout

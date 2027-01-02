@@ -85,7 +85,7 @@ class TabListAdapter(
                 binding.tabSubtitle.setTextColor(fg)
                 binding.tabSubtitle.alpha = 0.72f
             } else {
-                val bg = ContextCompat.getColor(ctx, R.color.md_theme_surfaceContainerLowest)
+                val bg = ThemeAttrColors.surfaceContainerLowest(ctx)
                 val headerBg = if (item.isActive) {
                     ThemeAttrColors.primaryContainer(ctx)
                 } else {

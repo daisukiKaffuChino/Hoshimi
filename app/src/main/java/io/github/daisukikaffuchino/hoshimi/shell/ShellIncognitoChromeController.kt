@@ -40,18 +40,13 @@ class ShellIncognitoChromeController(
                 if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainerLow
             )
         )
-        binding.rootContainer.setBackgroundColor(
-            ContextCompat.getColor(
-                activity,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
-            )
-        )
-        binding.webViewContainer.setBackgroundColor(
-            ContextCompat.getColor(
-                activity,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
-            )
-        )
+        val surfaceColor = if (isIncognito) {
+            ContextCompat.getColor(activity, R.color.hoshimi_incognito_bg)
+        } else {
+            ThemeAttrColors.surface(activity)
+        }
+        binding.rootContainer.setBackgroundColor(surfaceColor)
+        binding.webViewContainer.setBackgroundColor(surfaceColor)
         binding.bottomBar.setBackgroundColor(
             ContextCompat.getColor(
                 activity,
@@ -140,23 +135,19 @@ class ShellIncognitoChromeController(
         binding.findNextButton.imageTintList = fgTint
         binding.findCloseButton.imageTintList = fgTint
 
+        val cardBgColor = if (isIncognito) {
+            ContextCompat.getColor(activity, R.color.hoshimi_incognito_surface_container)
+        } else {
+            ThemeAttrColors.surfaceContainerLowest(activity)
+        }
+
         // Omnibox suggestions dropdown
-        binding.omniboxCard.setCardBackgroundColor(
-            ContextCompat.getColor(
-                activity,
-                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
-            )
-        )
+        binding.omniboxCard.setCardBackgroundColor(cardBgColor)
         omniboxController.setIncognitoStyle(isIncognito)
         webPromptBar.setIncognitoStyle(isIncognito)
 
         // Page info dropdown
-        binding.pageInfoCard.setCardBackgroundColor(
-            ContextCompat.getColor(
-                activity,
-                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
-            )
-        )
+        binding.pageInfoCard.setCardBackgroundColor(cardBgColor)
         binding.pageInfoTitle.setTextColor(fgColor)
         binding.pageInfoHistoryButton.imageTintList = fgTint
         binding.pageInfoQrButton.imageTintList = fgTint
@@ -297,10 +288,11 @@ class ShellIncognitoChromeController(
             shape = GradientDrawable.RECTANGLE
             cornerRadius = activity.resources.getDimension(R.dimen.radius_address)
             setColor(
-                ContextCompat.getColor(
-                    activity,
-                    if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
-                )
+                if (isIncognito) {
+                    ContextCompat.getColor(activity, R.color.hoshimi_incognito_surface_container)
+                } else {
+                    ThemeAttrColors.surfaceContainerLowest(activity)
+                }
             )
             setStroke(
                 (1f * density).toInt().coerceAtLeast(1),

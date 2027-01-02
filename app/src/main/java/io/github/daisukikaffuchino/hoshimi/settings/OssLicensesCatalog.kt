@@ -62,7 +62,7 @@ https://github.com/daisukiKaffuChino/Hoshimi/blob/main/LICENSE"""
         ),
         OssLibraryNotice(
             id = "oss_androidx_ui",
-            name = "AndroidX AppCompat / RecyclerView / ViewPager2 / ConstraintLayout",
+            name = "AndroidX AppCompat / RecyclerView / ViewPager2",
             author = "The Android Open Source Project",
             licenseName = "Apache License 2.0",
             projectUrl = "https://developer.android.com/jetpack/androidx",

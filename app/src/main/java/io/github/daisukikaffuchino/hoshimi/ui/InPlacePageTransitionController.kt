@@ -4,9 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import android.widget.ImageView
-import androidx.annotation.ColorRes
-import androidx.core.content.ContextCompat
-import io.github.daisukikaffuchino.hoshimi.R
 import androidx.core.graphics.createBitmap
 
 /**
@@ -21,7 +18,7 @@ class InPlacePageTransitionController(
     private val contentPage: View,
     private val outgoingSnapshotView: ImageView,
     private val titleView: View,
-    @param:ColorRes private val surfaceColorRes: Int = R.color.md_theme_surface
+    private val surfaceColorProvider: () -> Int = { ThemeAttrColors.surface(contentPage.context) }
 ) {
     private var activeBitmap: Bitmap? = null
 
@@ -73,7 +70,7 @@ class InPlacePageTransitionController(
         return runCatching {
             val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
-            canvas.drawColor(ContextCompat.getColor(contentPage.context, surfaceColorRes))
+            canvas.drawColor(surfaceColorProvider())
             contentPage.draw(canvas)
             bitmap
         }.getOrNull()

@@ -27,7 +27,7 @@ import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.PopupMenu
+import androidx.appcompat.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.addCallback
@@ -129,6 +129,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import io.github.daisukikaffuchino.hoshimi.ui.isNightModeActive
 import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridge
@@ -393,7 +394,7 @@ class ShellActivity : AppCompatActivity(),
         }
         appliedThemeColorId = NipponThemeColors.getCachedId(this)
         isBrowserFullscreen = savedInstanceState?.getBoolean(STATE_BROWSER_FULLSCREEN, false) ?: false
-        WindowCompat.setDecorFitsSystemWindows(window, false)
+        enableEdgeToEdgeAndSyncBars()
         binding = ActivityShellBinding.inflate(layoutInflater)
         setContentView(binding.root)
         applyBrowserFullscreenState()
@@ -2789,10 +2790,11 @@ class ShellActivity : AppCompatActivity(),
         adMarkingController.exit()
         omniboxController.hidePageInfoPanel()
         omniboxController.clearAddressBarFocus()
-        val bgColor = ContextCompat.getColor(
-            this,
-            if (isIncognitoChromeActive) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
-        )
+        val bgColor = if (isIncognitoChromeActive) {
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_bg)
+        } else {
+            ThemeAttrColors.surface(this)
+        }
         tabManager.captureActiveTabThumbnail(bgColor)
         isTabSwitcherOpen = true
         MotionTokens.showSheet(binding.tabSwitcherOverlay, binding.tabSwitcherSheet)
@@ -3514,10 +3516,11 @@ class ShellActivity : AppCompatActivity(),
     }
 
     private fun scheduleActiveThumbnailCapture(view: HoshimiWebView) {
-        val bgColor = ContextCompat.getColor(
-            this,
-            if (isIncognitoChromeActive) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
-        )
+        val bgColor = if (isIncognitoChromeActive) {
+            ContextCompat.getColor(this, R.color.hoshimi_incognito_bg)
+        } else {
+            ThemeAttrColors.surface(this)
+        }
         val captureIfActive = {
             if (!isDestroyed && !isFinishing && tabManager.isActiveWebView(view) && !view.isDestroyedSafely) {
                 tabManager.captureActiveTabThumbnail(bgColor)

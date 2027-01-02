@@ -26,6 +26,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponColor
 import io.github.daisukikaffuchino.hoshimi.ui.NipponSpecimenHeroBinder
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
+import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -141,7 +142,7 @@ class ThemeColorPickerFragment : Fragment() {
     private fun setupRoundedSheet() {
         val ctx = requireContext()
         val density = resources.displayMetrics.density
-        val sheetBg = ContextCompat.getColor(ctx, R.color.md_theme_surface)
+        val sheetBg = ThemeAttrColors.surface(ctx)
         binding.swatchSheet.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             setColor(sheetBg)
@@ -335,7 +336,7 @@ class ThemeColorPickerFragment : Fragment() {
                 isApplied -> 1.5f
                 else -> 1f
             } * density).toInt().coerceAtLeast(1)
-            val baseSurface = ContextCompat.getColor(ctx, R.color.md_theme_surfaceContainerLowest)
+            val baseSurface = ThemeAttrColors.surfaceContainerLowest(ctx)
             item.specimenCard.setCardBackgroundColor(
                 if (isSelected) {
                     if (isNight) {

@@ -10,14 +10,13 @@ import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
-import androidx.core.content.ContextCompat
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
-import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 
 /**
  * Core browser WebView component configured with hardened defaults and safe destruction.
@@ -67,7 +66,7 @@ class HoshimiWebView @JvmOverloads constructor(
         }
         isFocusable = true
         isFocusableInTouchMode = true
-        setBackgroundColor(ContextCompat.getColor(context, R.color.md_theme_surface))
+        setBackgroundColor(ThemeAttrColors.surface(context))
         configureThemeDarkening()
     }
 

@@ -5,7 +5,7 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.PopupMenu
+import androidx.appcompat.widget.PopupMenu
 import android.widget.Toast
 import androidx.core.content.ContextCompat
 import androidx.core.widget.doOnTextChanged
@@ -605,7 +605,7 @@ class BookmarksFragment : Fragment() {
                 rowBinding.rowCard.strokeColor = if (isSelected) primary else outline
                 rowBinding.rowCard.setCardBackgroundColor(
                     if (isSelected) ThemeAttrColors.primaryContainer(ctx)
-                    else ContextCompat.getColor(ctx, R.color.md_theme_surfaceContainerLowest)
+                    else ThemeAttrColors.surfaceContainerLowest(ctx)
                 )
 
                 when (row) {
