@@ -8,6 +8,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.system.Os
 import android.text.InputType
 import android.util.LruCache
 import android.view.ViewGroup
@@ -72,11 +73,12 @@ class PdfViewerActivity : FragmentActivity() {
         )
         binding.pdfBackButton.setOnClickListener { finish() }
 
-        val uri = resolveSafePdfUri()
+        val isInternal = ShellIntents.isInternalIntent(intent)
+        val uri = resolveSafePdfUri(isInternal)
         val title = intent.getStringExtra(EXTRA_TITLE) ?: uri?.lastPathSegment ?: "PDF"
         binding.pdfTitleView.text = title
 
-        if (uri == null || !openPdf(uri)) {
+        if (uri == null || !openPdf(uri, isInternal)) {
             Toast.makeText(this, R.string.pdf_open_failed, Toast.LENGTH_SHORT).show()
             finish()
             return
@@ -115,8 +117,12 @@ class PdfViewerActivity : FragmentActivity() {
         super.onDestroy()
     }
 
-    private fun resolveSafePdfUri(): Uri? {
-        val isInternal = ShellIntents.isInternalIntent(intent)
+    private fun protectedAppDirectories(): List<String> = buildList {
+        applicationInfo.dataDir?.takeIf { it.isNotBlank() }?.let(::add)
+        applicationInfo.deviceProtectedDataDir?.takeIf { it.isNotBlank() }?.let(::add)
+    }
+
+    private fun resolveSafePdfUri(isInternal: Boolean): Uri? {
         val rawUri = intent.data ?: if (isInternal) {
             intent.getStringExtra(EXTRA_URI)?.let { runCatching { Uri.parse(it) }.getOrNull() }
         } else {
@@ -126,23 +132,47 @@ class PdfViewerActivity : FragmentActivity() {
         if (!isInternal) {
             val scheme = rawUri.scheme?.lowercase().orEmpty()
             val ownAuthority = "${packageName}.fileprovider"
-            if (scheme == "content" && rawUri.authority.equals(ownAuthority, ignoreCase = true)) {
-                return null
-            }
-            if (scheme == "file") {
-                val path = rawUri.path.orEmpty()
-                val dataPrefix = applicationInfo.dataDir
-                if (dataPrefix.isNotEmpty() && path.startsWith(dataPrefix)) {
-                    return null
+            when (scheme) {
+                "content" -> {
+                    if (rawUri.authority.equals(ownAuthority, ignoreCase = true)) {
+                        return null
+                    }
                 }
+                "file" -> {
+                    if (PdfUriSecurityPolicy.isBlockedExternalRawPath(
+                            rawFilePath = rawUri.path,
+                            protectedDirPaths = protectedAppDirectories(),
+                            packageName = packageName
+                        )
+                    ) {
+                        return null
+                    }
+                }
+                else -> return null
             }
         }
         return rawUri
     }
 
-    private fun openPdf(uri: Uri): Boolean {
+    private fun openPdf(uri: Uri, isInternal: Boolean): Boolean {
         return runCatching {
             val pfd = contentResolver.openFileDescriptor(uri, "r") ?: return false
+            if (!isInternal) {
+                val fdTarget = runCatching { Os.readlink("/proc/self/fd/${pfd.fd}") }.getOrNull()
+                if (fdTarget != null && fdTarget.startsWith('/')) {
+                    val canonicalFdTarget = runCatching { java.io.File(fdTarget).canonicalPath }
+                        .getOrDefault(fdTarget)
+                    if (PdfUriSecurityPolicy.isBlockedCanonicalPath(
+                            canonicalTargetPath = canonicalFdTarget,
+                            protectedDirPaths = protectedAppDirectories(),
+                            packageName = packageName
+                        )
+                    ) {
+                        runCatching { pfd.close() }
+                        return false
+                    }
+                }
+            }
             fileDescriptor = pfd
             val renderer = PdfRenderer(pfd)
             pdfRenderer = renderer

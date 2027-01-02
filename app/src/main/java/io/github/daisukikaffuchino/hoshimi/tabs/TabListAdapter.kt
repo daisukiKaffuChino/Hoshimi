@@ -171,7 +171,7 @@ class TabListAdapter(
             }
 
             cancelIconJob()
-            val cachedIcon = faviconCache.getMemory(record.url)
+            val cachedIcon = if (!isIncognito) faviconCache.getMemory(record.url) else null
             if (cachedIcon != null) {
                 binding.tabFavicon.imageTintList = null
                 binding.tabFavicon.setImageBitmap(cachedIcon)
@@ -188,7 +188,7 @@ class TabListAdapter(
                 }
                 binding.tabFavicon.imageTintList = ColorStateList.valueOf(iconTintColor)
 
-                if (!InternalPageRoutes.isInternalUrl(record.url) && record.url.isNotBlank()) {
+                if (!isIncognito && !InternalPageRoutes.isInternalUrl(record.url) && record.url.isNotBlank()) {
                     val boundUrl = record.url
                     iconJob = uiScope.launch {
                         val loaded = faviconCache.getOrLoad(boundUrl)

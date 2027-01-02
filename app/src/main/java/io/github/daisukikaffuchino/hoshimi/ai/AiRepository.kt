@@ -7,9 +7,14 @@ import io.github.daisukikaffuchino.hoshimi.data.db.entity.AiSuggestionEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.AiThreadEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.security.FieldCrypto
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.MediaType.Companion.toMediaType
@@ -264,10 +269,34 @@ class AiRepository @Inject constructor(
             return@withContext
         }
         activeCallRef.getAndSet(call)?.cancel()
+        val cancellationHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                call.cancel()
+            }
+        }
 
         val contentBuf = StringBuilder()
         val reasoningBuf = StringBuilder()
         var lastFlushMs = 0L
+
+        suspend fun persistPartialIfPresent(contentOverride: String? = null) {
+            val contentText = contentOverride ?: contentBuf.toString()
+            if (contentText.isEmpty()) return
+            withContext(NonCancellable) {
+                runCatching {
+                    aiDao.upsertMessage(
+                        AiMessageEntity(
+                            id = assistantId,
+                            threadId = threadId,
+                            content = contentText,
+                            reasoning = reasoningBuf.toString().takeIf { it.isNotEmpty() },
+                            role = "assistant",
+                            updatedAt = assistantCreated
+                        )
+                    )
+                }
+            }
+        }
 
         try {
             call.execute().use { response ->
@@ -324,23 +353,28 @@ class AiRepository @Inject constructor(
                     )
                 )
             }
+        } catch (ce: CancellationException) {
+            call.cancel()
+            persistPartialIfPresent()
+            throw ce
         } catch (t: Throwable) {
-            if (!call.isCanceled()) {
+            if (!currentCoroutineContext().isActive) {
+                call.cancel()
+                persistPartialIfPresent()
+                throw CancellationException("AI stream cancelled").apply { initCause(t) }
+            }
+            if (call.isCanceled()) {
+                persistPartialIfPresent()
+            } else {
                 val errMsg = t.message ?: t.javaClass.simpleName
                 val partial = contentBuf.toString()
-                aiDao.upsertMessage(
-                    AiMessageEntity(
-                        id = assistantId,
-                        threadId = threadId,
-                        content = if (partial.isNotEmpty()) "$partial\n\n[中断: $errMsg]" else "连接失败：$errMsg",
-                        reasoning = reasoningBuf.toString().takeIf { it.isNotEmpty() },
-                        role = "assistant",
-                        updatedAt = assistantCreated
-                    )
+                persistPartialIfPresent(
+                    if (partial.isNotEmpty()) "$partial\n\n[中断: $errMsg]" else "连接失败：$errMsg"
                 )
                 onError(errMsg)
             }
         } finally {
+            cancellationHandle?.dispose()
             activeCallRef.compareAndSet(call, null)
         }
     }

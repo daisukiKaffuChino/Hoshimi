@@ -842,6 +842,10 @@ object AdBlockRuleEngine {
                 val selector = line.substring(sepIdx + sepLen).trim()
                 if (selector.isEmpty()) {
                     errors += RuleValidationError(lineNum, line, "Empty CSS selector")
+                } else if (selector.contains('{') || selector.contains('}') ||
+                    selector.contains("</style", ignoreCase = true)
+                ) {
+                    errors += RuleValidationError(lineNum, line, "CSS declaration block not allowed in selector")
                 } else if (!hasBalancedBrackets(selector)) {
                     errors += RuleValidationError(lineNum, line, "Unbalanced brackets in selector")
                 }
@@ -916,4 +920,37 @@ object AdBlockRuleEngine {
         }
         return !inSingle && !inDouble && parens == 0 && squares == 0
     }
+
+    /**
+     * Builds and validates a single-domain cosmetic rule (`<domain>##<selector>`) from an
+     * authoritative tab [originUrl] and an untrusted page-reported [rawSelector].
+     * Rejects missing/non-domain origins, multi-line payloads, rule-separator smuggling,
+     * and CSS declaration blocks (`{` / `}`).
+     */
+    fun buildValidatedMarkedCosmeticRule(originUrl: String?, rawSelector: String): String? {
+        val host = extractHost(originUrl.orEmpty())
+            ?.trim()
+            ?.lowercase()
+            ?.trimEnd('.')
+            ?.takeIf { it.isNotEmpty() && PURE_DOMAIN_ANCHOR_REGEX.matches(it) }
+            ?: return null
+
+        if (rawSelector.any { it == '\n' || it == '\r' || it == '\u0000' || it == '{' || it == '}' }) {
+            return null
+        }
+        val selector = rawSelector.trim()
+        if (selector.isEmpty() || selector.length > MAX_MARKED_SELECTOR_LENGTH) return null
+        if (selector.contains("##") ||
+            selector.contains("#@#") ||
+            selector.contains("#?#") ||
+            selector.contains("#$#") ||
+            selector.contains("</style", ignoreCase = true)
+        ) {
+            return null
+        }
+        val candidate = "$host##$selector"
+        return candidate.takeIf { validateCustomRulesText(it).isEmpty() }
+    }
+
+    private const val MAX_MARKED_SELECTOR_LENGTH = 1024
 }

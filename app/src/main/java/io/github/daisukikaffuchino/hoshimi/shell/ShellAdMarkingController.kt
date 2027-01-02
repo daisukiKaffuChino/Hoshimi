@@ -10,6 +10,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
+import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockRuleEngine
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeGrant
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgePermissions
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeTokenRegistry
@@ -134,12 +135,17 @@ class ShellAdMarkingController(
         binding.adMarkBar.visibility = View.GONE
     }
 
-    fun onAddRule(grant: BridgeGrant, domain: String, selector: String) {
+    fun onAddRule(grant: BridgeGrant, @Suppress("UNUSED_PARAMETER") domain: String, selector: String) {
         bridgeTokenRegistry.revokeToken(grant.token)
-        val cleanDomain = domain.trim().lowercase()
-        val rule = if (cleanDomain.isNotEmpty()) "$cleanDomain##$selector" else "##$selector"
+        val originUrl = tabManagerProvider().originForTab(grant.tabId)
+        val validatedRule = AdBlockRuleEngine.buildValidatedMarkedCosmeticRule(originUrl, selector)
+        if (validatedRule == null) {
+            activity.runOnUiThread { exit(runJsCleanup = true) }
+            return
+        }
+        val cleanSelector = validatedRule.substringAfter("##")
         activity.lifecycleScope.launch {
-            adBlockManager.addCustomRule(rule, label = selector.take(40))
+            adBlockManager.addCustomRule(validatedRule, label = cleanSelector.take(40))
             withContext(Dispatchers.Main) {
                 exit(runJsCleanup = false)
                 Toast.makeText(activity, R.string.adblock_rule_saved_toast, Toast.LENGTH_SHORT).show()

@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.WebSettings
+import android.webkit.WebView
 import android.widget.FrameLayout
 import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
@@ -39,10 +40,12 @@ import io.github.daisukikaffuchino.hoshimi.webview.RenderRecoveryAction
 import io.github.daisukikaffuchino.hoshimi.webview.WebPageInjectedScripts
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -872,20 +875,27 @@ class TabManager(
                 val tabId = entry.tabId
                 val snapshotRecord = records.firstOrNull { it.id == tabId } ?: return@forEach
                 ioScope.launch(Dispatchers.IO) {
-                    if (closedTabIds.contains(tabId)) return@launch
-                    val path = stateStorage.saveBundle(tabId, bundle, isIncognito = false)
-                    if (path != null && !closedTabIds.contains(tabId)) {
-                        val entity = TabEntity(
-                            id = snapshotRecord.id,
-                            url = snapshotRecord.url,
-                            title = snapshotRecord.title,
-                            stateFilePath = path,
-                            flags = snapshotRecord.toFlags(),
-                            ordering = snapshotRecord.ordering,
-                            lastVisitedAt = snapshotRecord.lastVisitedAt
-                        )
-                        tabDao.upsert(entity)
-                        kotlinx.coroutines.withContext(Dispatchers.Main) {
+                    val path = withContext(NonCancellable) {
+                        if (closedTabIds.contains(tabId)) return@withContext null
+                        val savedPath = stateStorage.saveBundle(tabId, bundle, isIncognito = false)
+                        if (savedPath != null && !closedTabIds.contains(tabId)) {
+                            tabDao.upsert(
+                                TabEntity(
+                                    id = snapshotRecord.id,
+                                    url = snapshotRecord.url,
+                                    title = snapshotRecord.title,
+                                    stateFilePath = savedPath,
+                                    flags = snapshotRecord.toFlags(),
+                                    ordering = snapshotRecord.ordering,
+                                    lastVisitedAt = snapshotRecord.lastVisitedAt
+                                )
+                            )
+                        }
+                        savedPath
+                    }
+                    if (path != null && !isManagerDestroyed) {
+                        withContext(Dispatchers.Main) {
+                            if (isManagerDestroyed) return@withContext
                             val idx = records.indexOfFirst { it.id == tabId }
                             if (idx >= 0) {
                                 records[idx] = records[idx].copy(stateFilePath = path)
@@ -925,7 +935,25 @@ class TabManager(
         snapshotAllLiveNormalTabs()
     }
 
+    @Volatile
+    private var isManagerDestroyed: Boolean = false
+
+    fun isWebViewIncognito(view: WebView): Boolean {
+        val hoshimiView = view as? HoshimiWebView ?: return false
+        val tabId = findTabIdForWebView(hoshimiView) ?: return false
+        return isTabIncognito(tabId)
+    }
+
+    fun configureTransientIncognitoPopupWebView(webView: WebView) {
+        incognitoProfileManager.attachIncognitoProfile(webView)
+        webView.settings.cacheMode = WebSettings.LOAD_NO_CACHE
+        @Suppress("DEPRECATION")
+        webView.settings.saveFormData = false
+        webView.settings.domStorageEnabled = false
+    }
+
     fun destroy(preserveIncognitoProfile: Boolean = false) {
+        isManagerDestroyed = true
         val hadIncognito = records.any { it.isIncognito }
         val ids = liveEntries.keys.toList()
         ids.forEach { teardownLiveEntry(it) }
@@ -1145,29 +1173,35 @@ class TabManager(
                 val gen = pendingGen
                 val bundleCopy = Bundle(bundle)
                 ioScope.launch(Dispatchers.IO) {
-                    if (closedTabIds.contains(tabId)) return@launch
-                    val path = stateStorage.saveBundle(tabId, bundleCopy, isIncognito = false)
-                    if (!closedTabIds.contains(tabId)) {
-                        tabDao.upsert(
-                            TabEntity(
-                                id = updated.id,
-                                url = updated.url,
-                                title = updated.title,
-                                stateFilePath = path ?: updated.stateFilePath,
-                                flags = updated.toFlags(),
-                                ordering = updated.ordering,
-                                lastVisitedAt = updated.lastVisitedAt
+                    val path = withContext(NonCancellable) {
+                        if (closedTabIds.contains(tabId)) return@withContext null
+                        val savedPath = stateStorage.saveBundle(tabId, bundleCopy, isIncognito = false)
+                        if (!closedTabIds.contains(tabId)) {
+                            tabDao.upsert(
+                                TabEntity(
+                                    id = updated.id,
+                                    url = updated.url,
+                                    title = updated.title,
+                                    stateFilePath = savedPath ?: updated.stateFilePath,
+                                    flags = updated.toFlags(),
+                                    ordering = updated.ordering,
+                                    lastVisitedAt = updated.lastVisitedAt
+                                )
                             )
-                        )
-                    }
-                    kotlinx.coroutines.withContext(Dispatchers.Main) {
-                        if (pendingNormalFrozenBundles[tabId]?.first == gen) {
-                            pendingNormalFrozenBundles.remove(tabId)
                         }
-                        if (path != null) {
-                            val rIdx = records.indexOfFirst { it.id == tabId }
-                            if (rIdx >= 0) {
-                                records[rIdx] = records[rIdx].copy(stateFilePath = path)
+                        savedPath
+                    }
+                    if (!isManagerDestroyed) {
+                        withContext(Dispatchers.Main) {
+                            if (isManagerDestroyed) return@withContext
+                            if (pendingNormalFrozenBundles[tabId]?.first == gen) {
+                                pendingNormalFrozenBundles.remove(tabId)
+                            }
+                            if (path != null) {
+                                val rIdx = records.indexOfFirst { it.id == tabId }
+                                if (rIdx >= 0) {
+                                    records[rIdx] = records[rIdx].copy(stateFilePath = path)
+                                }
                             }
                         }
                     }
@@ -1381,13 +1415,8 @@ class TabManager(
         if (view.isDestroyedSafely) return
         val resolvedUrl = url ?: view.url.orEmpty()
         if (resolvedUrl.isBlank() || InternalPageRoutes.isInternalUrl(resolvedUrl)) return
-        val entry = findTabIdForWebView(view)?.let { liveEntries[it] }
-        if (entry != null) {
-            injectPageHelpersIfNeeded(entry, resolvedUrl)
-        } else {
-            val mode = siteConfigRepository.resolveForUrl(resolvedUrl, globalSettingsProvider()).clipboard.wireValue
-            view.evaluateJavascript(WebPageInjectedScripts.buildUpdateClipboardModeScript(mode), null)
-        }
+        val entry = findTabIdForWebView(view)?.let { liveEntries[it] } ?: return
+        injectPageHelpersIfNeeded(entry, resolvedUrl)
     }
 
     private fun clearPageHelpersScript(entry: LiveTabEntry) {

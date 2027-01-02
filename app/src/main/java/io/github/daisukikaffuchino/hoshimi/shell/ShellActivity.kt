@@ -1024,7 +1024,12 @@ class ShellActivity : FragmentActivity(),
                 ignoreSslErrorsProvider = { globalSettings.ignoreSslErrors },
                 networkLogStore = networkLogStore
             ),
-            webChromeClient = HoshimiWebChromeClient(this, siteConfigProvider),
+            webChromeClient = HoshimiWebChromeClient(
+                callbacks = this,
+                siteConfigProvider = siteConfigProvider,
+                isIncognitoProvider = { wv -> managerRef?.isWebViewIncognito(wv) == true },
+                incognitoWebViewConfigurer = { wv -> managerRef?.configureTransientIncognitoPopupWebView(wv) }
+            ),
             tokenRegistry = bridgeTokenRegistry,
             jsBridge = jsBridge,
             gmTokenRegistry = gmTokenRegistry,
@@ -1057,7 +1062,7 @@ class ShellActivity : FragmentActivity(),
                     null
                 }
             },
-            ioScope = lifecycleScope,
+            ioScope = (application as HoshimiApplication).appScope,
             onTabLimitReached = {
                 Toast.makeText(
                     this,
@@ -4000,10 +4005,9 @@ class ShellActivity : FragmentActivity(),
     }
 
     override fun onCreateNewWindow(url: String, isIncognito: Boolean) {
-        val activeIncognito = tabManager.activeTab()?.isIncognito == true
         tabManager.openNewTab(
             url,
-            isIncognito = isIncognito || activeIncognito,
+            isIncognito = isIncognito,
             activate = true,
             insertAfterActive = true
         )

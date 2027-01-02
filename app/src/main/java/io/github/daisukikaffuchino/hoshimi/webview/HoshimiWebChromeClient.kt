@@ -2,6 +2,8 @@ package io.github.daisukikaffuchino.hoshimi.webview
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.view.View
 import android.webkit.GeolocationPermissions
@@ -10,10 +12,13 @@ import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import io.github.daisukikaffuchino.hoshimi.data.model.SitePermissionMode
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.site.EffectiveSiteConfig
+import java.util.concurrent.atomic.AtomicBoolean
 
 interface HoshimiChromeCallbacks {
     fun onProgressChanged(view: HoshimiWebView, progress: Int)
@@ -51,7 +56,9 @@ interface HoshimiChromeCallbacks {
 
 class HoshimiWebChromeClient(
     private val callbacks: HoshimiChromeCallbacks,
-    private val siteConfigProvider: (String?) -> EffectiveSiteConfig? = { null }
+    private val siteConfigProvider: (String?) -> EffectiveSiteConfig? = { null },
+    private val isIncognitoProvider: (WebView) -> Boolean = { false },
+    private val incognitoWebViewConfigurer: (WebView) -> Unit = {}
 ) : WebChromeClient() {
 
     override fun onProgressChanged(view: WebView?, newProgress: Int) {
@@ -208,32 +215,69 @@ class HoshimiWebChromeClient(
         resultMsg: Message?
     ): Boolean {
         if (!isUserGesture) return false
-        val hit = view?.hitTestResult
-        val targetUrl = hit?.extra?.takeIf {
+        val opener = view ?: return false
+        val openerIncognito = isIncognitoProvider(opener)
+        val hit = opener.hitTestResult
+        val targetUrl = hit.extra?.takeIf {
             it.isHttpOrHttpsUrl()
         }
         if (targetUrl != null) {
-            callbacks.onCreateNewWindow(targetUrl, false)
+            callbacks.onCreateNewWindow(targetUrl, openerIncognito)
             return true
         }
         val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
-        val opener = view ?: return false
         val tempWebView = WebView(opener.context)
-        tempWebView.webViewClient = object : android.webkit.WebViewClient() {
+        if (openerIncognito) {
+            incognitoWebViewConfigurer(tempWebView)
+        }
+        val mainHandler = Handler(Looper.getMainLooper())
+        val destroyed = AtomicBoolean(false)
+        val dispatched = AtomicBoolean(false)
+        lateinit var timeoutCleanup: Runnable
+
+        fun destroyTempOnce() {
+            if (destroyed.compareAndSet(false, true)) {
+                mainHandler.removeCallbacks(timeoutCleanup)
+                runCatching {
+                    tempWebView.stopLoading()
+                    tempWebView.webViewClient = WebViewClient()
+                    tempWebView.destroy()
+                }
+            }
+        }
+
+        fun dispatchUrlAndDestroy(rawUrl: String?) {
+            val url = rawUrl.orEmpty()
+            if (url.isHttpOrHttpsUrl() && dispatched.compareAndSet(false, true)) {
+                callbacks.onCreateNewWindow(url, openerIncognito)
+            }
+            destroyTempOnce()
+        }
+
+        timeoutCleanup = Runnable { destroyTempOnce() }
+        mainHandler.postDelayed(timeoutCleanup, POPUP_TRANSPORT_TIMEOUT_MS)
+
+        tempWebView.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(
                 v: WebView?,
-                request: android.webkit.WebResourceRequest?
+                request: WebResourceRequest?
             ): Boolean {
-                val url = request?.url?.toString().orEmpty()
-                if (url.isHttpOrHttpsUrl()) {
-                    callbacks.onCreateNewWindow(url, false)
-                }
-                runCatching { v?.destroy() }
+                dispatchUrlAndDestroy(request?.url?.toString())
                 return true
+            }
+
+            override fun onPageStarted(v: WebView?, url: String?, favicon: Bitmap?) {
+                if (!url.isNullOrBlank() && !url.equals("about:blank", ignoreCase = true)) {
+                    dispatchUrlAndDestroy(url)
+                }
             }
         }
         transport.webView = tempWebView
         resultMsg.sendToTarget()
         return true
+    }
+
+    companion object {
+        private const val POPUP_TRANSPORT_TIMEOUT_MS = 3_000L
     }
 }

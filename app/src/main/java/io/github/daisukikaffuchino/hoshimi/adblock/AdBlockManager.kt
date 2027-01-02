@@ -8,10 +8,12 @@ import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SettingRecordDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -59,6 +62,7 @@ class AdBlockManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val subscriptionMutex = Mutex()
+    private val reloadMutex = Mutex()
     private val subscriptionDir = File(context.filesDir, "adblock")
     private val snapshotRef = AtomicReference(CompiledAdBlockSnapshot.EMPTY)
 
@@ -233,36 +237,38 @@ class AdBlockManager @Inject constructor(
     fun buildAdMarkingCommandScript(commandCall: String): String =
         "(function(){var m=window[Symbol.for('hoshimi.admarking.active')];if(m&&typeof m.$commandCall==='function'){m.$commandCall();}})();"
 
-    suspend fun reloadRules() = withContext(Dispatchers.IO) {
-        val sources = ArrayList<String>()
-        val settings = preferences.settingsFlow.first()
+    suspend fun reloadRules() = reloadMutex.withLock {
+        withContext(Dispatchers.IO) {
+            val sources = ArrayList<String>()
+            val settings = preferences.settingsFlow.first()
 
-        // 1. Built-in clean-room baseline list (optional toggle)
-        if (settings.adBlockBuiltInEnabled) {
-            runCatching {
-                context.assets.open(BASELINE_ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
-            }.onSuccess { sources += it }
-        }
-
-        // 2. Enabled remote subscriptions cached on disk
-        val subscriptions = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION)
-        subscriptions.filter { (it.flag and FLAG_DISABLED) == 0 }.forEach { sub ->
-            val file = subscriptionFile(sub.id)
-            if (file.isFile) {
-                runCatching { file.readText(Charsets.UTF_8) }.onSuccess { sources += it }
+            // 1. Built-in clean-room baseline list (optional toggle)
+            if (settings.adBlockBuiltInEnabled) {
+                runCatching {
+                    context.assets.open(BASELINE_ASSET_PATH).bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }.onSuccess { sources += it }
             }
-        }
 
-        // 3. User custom rules (including interactive "Mark Ad" cosmetic rules)
-        val customRules = settingRecordDao.getByType(TYPE_ADBLOCK_CUSTOM_RULE)
-        customRulesSnapshot = customRules.map { it.content }
-        if (customRules.isNotEmpty()) {
-            sources += customRules.joinToString("\n") { it.content }
-        }
+            // 2. Enabled remote subscriptions cached on disk
+            val subscriptions = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION)
+            subscriptions.filter { (it.flag and FLAG_DISABLED) == 0 }.forEach { sub ->
+                val file = subscriptionFile(sub.id)
+                if (file.isFile) {
+                    runCatching { file.readText(Charsets.UTF_8) }.onSuccess { sources += it }
+                }
+            }
 
-        val compiled = AdBlockRuleEngine.compile(sources)
-        snapshotRef.set(compiled)
-        _stats.value = compiled.stats
+            // 3. User custom rules (including interactive "Mark Ad" cosmetic rules)
+            val customRules = settingRecordDao.getByType(TYPE_ADBLOCK_CUSTOM_RULE)
+            customRulesSnapshot = customRules.map { it.content }
+            if (customRules.isNotEmpty()) {
+                sources += customRules.joinToString("\n") { it.content }
+            }
+
+            val compiled = AdBlockRuleEngine.compile(sources)
+            snapshotRef.set(compiled)
+            _stats.value = compiled.stats
+        }
     }
 
     suspend fun addCustomRule(rule: String, label: String = ""): Long {
@@ -451,7 +457,12 @@ class AdBlockManager @Inject constructor(
         val hasEnabledSubs = settingRecordDao.getByType(TYPE_ADBLOCK_SUBSCRIPTION)
             .any { (it.flag and FLAG_DISABLED) == 0 }
         if (!hasEnabledSubs) return
-        runCatching { syncAllSubscriptions() }
+        try {
+            syncAllSubscriptions()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+        }
     }
 
     private suspend fun syncSubscriptionById(id: Long) = withContext(Dispatchers.IO) {
@@ -465,26 +476,32 @@ class AdBlockManager @Inject constructor(
     private enum class SyncOutcome { UPDATED, NOT_MODIFIED, FAILED }
 
     private suspend fun syncSingleSubscription(sub: SettingRecordEntity): SyncOutcome {
-        return runCatching {
-            val url = sub.content.trim()
-            if (!url.isHttpOrHttpsUrl()) {
-                return@runCatching SyncOutcome.FAILED
+        val url = sub.content.trim()
+        if (!url.isHttpOrHttpsUrl()) {
+            return SyncOutcome.FAILED
+        }
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .header("Accept", "text/plain, */*")
+        sub.note?.takeIf { it.isNotBlank() }?.let { validator ->
+            if (validator.startsWith("W/\"", ignoreCase = false) || validator.startsWith("\"")) {
+                reqBuilder.header("If-None-Match", validator)
+            } else {
+                reqBuilder.header("If-Modified-Since", validator)
             }
-            val reqBuilder = Request.Builder()
-                .url(url)
-                .header("Accept", "text/plain, */*")
-            sub.note?.takeIf { it.isNotBlank() }?.let { validator ->
-                if (validator.startsWith("W/\"", ignoreCase = false) || validator.startsWith("\"")) {
-                    reqBuilder.header("If-None-Match", validator)
-                } else {
-                    reqBuilder.header("If-Modified-Since", validator)
-                }
+        }
+        val client = okHttpClient.newBuilder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+        val call = client.newCall(reqBuilder.build())
+        val cancelHandle = currentCoroutineContext()[Job]?.invokeOnCompletion { cause ->
+            if (cause != null) {
+                call.cancel()
             }
-            val client = okHttpClient.newBuilder()
-                .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
-                .build()
-            client.newCall(reqBuilder.build()).execute().use { response ->
+        }
+        return try {
+            call.execute().use { response ->
                 when (response.code) {
                     304 -> SyncOutcome.NOT_MODIFIED
                     in 200..299 -> {
@@ -506,7 +523,18 @@ class AdBlockManager @Inject constructor(
                     else -> SyncOutcome.FAILED
                 }
             }
-        }.getOrDefault(SyncOutcome.FAILED)
+        } catch (ce: CancellationException) {
+            call.cancel()
+            throw ce
+        } catch (t: Throwable) {
+            if (!currentCoroutineContext().isActive) {
+                call.cancel()
+                throw CancellationException("Subscription sync cancelled").apply { initCause(t) }
+            }
+            SyncOutcome.FAILED
+        } finally {
+            cancelHandle?.dispose()
+        }
     }
 
     private fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int): String {

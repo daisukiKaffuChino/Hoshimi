@@ -128,6 +128,16 @@ class DownloadCoordinator @Inject constructor(
         }
     }
 
+    /**
+     * Non-blocking fire-and-forget pause used by [DownloadService.onTimeout] so Android 15+
+     * FGS timeout callbacks never block the UI main thread on chunk `FileChannel.force` flushes.
+     */
+    fun pauseAllActiveAsync() {
+        scope.launch {
+            pauseAllActive()
+        }
+    }
+
     suspend fun resumeTask(taskId: Long) {
         withContext(Dispatchers.IO) {
             downloadDao.updateTaskState(taskId, DownloadState.QUEUED, null, System.currentTimeMillis())

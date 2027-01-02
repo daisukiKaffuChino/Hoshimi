@@ -20,8 +20,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 
 /**
@@ -43,6 +42,7 @@ class DownloadService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var notificationObserverJob: Job? = null
     private var isForegroundPromoted: Boolean = false
+    private val pendingStartCommands = AtomicInteger(0)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -72,8 +72,14 @@ class DownloadService : Service() {
             }
 
             ACTION_RESUME_ALL -> {
+                pendingStartCommands.incrementAndGet()
                 serviceScope.launch {
-                    coordinator.resumeAllPaused()
+                    try {
+                        coordinator.resumeAllPaused()
+                    } finally {
+                        pendingStartCommands.decrementAndGet()
+                        stopIfIdle()
+                    }
                 }
             }
         }
@@ -84,11 +90,7 @@ class DownloadService : Service() {
      * Mandatory Android 15+ `dataSync` 6-hour FGS quota timeout handler.
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
-        runBlocking {
-            withTimeoutOrNull(3_000L) {
-                coordinator.pauseAllActive()
-            }
-        }
+        coordinator.pauseAllActiveAsync()
         postTimeoutResumeNotification()
         isForegroundPromoted = false
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
@@ -130,7 +132,7 @@ class DownloadService : Service() {
     }
 
     private fun stopIfIdle() {
-        if (coordinator.activeTaskCount() == 0) {
+        if (pendingStartCommands.get() == 0 && coordinator.activeTaskCount() == 0) {
             isForegroundPromoted = false
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
