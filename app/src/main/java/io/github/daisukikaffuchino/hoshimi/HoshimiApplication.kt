@@ -8,14 +8,13 @@ import android.os.Bundle
 import android.webkit.WebView
 import dagger.hilt.android.HiltAndroidApp
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
+import io.github.daisukikaffuchino.hoshimi.routing.RoutingFastPrefsCache
 import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
 import io.github.daisukikaffuchino.hoshimi.tabs.IncognitoProfileManager
-import io.github.daisukikaffuchino.hoshimi.tabs.TabStateStorage
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
@@ -24,9 +23,6 @@ class HoshimiApplication : Application() {
 
     @Inject
     lateinit var preferences: BrowserPreferences
-
-    @Inject
-    lateinit var tabStateStorage: TabStateStorage
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
@@ -48,15 +44,21 @@ class HoshimiApplication : Application() {
         // Delete any stale incognito WebView Profile on the UI thread before any Activity opens one
         // (short-circuits on a SharedPreferences dirty flag to avoid pre-warming Chromium unnecessarily).
         runCatching { IncognitoProfileManager.createDefault(this).deleteStaleProfileIfNeeded() }
-        appScope.launch(Dispatchers.IO) {
-            // Purge any leftover incognito temp state after an abnormal exit / crash.
-            tabStateStorage.purgeAllIncognitoStates()
-        }
         appScope.launch {
-            val snapshot = runCatching { preferences.settingsFlow.first() }.getOrNull() ?: return@launch
-            NipponThemeColors.saveCachedId(this@HoshimiApplication, snapshot.themeColorId)
-            AppNightModeHelper.apply(this@HoshimiApplication, snapshot.nightMode)
-            WebView.setWebContentsDebuggingEnabled(snapshot.webDebuggingEnabled)
+            var didInitialSync = false
+            preferences.settingsFlow.collect { snapshot ->
+                RoutingFastPrefsCache.save(
+                    context = this@HoshimiApplication,
+                    disableCustomTabs = snapshot.disableCustomTabs,
+                    defaultSearchEngineUrl = snapshot.defaultSearchEngineUrl
+                )
+                if (!didInitialSync) {
+                    didInitialSync = true
+                    NipponThemeColors.saveCachedId(this@HoshimiApplication, snapshot.themeColorId)
+                    AppNightModeHelper.apply(this@HoshimiApplication, snapshot.nightMode)
+                    WebView.setWebContentsDebuggingEnabled(snapshot.webDebuggingEnabled)
+                }
+            }
         }
     }
 

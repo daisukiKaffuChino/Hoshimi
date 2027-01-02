@@ -2,6 +2,7 @@ package io.github.daisukikaffuchino.hoshimi.backup
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.WebView
 import androidx.room.withTransaction
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.BuildConfig
@@ -13,14 +14,20 @@ import io.github.daisukikaffuchino.hoshimi.data.db.dao.SiteConfDao
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.UserScriptDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.BookmarkFolderEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.BookmarkItemEntity
+import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SiteConfEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.library.BookmarkUrlNormalizer
+import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
+import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
+import io.github.daisukikaffuchino.hoshimi.routing.RoutingFastPrefsCache
+import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
+import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptStorage
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,6 +42,7 @@ data class RestoreResult(
     val siteConfsRestored: Int = 0,
     val scriptsRestored: Int = 0,
     val customAdRulesRestored: Int = 0,
+    val adSubscriptionsRestored: Int = 0,
     val prefsRestored: Boolean = false,
     val skipped: Int = 0,
     val conflicts: Int = 0
@@ -43,11 +51,12 @@ data class RestoreResult(
 /**
  * Pure local SAF `.zip` full backup and transactional restore manager.
  * Backs up:
- * - Bookmark folders & items tree (`bookmarks.json`)
+ * - Bookmark folders & items (`bookmarks.json`, single-level folders with same-name merge)
  * - Per-site `conf` overrides (`site_conf.json`)
- * - DataStore global preferences (`preferences.json`)
+ * - Full DataStore global preferences (`preferences.json`)
  * - UserScripts metadata + script source files + variables (`scripts/`)
  * - Custom / marked ad-block rules (`adblock_custom_rules.json`)
+ * - Ad-block filter list subscriptions (`adblock_subscriptions.json`)
  */
 @Singleton
 class ZipBackupManager @Inject constructor(
@@ -60,8 +69,35 @@ class ZipBackupManager @Inject constructor(
     private val userScriptStorage: UserScriptStorage,
     private val userScriptManager: UserScriptManager,
     private val adBlockManager: AdBlockManager,
+    private val proxyManager: ProxyManager,
     private val preferences: BrowserPreferences
 ) {
+    private data class StagedVariableRestore(
+        val key: String,
+        val inlineValue: String?,
+        val filePath: String?
+    )
+
+    private data class StagedScriptRestore(
+        val scriptId: String,
+        val name: String,
+        val version: String?,
+        val contentPath: String,
+        val matches: String?,
+        val excludeMatches: String?,
+        val includes: String?,
+        val excludes: String?,
+        val runAt: Int,
+        val requires: String?,
+        val resources: String?,
+        val enabled: Boolean,
+        val flags: Int,
+        val grant: Long,
+        val downloadUrl: String?,
+        val userOverrides: String?,
+        val variables: List<StagedVariableRestore>
+    )
+
     suspend fun exportToUri(targetUri: Uri, password: CharArray): Boolean = withContext(Dispatchers.IO) {
         context.contentResolver.openOutputStream(targetUri, "w")?.use { os ->
             exportToStream(os, password)
@@ -74,8 +110,9 @@ class ZipBackupManager @Inject constructor(
         val folders = bookmarkDao.getAllFolders()
         val items = bookmarkDao.getAllItems()
         val siteConfs = siteConfDao.getAll()
-        val prefs = preferences.settingsFlow.first()
+        val prefsJson = preferences.exportBackupJson()
         val customRules = settingRecordDao.getByType(AdBlockManager.TYPE_ADBLOCK_CUSTOM_RULE)
+        val subscriptions = settingRecordDao.getByType(AdBlockManager.TYPE_ADBLOCK_SUBSCRIPTION)
         val scripts = userScriptDao.getAllScripts()
 
         val zipEntries = LinkedHashMap<String, ByteArray>()
@@ -92,14 +129,13 @@ class ZipBackupManager @Inject constructor(
             }.toString(2)
         )
 
-        // 1. Bookmarks tree
+        // 1. Bookmarks (single-level folders + items)
         val bookmarksJson = JSONObject().apply {
             put("folders", JSONArray().apply {
                 folders.forEach { f ->
                     put(JSONObject().apply {
                         put("id", f.id)
                         put("title", f.title)
-                        put("parentFolderId", f.parentFolderId ?: JSONObject.NULL)
                         put("ordering", f.ordering)
                         put("createdAt", f.createdAt)
                         put("lastUpdatedAt", f.lastUpdatedAt)
@@ -133,18 +169,7 @@ class ZipBackupManager @Inject constructor(
         }
         putText(ENTRY_SITE_CONF, confArr.toString(2))
 
-        // 3. Global DataStore preferences
-        val prefsJson = JSONObject().apply {
-            put("adBlockEnabled", prefs.adBlockEnabled)
-            put("javascriptEnabled", prefs.javascriptEnabled)
-            put("cookiePolicy", prefs.cookiePolicy)
-            put("imageLoadMode", prefs.imageLoadMode)
-            put("desktopMode", prefs.desktopMode)
-            put("textZoomPercent", prefs.textZoomPercent)
-            put("defaultSearchEngineUrl", prefs.defaultSearchEngineUrl)
-            put("customProxySpec", prefs.customProxySpec)
-            put("readAloudSpeed", prefs.readAloudSpeed.toDouble())
-        }
+        // 3. Full typed DataStore preferences
         putText(ENTRY_PREFERENCES, prefsJson.toString(2))
 
         // 4. Custom & marked ad-block rules
@@ -158,7 +183,18 @@ class ZipBackupManager @Inject constructor(
         }
         putText(ENTRY_ADBLOCK_RULES, rulesArr.toString(2))
 
-        // 5. UserScripts + source files + variables
+        // 5. Ad-block filter subscriptions
+        val subsArr = JSONArray()
+        subscriptions.forEach { sub ->
+            subsArr.put(JSONObject().apply {
+                put("title", sub.title)
+                put("content", sub.content)
+                put("flag", sub.flag)
+            })
+        }
+        putText(ENTRY_ADBLOCK_SUBSCRIPTIONS, subsArr.toString(2))
+
+        // 6. UserScripts + source files + variables
         val scriptsArr = JSONArray()
         for (script in scripts) {
             val safeId = sanitizeScriptId(script.scriptId)
@@ -190,6 +226,7 @@ class ZipBackupManager @Inject constructor(
                 put("enabled", script.enabled)
                 put("flags", script.flags)
                 put("downloadUrl", script.downloadUrl ?: JSONObject.NULL)
+                put("userOverrides", script.userOverrides ?: JSONObject.NULL)
                 put("sourceEntry", sourceEntry)
                 put("varsEntry", varsEntry)
             })
@@ -226,9 +263,34 @@ class ZipBackupManager @Inject constructor(
         val entries = LinkedHashMap<String, String>(rawEntries.size)
         rawEntries.forEach { (k, v) -> entries[k] = String(v, Charsets.UTF_8) }
 
-        val manifestRaw = entries[ENTRY_MANIFEST]
-        if (manifestRaw == null || !manifestRaw.contains(FORMAT_ID)) {
+        val manifestObj = entries[ENTRY_MANIFEST]?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (manifestObj == null || manifestObj.optString("format") != FORMAT_ID) {
             throw InvalidZipArchiveException("Not a valid Hoshimi backup archive")
+        }
+
+        // Phase 1: Parse and validate all JSON payloads BEFORE touching disk files or Room tables.
+        val bookmarksObj = entries[ENTRY_BOOKMARKS]?.let(::JSONObject)
+        val siteConfArr = entries[ENTRY_SITE_CONF]?.let(::JSONArray)
+        val scriptsIndexArr = entries[ENTRY_SCRIPTS_INDEX]?.let(::JSONArray)
+        val prefsObj = entries[ENTRY_PREFERENCES]?.let(::JSONObject)
+        val customRulesArr = entries[ENTRY_ADBLOCK_RULES]?.let(::JSONArray)
+        val subscriptionsArr = entries[ENTRY_ADBLOCK_SUBSCRIPTIONS]?.let(::JSONArray)
+
+        val parsedScriptVars = HashMap<String, Map<String, String>>()
+        if (scriptsIndexArr != null) {
+            for (i in 0 until scriptsIndexArr.length()) {
+                val s = scriptsIndexArr.optJSONObject(i) ?: continue
+                val varsEntry = s.optString("varsEntry")
+                val varsRaw = entries[varsEntry] ?: continue
+                val varsObj = JSONObject(varsRaw)
+                val map = LinkedHashMap<String, String>()
+                val keys = varsObj.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    map[k] = varsObj.optString(k, "")
+                }
+                parsedScriptVars[varsEntry] = map
+            }
         }
 
         var foldersRestored = 0
@@ -236,24 +298,75 @@ class ZipBackupManager @Inject constructor(
         var siteConfsRestored = 0
         var scriptsRestored = 0
         var customAdRulesRestored = 0
+        var subscriptionsRestored = 0
         var prefsRestored = false
         var skipped = 0
         var conflicts = 0
 
+        // Phase 2: Stage UserScript source & variable files on disk outside the DB transaction.
+        val stagedScripts = ArrayList<StagedScriptRestore>()
+        if (scriptsIndexArr != null) {
+            for (i in 0 until scriptsIndexArr.length()) {
+                val s = scriptsIndexArr.optJSONObject(i) ?: continue
+                val scriptId = s.optString("scriptId").trim()
+                val sourceEntry = s.optString("sourceEntry")
+                val sourceCode = entries[sourceEntry].orEmpty()
+                if (scriptId.isEmpty() || sourceCode.isEmpty()) {
+                    skipped++
+                    continue
+                }
+                val contentPath = userScriptStorage.writeScriptSource(scriptId, sourceCode)
+                val varsEntry = s.optString("varsEntry")
+                val stagedVars = parsedScriptVars[varsEntry].orEmpty().map { (k, v) ->
+                    val (inlineVal, filePath) = userScriptStorage.prepareVariableForDb(scriptId, k, v)
+                    StagedVariableRestore(key = k, inlineValue = inlineVal, filePath = filePath)
+                }
+                stagedScripts += StagedScriptRestore(
+                    scriptId = scriptId,
+                    name = s.optString("name", scriptId),
+                    version = s.optNullableNonBlank("version"),
+                    contentPath = contentPath,
+                    matches = s.optNullableNonBlank("matches"),
+                    excludeMatches = s.optNullableNonBlank("excludeMatches"),
+                    includes = s.optNullableNonBlank("includes"),
+                    excludes = s.optNullableNonBlank("excludes"),
+                    runAt = s.optInt("runAt", 0),
+                    requires = s.optNullableNonBlank("requires"),
+                    resources = s.optNullableNonBlank("resources"),
+                    enabled = s.optBoolean("enabled", true),
+                    flags = s.optInt("flags", 0),
+                    grant = s.optLong("grant", 0L),
+                    downloadUrl = s.optNullableNonBlank("downloadUrl"),
+                    userOverrides = s.optNullableNonBlank("userOverrides"),
+                    variables = stagedVars
+                )
+            }
+        }
+
+        // Phase 3: Pure Room database transaction.
         database.withTransaction {
-            // 1. Restore bookmarks (flat single-level folders with duplicate-name guard)
-            entries[ENTRY_BOOKMARKS]?.let { raw ->
-                val obj = JSONObject(raw)
-                val foldersArr = obj.optJSONArray("folders") ?: JSONArray()
-                val insertedIds = HashSet<String>()
-                val usedTitles = HashSet<String>()
+            // 1. Restore bookmarks (flat single-level folders; merge same-name folders into existing IDs)
+            if (bookmarksObj != null) {
+                val existingFolders = bookmarkDao.getAllFolders()
+                val titleToFolderId = HashMap<String, String>(existingFolders.size * 2 + 8)
+                val validFolderIds = HashSet<String>(existingFolders.size * 2 + 8)
+                existingFolders.forEach { folder ->
+                    titleToFolderId[folder.title.trim().lowercase()] = folder.id
+                    validFolderIds += folder.id
+                }
+
+                val backupFolderIdMap = HashMap<String, String>()
+                val foldersArr = bookmarksObj.optJSONArray("folders") ?: JSONArray()
                 for (i in 0 until foldersArr.length()) {
                     val f = foldersArr.optJSONObject(i) ?: continue
                     val id = f.optString("id").trim()
                     val title = f.optString("title").trim()
                     if (id.isEmpty() || title.isEmpty()) continue
-                    if (!usedTitles.add(title.lowercase())) {
-                        conflicts++
+                    val lowerTitle = title.lowercase()
+                    val existingId = titleToFolderId[lowerTitle]
+                    if (existingId != null) {
+                        backupFolderIdMap[id] = existingId
+                        if (existingId != id) conflicts++
                         continue
                     }
                     bookmarkDao.upsertFolder(
@@ -261,18 +374,20 @@ class ZipBackupManager @Inject constructor(
                             id = id,
                             title = title,
                             parentFolderId = null,
-                            ordering = f.optInt("ordering", i),
+                            ordering = f.optInt("ordering", existingFolders.size + foldersRestored),
                             createdAt = f.optLong("createdAt", System.currentTimeMillis()),
                             lastUpdatedAt = f.optLong("lastUpdatedAt", System.currentTimeMillis())
                         )
                     )
-                    insertedIds += id
+                    titleToFolderId[lowerTitle] = id
+                    validFolderIds += id
+                    backupFolderIdMap[id] = id
                     foldersRestored++
                 }
 
                 val existingCanonical = bookmarkDao.getAllItems()
                     .mapTo(HashSet()) { BookmarkUrlNormalizer.canonicalKey(it.url) }
-                val itemsArr = obj.optJSONArray("items") ?: JSONArray()
+                val itemsArr = bookmarksObj.optJSONArray("items") ?: JSONArray()
                 for (i in 0 until itemsArr.length()) {
                     val item = itemsArr.optJSONObject(i) ?: continue
                     val url = item.optString("url").trim()
@@ -285,13 +400,14 @@ class ZipBackupManager @Inject constructor(
                         conflicts++
                         continue
                     }
-                    val rawFolderId = item.optString("folderId").takeIf { !item.isNull("folderId") && it.isNotBlank() }
+                    val rawFolderId = item.optNullableNonBlank("folderId")
+                    val resolvedFolderId = rawFolderId?.let { backupFolderIdMap[it] ?: it.takeIf { id -> id in validFolderIds } }
                     bookmarkDao.upsertItem(
                         BookmarkItemEntity(
                             id = item.optString("id"),
                             url = url,
                             title = item.optString("title", url),
-                            folderId = rawFolderId?.takeIf { it in insertedIds },
+                            folderId = resolvedFolderId,
                             ordering = item.optInt("ordering", i),
                             createdAt = item.optLong("createdAt", System.currentTimeMillis()),
                             lastUpdatedAt = item.optLong("lastUpdatedAt", System.currentTimeMillis()),
@@ -303,10 +419,9 @@ class ZipBackupManager @Inject constructor(
             }
 
             // 2. Restore site configs
-            entries[ENTRY_SITE_CONF]?.let { raw ->
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val c = arr.optJSONObject(i) ?: continue
+            if (siteConfArr != null) {
+                for (i in 0 until siteConfArr.length()) {
+                    val c = siteConfArr.optJSONObject(i) ?: continue
                     val domain = c.optString("domain").trim().lowercase()
                     val dataJson = c.optString("data")
                     if (domain.isNotEmpty() && dataJson.isNotEmpty()) {
@@ -316,104 +431,123 @@ class ZipBackupManager @Inject constructor(
                 }
             }
 
-            // 3. Restore UserScripts + source files + variables
-            entries[ENTRY_SCRIPTS_INDEX]?.let { raw ->
-                val arr = JSONArray(raw)
-                for (i in 0 until arr.length()) {
-                    val s = arr.optJSONObject(i) ?: continue
-                    val scriptId = s.optString("scriptId").trim()
-                    val sourceEntry = s.optString("sourceEntry")
-                    val sourceCode = entries[sourceEntry].orEmpty()
-                    if (scriptId.isEmpty() || sourceCode.isEmpty()) {
+            // 3. Restore staged UserScripts + variables
+            val now = System.currentTimeMillis()
+            for (staged in stagedScripts) {
+                val existing = userScriptDao.getScriptById(staged.scriptId)
+                if (existing != null) conflicts++
+                userScriptDao.upsertScript(
+                    UserScriptEntity(
+                        id = existing?.id ?: 0L,
+                        scriptId = staged.scriptId,
+                        name = staged.name,
+                        version = staged.version,
+                        contentPath = staged.contentPath,
+                        matches = staged.matches,
+                        excludeMatches = staged.excludeMatches,
+                        includes = staged.includes,
+                        excludes = staged.excludes,
+                        runAt = staged.runAt,
+                        requires = staged.requires,
+                        resources = staged.resources,
+                        enabled = staged.enabled,
+                        flags = staged.flags,
+                        grant = staged.grant,
+                        downloadUrl = staged.downloadUrl,
+                        userOverrides = staged.userOverrides,
+                        lastUpdatedAt = now,
+                        createdAt = existing?.createdAt ?: now
+                    )
+                )
+                for (v in staged.variables) {
+                    userScriptDao.upsertVariable(staged.scriptId, v.key, v.inlineValue, v.filePath)
+                }
+                scriptsRestored++
+            }
+
+            // 4. Restore ad-block filter subscriptions (deduplicated by normalized URL)
+            if (subscriptionsArr != null) {
+                val existingSubUrls = settingRecordDao.getByType(AdBlockManager.TYPE_ADBLOCK_SUBSCRIPTION)
+                    .mapTo(HashSet()) { AdBlockManager.normalizeSubscriptionUrl(it.content) }
+                for (i in 0 until subscriptionsArr.length()) {
+                    val subObj = subscriptionsArr.optJSONObject(i) ?: continue
+                    val rawUrl = subObj.optString("content").trim()
+                    if (!rawUrl.isHttpOrHttpsUrl()) {
                         skipped++
                         continue
                     }
-                    val contentPath = userScriptStorage.writeScriptSource(scriptId, sourceCode)
-                    val existing = userScriptDao.getScriptById(scriptId)
-                    if (existing != null) conflicts++
-                    val now = System.currentTimeMillis()
-                    userScriptDao.upsertScript(
-                        UserScriptEntity(
-                            id = existing?.id ?: 0L,
-                            scriptId = scriptId,
-                            name = s.optString("name", scriptId),
-                            version = s.optString("version").takeIf { !s.isNull("version") && it.isNotBlank() },
-                            contentPath = contentPath,
-                            matches = s.optString("matches").takeIf { !s.isNull("matches") && it.isNotBlank() },
-                            excludeMatches = s.optString("excludeMatches").takeIf { !s.isNull("excludeMatches") && it.isNotBlank() },
-                            includes = s.optString("includes").takeIf { !s.isNull("includes") && it.isNotBlank() },
-                            excludes = s.optString("excludes").takeIf { !s.isNull("excludes") && it.isNotBlank() },
-                            runAt = s.optInt("runAt", 0),
-                            requires = s.optString("requires").takeIf { !s.isNull("requires") && it.isNotBlank() },
-                            resources = s.optString("resources").takeIf { !s.isNull("resources") && it.isNotBlank() },
-                            enabled = s.optBoolean("enabled", true),
-                            flags = s.optInt("flags", 0),
-                            grant = s.optLong("grant", 0L),
-                            downloadUrl = s.optString("downloadUrl").takeIf { !s.isNull("downloadUrl") && it.isNotBlank() },
-                            lastUpdatedAt = now,
-                            createdAt = existing?.createdAt ?: now
+                    val normalizedUrl = AdBlockManager.normalizeSubscriptionUrl(rawUrl)
+                    if (!existingSubUrls.add(normalizedUrl)) {
+                        conflicts++
+                        continue
+                    }
+                    val title = subObj.optString("title").trim().ifBlank { rawUrl }
+                    val flag = subObj.optInt("flag", 0) and AdBlockManager.FLAG_DISABLED
+                    settingRecordDao.upsert(
+                        SettingRecordEntity(
+                            title = title,
+                            content = rawUrl,
+                            note = null,
+                            flag = flag,
+                            type = AdBlockManager.TYPE_ADBLOCK_SUBSCRIPTION,
+                            createdAt = now,
+                            updatedAt = now
                         )
                     )
-                    val varsEntry = s.optString("varsEntry")
-                    entries[varsEntry]?.let { varsRaw ->
-                        val varsObj = JSONObject(varsRaw)
-                        val keys = varsObj.keys()
-                        while (keys.hasNext()) {
-                            val k = keys.next()
-                            val v = varsObj.optString(k, "")
-                            val (inlineVal, filePath) = userScriptStorage.prepareVariableForDb(scriptId, k, v)
-                            userScriptDao.upsertVariable(scriptId, k, inlineVal, filePath)
-                        }
+                    subscriptionsRestored++
+                }
+            }
+
+            // 5. Restore custom ad-block rules (batch insert inside transaction)
+            if (customRulesArr != null) {
+                val existingRules = settingRecordDao.getByType(AdBlockManager.TYPE_ADBLOCK_CUSTOM_RULE)
+                    .mapTo(HashSet()) { it.content.trim() }
+                for (i in 0 until customRulesArr.length()) {
+                    val r = customRulesArr.optJSONObject(i) ?: continue
+                    val ruleText = r.optString("content").trim()
+                    if (ruleText.isEmpty()) continue
+                    if (!existingRules.add(ruleText)) {
+                        conflicts++
+                    } else {
+                        val label = r.optString("title").trim().ifBlank { ruleText.take(48) }
+                        settingRecordDao.upsert(
+                            SettingRecordEntity(
+                                title = label,
+                                content = ruleText,
+                                type = AdBlockManager.TYPE_ADBLOCK_CUSTOM_RULE,
+                                createdAt = now,
+                                updatedAt = now
+                            )
+                        )
+                        customAdRulesRestored++
                     }
-                    scriptsRestored++
                 }
             }
         }
 
-        // 4. Restore DataStore preferences
-        entries[ENTRY_PREFERENCES]?.let { raw ->
-            val p = JSONObject(raw)
-            preferences.setAdBlockEnabled(p.optBoolean("adBlockEnabled", true))
-            preferences.setJavascriptEnabled(p.optBoolean("javascriptEnabled", true))
-            preferences.setCookiePolicy(
-                p.optInt("cookiePolicy", io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot.COOKIE_ALLOW_ALL)
+        // Phase 4: Restore full DataStore preferences & sync fast caches + engines once.
+        if (prefsObj != null) {
+            val restoredSnapshot = preferences.restoreBackupJson(prefsObj)
+            NipponThemeColors.saveCachedId(context, restoredSnapshot.themeColorId)
+            RoutingFastPrefsCache.save(
+                context = context,
+                disableCustomTabs = restoredSnapshot.disableCustomTabs,
+                defaultSearchEngineUrl = restoredSnapshot.defaultSearchEngineUrl
             )
-            preferences.setImageLoadMode(
-                p.optInt("imageLoadMode", io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot.IMAGE_MODE_ALL)
-            )
-            preferences.setDesktopMode(p.optBoolean("desktopMode", false))
-            preferences.setTextZoomPercent(p.optInt("textZoomPercent", 100))
-            p.optString("defaultSearchEngineUrl").takeIf { it.isNotBlank() }?.let {
-                preferences.setDefaultSearchEngineUrl(it)
+            withContext(Dispatchers.Main) {
+                proxyManager.apply(ProxyConfig.parse(restoredSnapshot.customProxySpec))
+                AppNightModeHelper.apply(context, restoredSnapshot.nightMode)
+                WebView.setWebContentsDebuggingEnabled(restoredSnapshot.webDebuggingEnabled)
             }
-            preferences.setCustomProxySpec(p.optString("customProxySpec", ""))
-            preferences.setReadAloudSpeed(p.optDouble("readAloudSpeed", 1.0).toFloat())
             prefsRestored = true
         }
 
-        // 5. Restore custom ad-block rules (batch insert + single reload)
-        entries[ENTRY_ADBLOCK_RULES]?.let { raw ->
-            val arr = JSONArray(raw)
-            val existingRules = settingRecordDao.getByType(AdBlockManager.TYPE_ADBLOCK_CUSTOM_RULE)
-                .mapTo(HashSet()) { it.content.trim() }
-            val toInsert = ArrayList<Pair<String, String>>()
-            for (i in 0 until arr.length()) {
-                val r = arr.optJSONObject(i) ?: continue
-                val ruleText = r.optString("content").trim()
-                if (ruleText.isEmpty()) continue
-                if (ruleText in existingRules) {
-                    conflicts++
-                } else {
-                    toInsert += ruleText to r.optString("title")
-                    existingRules += ruleText
-                }
-            }
-            if (toInsert.isNotEmpty()) {
-                customAdRulesRestored = adBlockManager.addCustomRules(toInsert)
-            }
+        if (customAdRulesRestored > 0 || subscriptionsRestored > 0 || prefsRestored) {
+            adBlockManager.reloadRules()
         }
-
-        if (scriptsRestored > 0) userScriptManager.reloadAllEnabled()
+        if (scriptsRestored > 0 || prefsRestored) {
+            userScriptManager.reloadAllEnabled()
+        }
 
         RestoreResult(
             bookmarksRestored = bookmarksRestored,
@@ -421,11 +555,15 @@ class ZipBackupManager @Inject constructor(
             siteConfsRestored = siteConfsRestored,
             scriptsRestored = scriptsRestored,
             customAdRulesRestored = customAdRulesRestored,
+            adSubscriptionsRestored = subscriptionsRestored,
             prefsRestored = prefsRestored,
             skipped = skipped,
             conflicts = conflicts
         )
     }
+
+    private fun JSONObject.optNullableNonBlank(key: String): String? =
+        if (isNull(key)) null else optString(key).takeIf { it.isNotBlank() }
 
     private fun sanitizeScriptId(id: String): String =
         id.replace(Regex("[^a-zA-Z0-9_-]"), "_")
@@ -437,6 +575,7 @@ class ZipBackupManager @Inject constructor(
         private const val ENTRY_SITE_CONF = "site_conf.json"
         private const val ENTRY_PREFERENCES = "preferences.json"
         private const val ENTRY_ADBLOCK_RULES = "adblock_custom_rules.json"
+        private const val ENTRY_ADBLOCK_SUBSCRIPTIONS = "adblock_subscriptions.json"
         private const val ENTRY_SCRIPTS_INDEX = "scripts/index.json"
     }
 }

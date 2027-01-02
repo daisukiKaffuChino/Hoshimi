@@ -44,8 +44,29 @@ class NavigationInputResolverTest {
             NavigationInputResolver.resolveSharedText("Look at this: https://example.com/post/42.")
         )
         assertEquals(
+            "https://example.com/zh/article",
+            NavigationInputResolver.resolveSharedText("推荐阅读（https://example.com/zh/article）。")
+        )
+        assertEquals(
+            "https://example.com/post/42",
+            NavigationInputResolver.resolveSharedText("https://example.com/post/42，快来看看这篇文章！")
+        )
+        assertEquals(
+            "https://kotlinlang.org/docs",
+            NavigationInputResolver.resolveSharedText("kotlinlang.org/docs")
+        )
+        assertEquals(
             "https://www.bing.com/search?q=plain%20shared%20note",
             NavigationInputResolver.resolveSharedText("plain shared note")
+        )
+        // Dangerous schemes in shared text must degrade to harmless search queries
+        assertEquals(
+            "https://www.bing.com/search?q=javascript%3Aalert%281%29",
+            NavigationInputResolver.resolveSharedText("javascript:alert(1)")
+        )
+        assertEquals(
+            "https://www.bing.com/search?q=file%3A%2F%2F%2Fsdcard%2Fsecret.txt",
+            NavigationInputResolver.resolveSharedText("file:///sdcard/secret.txt")
         )
     }
 

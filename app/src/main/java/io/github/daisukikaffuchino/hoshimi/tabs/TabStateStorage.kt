@@ -11,21 +11,19 @@ import javax.inject.Singleton
 
 /**
  * Persists and restores WebView `saveState(Bundle)` blobs in `files/tabs/<tabId>.state`
- * for frozen normal tabs (and `cacheDir/incognito_tabs/` for transient frozen incognito tabs,
- * immediately purged when the incognito tab or profile closes).
+ * strictly for normal tabs. Frozen incognito tabs reside exclusively in memory inside
+ * [TabManager] and never touch disk.
  */
 @Singleton
 class TabStateStorage @Inject constructor(
     @ApplicationContext context: Context
 ) {
     private val persistentDir = File(context.filesDir, "tabs")
-    private val incognitoTempDir = File(context.cacheDir, "incognito_tabs")
 
-    fun saveBundle(tabId: String, bundle: Bundle, isIncognito: Boolean): String? {
-        val dir = if (isIncognito) incognitoTempDir else persistentDir
-        if (!dir.exists() && !dir.mkdirs()) return null
-        val target = File(dir, "${sanitizeId(tabId)}.state")
-        val tmp = File(dir, "${sanitizeId(tabId)}.state.tmp")
+    fun saveBundle(tabId: String, bundle: Bundle): String? {
+        if (!persistentDir.exists() && !persistentDir.mkdirs()) return null
+        val target = File(persistentDir, "${sanitizeId(tabId)}.state")
+        val tmp = File(persistentDir, "${sanitizeId(tabId)}.state.tmp")
 
         val parcel = Parcel.obtain()
         return try {
@@ -70,12 +68,6 @@ class TabStateStorage @Inject constructor(
     fun deleteState(stateFilePath: String?) {
         if (stateFilePath.isNullOrBlank()) return
         runCatching { File(stateFilePath).delete() }
-    }
-
-    fun purgeAllIncognitoStates() {
-        runCatching {
-            incognitoTempDir.listFiles()?.forEach { it.delete() }
-        }
     }
 
     fun pruneOrphanPersistentStates(activeTabIds: Set<String>) {

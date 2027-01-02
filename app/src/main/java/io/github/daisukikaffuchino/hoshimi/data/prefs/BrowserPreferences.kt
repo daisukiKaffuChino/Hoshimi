@@ -3,6 +3,7 @@ package io.github.daisukikaffuchino.hoshimi.data.prefs
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -12,6 +13,8 @@ import androidx.datastore.preferences.core.stringSetPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -396,8 +399,94 @@ class BrowserPreferences @Inject constructor(
 
     suspend fun resetOneTimeHints() = setPref(KEY_INCOGNITO_CLOSE_HINT_SHOWN, false)
 
+    /**
+     * Serializes all user-facing DataStore entries into a typed JSON map so every current and
+     * future preference key is preserved across encrypted ZIP backups without manual key lists.
+     * Device-local session/URI/telemetry keys are excluded.
+     */
+    suspend fun exportBackupJson(): JSONObject {
+        val prefs = dataStore.data.first()
+        val root = JSONObject()
+        prefs.asMap().entries
+            .sortedBy { it.key.name }
+            .forEach { (key, value) ->
+                val name = key.name
+                if (name in NON_BACKUP_KEY_NAMES) return@forEach
+                val entry = when (value) {
+                    is Boolean -> JSONObject().put("type", "bool").put("value", value)
+                    is Int -> JSONObject().put("type", "int").put("value", value)
+                    is Long -> JSONObject().put("type", "long").put("value", value)
+                    is Float -> JSONObject().put("type", "float").put("value", value.toDouble())
+                    is Double -> JSONObject().put("type", "double").put("value", value)
+                    is String -> JSONObject().put("type", "string").put("value", value)
+                    is Set<*> -> {
+                        val strings = value.filterIsInstance<String>().sorted()
+                        JSONObject().put("type", "string_set").put("value", JSONArray(strings))
+                    }
+                    else -> null
+                }
+                if (entry != null) {
+                    root.put(name, entry)
+                }
+            }
+        return root
+    }
+
+    /**
+     * Restores all typed preference entries exported by [exportBackupJson] in a single atomic
+     * DataStore transaction and returns the normalized [BrowserSettingsSnapshot].
+     */
+    suspend fun restoreBackupJson(json: JSONObject): BrowserSettingsSnapshot {
+        dataStore.edit { mutablePrefs ->
+            val keys = json.keys()
+            while (keys.hasNext()) {
+                val name = keys.next()
+                if (name in NON_BACKUP_KEY_NAMES) continue
+                val entry = json.optJSONObject(name) ?: continue
+                when (entry.optString("type")) {
+                    "bool" -> if (entry.has("value")) {
+                        mutablePrefs[booleanPreferencesKey(name)] = entry.getBoolean("value")
+                    }
+                    "int" -> if (entry.has("value")) {
+                        mutablePrefs[intPreferencesKey(name)] = entry.getInt("value")
+                    }
+                    "long" -> if (entry.has("value")) {
+                        mutablePrefs[longPreferencesKey(name)] = entry.getLong("value")
+                    }
+                    "float" -> if (entry.has("value")) {
+                        mutablePrefs[floatPreferencesKey(name)] = entry.getDouble("value").toFloat()
+                    }
+                    "double" -> if (entry.has("value")) {
+                        mutablePrefs[doublePreferencesKey(name)] = entry.getDouble("value")
+                    }
+                    "string" -> if (entry.has("value")) {
+                        mutablePrefs[stringPreferencesKey(name)] = entry.getString("value")
+                    }
+                    "string_set" -> {
+                        val arr = entry.optJSONArray("value") ?: JSONArray()
+                        val restoredSet = LinkedHashSet<String>(arr.length())
+                        for (i in 0 until arr.length()) {
+                            val item = arr.optString(i).trim()
+                            if (item.isNotEmpty()) restoredSet += item
+                        }
+                        mutablePrefs[stringSetPreferencesKey(name)] = restoredSet
+                    }
+                }
+            }
+        }
+        return settingsFlow.first()
+    }
+
     companion object {
         const val DATASTORE_NAME = "hoshimi_prefs"
+        private val NON_BACKUP_KEY_NAMES = setOf(
+            "clean_exit_marker",
+            "download_tree_uri",
+            "builtin_devtools_seeded",
+            "adblock_last_auto_sync_ms",
+            "adblock_total_blocked",
+            "adblock_total_saved_bytes"
+        )
         private val KEY_ADBLOCK_ENABLED = booleanPreferencesKey("adblock_enabled")
         private val KEY_JAVASCRIPT_ENABLED = booleanPreferencesKey("javascript_enabled")
         private val KEY_COOKIE_POLICY = intPreferencesKey("cookie_policy")

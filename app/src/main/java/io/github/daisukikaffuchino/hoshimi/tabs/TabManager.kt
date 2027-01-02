@@ -110,12 +110,10 @@ class TabManager(
         var internalScriptHandler: ScriptHandler? = null,
         var activeInternalGrant: BridgeGrant? = null,
         var cosmeticScriptHandler: ScriptHandler? = null,
-        var privacyAdvancedScriptHandler: ScriptHandler? = null,
         var desktopViewportScriptHandler: ScriptHandler? = null,
         var desktopViewportOrigin: String? = null,
         var pageHelperScriptHandler: ScriptHandler? = null,
         var pageHelperGrant: BridgeGrant? = null,
-        var registeredPrivacyFlags: Int = -1,
         var registeredScriptsRevision: Long = -1L,
         var registeredUserScriptsEnabled: Boolean = true,
         var pendingRestoreScrollX: Int = 0,
@@ -617,12 +615,10 @@ class TabManager(
         val wasActiveIncognito = activeTab()?.isIncognito == true
         incognitoIds.forEach { id ->
             closedTabIds.add(id)
-            val rec = records.firstOrNull { it.id == id }
             teardownLiveEntry(id)
             thumbnailCache.remove(id)
             thumbnailVersions.remove(id)
             incognitoFrozenBundles.remove(id)
-            stateStorage.deleteState(rec?.stateFilePath)
             records.removeAll { it.id == id }
             tabIncognitoSnapshot.remove(id)
             onTabCleared(id)
@@ -715,9 +711,7 @@ class TabManager(
                 excludeScriptIds = entry.registeredDocStartScriptIds
             )
             injectPhaseUserScripts(entry, url, ScriptRunAt.DOCUMENT_END)
-            if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-                buildPrivacyAndAdvancedScript()?.let { view.evaluateJavascript(it, null) }
-            }
+            entry.webView.evaluateFallbackPrivacyScriptIfNeeded(url)
             injectPageHelpersIfNeeded(entry, url)
         }
     }
@@ -877,7 +871,7 @@ class TabManager(
                 ioScope.launch(Dispatchers.IO) {
                     val path = withContext(NonCancellable) {
                         if (closedTabIds.contains(tabId)) return@withContext null
-                        val savedPath = stateStorage.saveBundle(tabId, bundle, isIncognito = false)
+                        val savedPath = stateStorage.saveBundle(tabId, bundle)
                         if (savedPath != null && !closedTabIds.contains(tabId)) {
                             tabDao.upsert(
                                 TabEntity(
@@ -968,7 +962,6 @@ class TabManager(
         gmTokenRegistry.revokeAll()
         if (!preserveIncognitoProfile && hadIncognito) {
             incognitoFrozenBundles.clear()
-            stateStorage.purgeAllIncognitoStates()
             incognitoProfileManager.destroyProfileIfNoIncognitoTabs(0)
         }
     }
@@ -1175,7 +1168,7 @@ class TabManager(
                 ioScope.launch(Dispatchers.IO) {
                     val path = withContext(NonCancellable) {
                         if (closedTabIds.contains(tabId)) return@withContext null
-                        val savedPath = stateStorage.saveBundle(tabId, bundleCopy, isIncognito = false)
+                        val savedPath = stateStorage.saveBundle(tabId, bundleCopy)
                         if (!closedTabIds.contains(tabId)) {
                             tabDao.upsert(
                                 TabEntity(
@@ -1223,7 +1216,6 @@ class TabManager(
         clearPagePhaseUserScripts(entry)
         clearPersistentDocumentStartUserScripts(entry)
         clearCosmeticScriptHandler(entry)
-        clearPrivacyScriptHandler(entry)
         clearDesktopViewportScriptHandler(entry)
         clearPageHelpersScript(entry)
         tokenRegistry.revokeForTab(tabId)
@@ -1327,16 +1319,6 @@ class TabManager(
     private fun clearCosmeticScriptHandler(entry: LiveTabEntry) {
         runCatching { entry.cosmeticScriptHandler?.remove() }
         entry.cosmeticScriptHandler = null
-    }
-
-    private fun buildPrivacyAndAdvancedScript(): String? {
-        val g = globalSettingsProvider()
-        return WebPageInjectedScripts.buildPrivacyAndAdvancedScript(
-            doNotTrack = g.doNotTrack,
-            disableWebRtc = g.disableWebRtc,
-            globalPrivacyControl = g.globalPrivacyControl,
-            forceZoom = g.forceZoom
-        )
     }
 
     fun pageHelperTokenForTab(tabId: String): String? =
@@ -1456,33 +1438,14 @@ class TabManager(
         entry.desktopViewportOrigin = null
     }
 
-    @SuppressLint("RequiresFeature")
     private fun syncPrivacyAndAdvancedScript(entry: LiveTabEntry) {
         val g = globalSettingsProvider()
-        val flags = (if (g.doNotTrack) 1 else 0) or
-            (if (g.disableWebRtc) 2 else 0) or
-            (if (g.globalPrivacyControl) 4 else 0) or
-            (if (g.forceZoom) 8 else 0)
-        if (entry.registeredPrivacyFlags == flags) return
-        clearPrivacyScriptHandler(entry)
-        entry.registeredPrivacyFlags = flags
-        entry.webView.defaultPrivacyHeaders = buildMap {
-            if (g.doNotTrack) put("DNT", "1")
-            if (g.globalPrivacyControl) put("Sec-GPC", "1")
-        }
-        if (flags == 0) return
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-
-        val script = buildPrivacyAndAdvancedScript() ?: return
-        entry.privacyAdvancedScriptHandler = runCatching {
-            WebViewCompat.addDocumentStartJavaScript(entry.webView, script, setOf("*"))
-        }.getOrNull()
-    }
-
-    private fun clearPrivacyScriptHandler(entry: LiveTabEntry) {
-        runCatching { entry.privacyAdvancedScriptHandler?.remove() }
-        entry.privacyAdvancedScriptHandler = null
-        entry.registeredPrivacyFlags = -1
+        entry.webView.syncPrivacyAndAdvancedSettings(
+            doNotTrack = g.doNotTrack,
+            disableWebRtc = g.disableWebRtc,
+            globalPrivacyControl = g.globalPrivacyControl,
+            forceZoom = g.forceZoom
+        )
     }
 
     private fun injectPhaseUserScripts(
@@ -1601,7 +1564,6 @@ class TabManager(
     private fun cleanupIncognitoIfNoneRemaining() {
         val remaining = records.count { it.isIncognito }
         if (remaining == 0) {
-            stateStorage.purgeAllIncognitoStates()
             incognitoProfileManager.destroyProfileIfNoIncognitoTabs(0)
         }
     }

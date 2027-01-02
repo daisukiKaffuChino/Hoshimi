@@ -40,13 +40,7 @@ interface TabDao {
     suspend fun upsert(tab: TabEntity)
 
     @Query("SELECT * FROM tabs ORDER BY ordering ASC, last_visited_at DESC")
-    fun observeAll(): Flow<List<TabEntity>>
-
-    @Query("SELECT * FROM tabs ORDER BY ordering ASC, last_visited_at DESC")
     suspend fun getAll(): List<TabEntity>
-
-    @Query("SELECT * FROM tabs WHERE _id = :id LIMIT 1")
-    suspend fun getById(id: String): TabEntity?
 
     @Query("DELETE FROM tabs WHERE _id = :id")
     suspend fun deleteById(id: String)

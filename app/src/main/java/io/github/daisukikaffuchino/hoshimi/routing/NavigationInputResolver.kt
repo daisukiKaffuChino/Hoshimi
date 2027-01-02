@@ -24,7 +24,7 @@ object NavigationInputResolver {
     )
 
     private val URL_IN_TEXT_REGEX = Regex(
-        """https?://[^\s<>'"()]+""",
+        """https?://[^\s<>'"()，。；！？、（）【】《》「」『』“”‘’]+""",
         RegexOption.IGNORE_CASE
     )
 
@@ -84,11 +84,16 @@ object NavigationInputResolver {
         if (trimmed.isEmpty()) return ""
 
         val extractedUrl = URL_IN_TEXT_REGEX.find(trimmed)?.value
-            ?.trimEnd('.', ',', ';', ')', ']', '!')
-        if (!extractedUrl.isNullOrEmpty()) {
+            ?.trimEnd('.', ',', ';', ')', ']', '!', '"', '。', '，', '；', '）', '】', '！', '》', '”', '’')
+        if (!extractedUrl.isNullOrEmpty() && extractedUrl.isHttpOrHttpsUrl()) {
             return extractedUrl
         }
-        return resolveUserInput(trimmed, searchTemplate)
+        val candidate = resolveUserInput(trimmed, searchTemplate)
+        return if (candidate.isHttpOrHttpsUrl()) {
+            candidate
+        } else {
+            formatSearchUrl(trimmed, searchTemplate)
+        }
     }
 
     fun formatSearchUrl(

@@ -10,7 +10,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.core.content.ContextCompat
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
@@ -35,6 +37,10 @@ class HoshimiWebView @JvmOverloads constructor(
 
     @Volatile
     var defaultPrivacyHeaders: Map<String, String> = emptyMap()
+
+    private var privacyScriptHandler: ScriptHandler? = null
+    private var appliedPrivacyFlags: Int = -1
+    private var fallbackPrivacyScript: String? = null
 
     init {
         defaultMobileUserAgent = settings.userAgentString.orEmpty()
@@ -131,9 +137,64 @@ class HoshimiWebView @JvmOverloads constructor(
         }
     }
 
+    @SuppressLint("RequiresFeature")
+    fun syncPrivacyAndAdvancedSettings(
+        doNotTrack: Boolean,
+        disableWebRtc: Boolean,
+        globalPrivacyControl: Boolean,
+        forceZoom: Boolean
+    ) {
+        if (isDestroyedSafely) return
+        val flags = (if (doNotTrack) 1 else 0) or
+            (if (disableWebRtc) 2 else 0) or
+            (if (globalPrivacyControl) 4 else 0) or
+            (if (forceZoom) 8 else 0)
+        if (appliedPrivacyFlags == flags) return
+        clearPrivacyScript()
+        appliedPrivacyFlags = flags
+        defaultPrivacyHeaders = buildMap {
+            if (doNotTrack) put("DNT", "1")
+            if (globalPrivacyControl) put("Sec-GPC", "1")
+        }
+        if (flags == 0) return
+        val script = WebPageInjectedScripts.buildPrivacyAndAdvancedScript(
+            doNotTrack = doNotTrack,
+            disableWebRtc = disableWebRtc,
+            globalPrivacyControl = globalPrivacyControl,
+            forceZoom = forceZoom
+        ) ?: return
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            privacyScriptHandler = runCatching {
+                WebViewCompat.addDocumentStartJavaScript(this, script, setOf("*"))
+            }.getOrNull()
+        } else {
+            fallbackPrivacyScript = script
+        }
+    }
+
+    /**
+     * Evaluates the privacy/advanced helper script on `onPageCommitVisible` / `onPageStarted`
+     * when the system WebView does not support `DOCUMENT_START_SCRIPT`.
+     */
+    fun evaluateFallbackPrivacyScriptIfNeeded(url: String?) {
+        if (isDestroyedSafely) return
+        val script = fallbackPrivacyScript ?: return
+        if (!url.isNullOrBlank() && !InternalPageRoutes.isInternalUrl(url)) {
+            evaluateJavascript(script, null)
+        }
+    }
+
+    fun clearPrivacyScript() {
+        runCatching { privacyScriptHandler?.remove() }
+        privacyScriptHandler = null
+        fallbackPrivacyScript = null
+        appliedPrivacyFlags = -1
+    }
+
     fun destroySafely() {
         if (isDestroyedSafely) return
         isDestroyedSafely = true
+        clearPrivacyScript()
         runCatching { stopLoading() }
         runCatching { webChromeClient = null }
         runCatching { webViewClient = WebViewClient() }

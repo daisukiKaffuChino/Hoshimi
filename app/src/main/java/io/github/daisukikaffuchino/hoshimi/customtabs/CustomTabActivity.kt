@@ -1,19 +1,21 @@
 package io.github.daisukikaffuchino.hoshimi.customtabs
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
 import android.view.View
+import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -25,33 +27,33 @@ import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.webkit.ScriptHandler
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
-import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockResourceType
 import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockRuleEngine
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityCustomTabBinding
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
+import io.github.daisukikaffuchino.hoshimi.site.SiteConfigApplier
+import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
 import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
 import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import io.github.daisukikaffuchino.hoshimi.ui.isNightModeActive
 import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
+import io.github.daisukikaffuchino.hoshimi.webview.RenderCrashGuard
+import io.github.daisukikaffuchino.hoshimi.webview.RenderRecoveryAction
+import io.github.daisukikaffuchino.hoshimi.webview.SslErrorSessionStore
 import io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper
-import io.github.daisukikaffuchino.hoshimi.webview.WebPageInjectedScripts
-import android.view.ViewGroup
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /**
  * Lightweight Custom Tabs viewer Activity (`FragmentActivity`, zero AppCompat).
- * Applies caller toolbar color, ad-blocking, predictive back, and one-tap handoff to [ShellActivity].
+ * Shares subresource ad-blocking, per-site configuration, SSL session decisions, and
+ * privacy/advanced script injection with the main browser shell.
  */
 @AndroidEntryPoint
 class CustomTabActivity : FragmentActivity() {
@@ -61,6 +63,12 @@ class CustomTabActivity : FragmentActivity() {
 
     @Inject
     lateinit var preferences: BrowserPreferences
+
+    @Inject
+    lateinit var siteConfigRepository: SiteConfigRepository
+
+    @Inject
+    lateinit var sslErrorSessionStore: SslErrorSessionStore
 
     private lateinit var binding: ActivityCustomTabBinding
     private var webView: HoshimiWebView? = null
@@ -75,14 +83,9 @@ class CustomTabActivity : FragmentActivity() {
     @Volatile
     private var currentUrl: String = ""
     @Volatile
-    private var adBlockEnabled: Boolean = true
-    @Volatile
-    private var ignoreSslErrors: Boolean = false
     private var latestSettings: BrowserSettingsSnapshot = BrowserSettingsSnapshot()
-    private var privacyScriptHandler: ScriptHandler? = null
-    private var appliedPrivacyFlags: Int = -1
     private var pendingInitialUrl: String? = null
-    private val renderCrashGuard = io.github.daisukikaffuchino.hoshimi.webview.RenderCrashGuard()
+    private val renderCrashGuard = RenderCrashGuard()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -113,9 +116,7 @@ class CustomTabActivity : FragmentActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 preferences.settingsFlow.collect { settings ->
                     latestSettings = settings
-                    adBlockEnabled = settings.adBlockEnabled
-                    ignoreSslErrors = settings.ignoreSslErrors
-                    webView?.let { syncPrivacySettingsToWebView(it, settings) }
+                    webView?.let { syncSettingsToWebView(it, currentUrl.ifBlank { initialUrl }, settings) }
                     pendingInitialUrl?.let { url ->
                         pendingInitialUrl = null
                         loadUrl(url)
@@ -136,13 +137,9 @@ class CustomTabActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        clearPrivacyScript()
         pendingFilePathCallback?.onReceiveValue(null)
         pendingFilePathCallback = null
-        webView?.let { wv ->
-            binding.customTabWebContainer.removeView(wv)
-            wv.destroy()
-        }
+        webView?.destroySafely()
         webView = null
         super.onDestroy()
     }
@@ -212,25 +209,39 @@ class CustomTabActivity : FragmentActivity() {
             override fun shouldInterceptRequest(
                 view: WebView?,
                 request: WebResourceRequest?
-            ): android.webkit.WebResourceResponse? {
-                if (request != null && !request.isForMainFrame && adBlockEnabled) {
+            ): WebResourceResponse? {
+                if (request != null && !request.isForMainFrame) {
                     val reqUrl = request.url?.toString().orEmpty()
                     if (reqUrl.isNotEmpty()) {
-                        val headers = request.requestHeaders
-                        val resourceType = AdBlockRuleEngine.inferResourceType(
-                            urlLower = reqUrl.lowercase(),
-                            acceptHeader = headerIgnoreCase(headers, "Accept"),
-                            requestedWithHeader = headerIgnoreCase(headers, "X-Requested-With"),
-                            secFetchDest = headerIgnoreCase(headers, "Sec-Fetch-Dest")
+                        val settings = latestSettings
+                        val effective = siteConfigRepository.resolveForUrl(currentUrl, settings)
+                        val resourceType = AdBlockRuleEngine.inferResourceTypeFromHeaders(
+                            urlString = reqUrl,
+                            headers = request.requestHeaders
                         )
-                        if (adBlockManager.shouldBlockRequest(reqUrl, currentUrl, tabId = null, resourceType = resourceType)) {
-                            return adBlockManager.createEmptyBlockedResponse(
-                                isImage = resourceType == AdBlockResourceType.IMAGE
-                            )
-                        }
+                        adBlockManager.interceptSubresourceIfBlocked(
+                            requestUrl = reqUrl,
+                            resourceType = resourceType,
+                            pageUrl = currentUrl,
+                            siteAdBlockEnabled = effective.adBlock
+                        )?.let { return it }
                     }
                 }
                 return super.shouldInterceptRequest(view, request)
+            }
+
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                val resolved = url.orEmpty()
+                if (resolved.isNotBlank()) {
+                    currentUrl = resolved
+                    (view as? HoshimiWebView)?.let { syncSettingsToWebView(it, resolved, latestSettings) }
+                }
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                (view as? HoshimiWebView)?.evaluateFallbackPrivacyScriptIfNeeded(url)
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
@@ -253,9 +264,10 @@ class CustomTabActivity : FragmentActivity() {
                     return false
                 }
                 if (scheme == "tel" || scheme == "mailto" || scheme == "sms") {
-                    runCatching {
-                        startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
-                    }
+                    SafeSystemLaunch.startActivitySafely(
+                        this@CustomTabActivity,
+                        Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+                    )
                 }
                 return true
             }
@@ -266,31 +278,37 @@ class CustomTabActivity : FragmentActivity() {
                 error: SslError?
             ) {
                 if (handler == null) return
-                if (ignoreSslErrors) {
+                if (latestSettings.ignoreSslErrors) {
                     handler.proceed()
-                } else {
-                    handler.cancel()
+                    return
                 }
+                val errorHost = SslErrorSessionStore.extractHost(error?.url)
+                if (errorHost.isNotEmpty() &&
+                    sslErrorSessionStore.getDecision(errorHost) == SslErrorSessionStore.SslSessionDecision.PROCEED
+                ) {
+                    handler.proceed()
+                    return
+                }
+                handler.cancel()
             }
 
             override fun onRenderProcessGone(
                 view: WebView?,
                 detail: RenderProcessGoneDetail?
             ): Boolean {
-                clearPrivacyScript()
-                binding.customTabWebContainer.removeAllViews()
-                runCatching { view?.destroy() }
+                (view as? HoshimiWebView)?.destroySafely() ?: run {
+                    binding.customTabWebContainer.removeAllViews()
+                    runCatching { view?.destroy() }
+                }
                 webView = null
                 if (isFinishing || isDestroyed) return true
-                if (renderCrashGuard.onRendererGone(currentUrl) !=
-                    io.github.daisukikaffuchino.hoshimi.webview.RenderRecoveryAction.AUTO_RELOAD
-                ) {
+                if (renderCrashGuard.onRendererGone(currentUrl) != RenderRecoveryAction.AUTO_RELOAD) {
                     Toast.makeText(this@CustomTabActivity, R.string.renderer_crash_banner_title, Toast.LENGTH_SHORT).show()
                     finish()
                     return true
                 }
                 mountWebView()
-                webView?.let { syncPrivacySettingsToWebView(it, latestSettings) }
+                webView?.let { syncSettingsToWebView(it, currentUrl, latestSettings) }
                 if (currentUrl.isNotBlank()) webView?.loadUrl(currentUrl)
                 return true
             }
@@ -343,61 +361,54 @@ class CustomTabActivity : FragmentActivity() {
         webView = wv
     }
 
-    @SuppressLint("RequiresFeature")
-    private fun syncPrivacySettingsToWebView(wv: HoshimiWebView, settings: BrowserSettingsSnapshot) {
-        val flags = (if (settings.doNotTrack) 1 else 0) or
-            (if (settings.disableWebRtc) 2 else 0) or
-            (if (settings.globalPrivacyControl) 4 else 0) or
-            (if (settings.forceZoom) 8 else 0)
-        if (appliedPrivacyFlags == flags) return
-        clearPrivacyScript()
-        appliedPrivacyFlags = flags
-        wv.defaultPrivacyHeaders = buildMap {
-            if (settings.doNotTrack) put("DNT", "1")
-            if (settings.globalPrivacyControl) put("Sec-GPC", "1")
-        }
-        if (flags == 0) return
-        if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
-        val script = WebPageInjectedScripts.buildPrivacyAndAdvancedScript(
+    private fun syncSettingsToWebView(
+        wv: HoshimiWebView,
+        url: String,
+        settings: BrowserSettingsSnapshot
+    ) {
+        val effective = siteConfigRepository.resolveForUrl(url, settings)
+        SiteConfigApplier.apply(
+            webView = wv,
+            config = effective,
+            defaultMobileUserAgent = wv.defaultMobileUserAgent,
+            isIncognito = false
+        )
+        // Custom Tab is a single-window preview container: open target="_blank" links in place.
+        wv.settings.setSupportMultipleWindows(false)
+        wv.applyWebDarkening(forceWebDark = settings.forceWebDark)
+        wv.syncPrivacyAndAdvancedSettings(
             doNotTrack = settings.doNotTrack,
             disableWebRtc = settings.disableWebRtc,
             globalPrivacyControl = settings.globalPrivacyControl,
             forceZoom = settings.forceZoom
-        ) ?: return
-        privacyScriptHandler = runCatching {
-            WebViewCompat.addDocumentStartJavaScript(wv, script, setOf("*"))
-        }.getOrNull()
-    }
-
-    private fun clearPrivacyScript() {
-        runCatching { privacyScriptHandler?.remove() }
-        privacyScriptHandler = null
-        appliedPrivacyFlags = -1
+        )
     }
 
     private fun loadUrl(url: String) {
         currentUrl = url
         binding.customTabTitle.text = url
         binding.customTabSubtitle.text = Uri.parse(url).host ?: url
-        webView?.loadUrl(url)
-    }
-
-    private fun headerIgnoreCase(headers: Map<String, String>?, name: String): String? {
-        if (headers.isNullOrEmpty()) return null
-        headers[name]?.let { return it }
-        return headers.entries.firstOrNull { it.key.equals(name, ignoreCase = true) }?.value
+        webView?.let { wv ->
+            syncSettingsToWebView(wv, url, latestSettings)
+            wv.loadUrl(url)
+        }
     }
 
     companion object {
-        fun isCustomTabIntent(intent: Intent?): Boolean =
-            intent != null && intent.hasExtra(CustomTabsIntent.EXTRA_SESSION)
+        private const val EXTRA_TOOLBAR_COLOR_OVERRIDE = "extra_toolbar_color_override"
 
-        fun createIntent(context: Context, url: String, toolbarColor: Int? = null): Intent =
+        fun isCustomTabIntent(intent: Intent?): Boolean {
+            if (intent == null) return false
+            val extras = intent.extras ?: return false
+            return extras.containsKey(CustomTabsIntent.EXTRA_SESSION)
+        }
+
+        fun createIntent(context: Context, url: String, toolbarColor: Int?): Intent =
             Intent(context, CustomTabActivity::class.java).apply {
-                action = Intent.ACTION_VIEW
                 data = Uri.parse(url)
                 if (toolbarColor != null) {
                     putExtra(CustomTabsIntent.EXTRA_TOOLBAR_COLOR, toolbarColor)
+                    putExtra(EXTRA_TOOLBAR_COLOR_OVERRIDE, toolbarColor)
                 }
             }
     }

@@ -194,20 +194,6 @@ class UserScriptManager @Inject constructor(
         }
     }
 
-    suspend fun updateScriptOverrides(scriptId: String, overrides: UserScriptOverrides) =
-        withContext(Dispatchers.IO) {
-            overridesMutex.withLock {
-                val current = userScriptDao.getScriptById(scriptId) ?: return@withLock
-                userScriptDao.upsertScript(
-                    current.copy(
-                        userOverrides = overrides.toJson(),
-                        lastUpdatedAt = System.currentTimeMillis()
-                    )
-                )
-                reloadAllEnabled()
-            }
-        }
-
     suspend fun resetScriptOverrides(scriptId: String) = withContext(Dispatchers.IO) {
         overridesMutex.withLock {
             val current = userScriptDao.getScriptById(scriptId) ?: return@withLock

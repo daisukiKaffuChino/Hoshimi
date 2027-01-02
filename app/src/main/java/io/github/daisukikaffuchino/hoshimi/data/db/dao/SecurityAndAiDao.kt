@@ -39,9 +39,6 @@ interface AiDao {
     @Query("SELECT * FROM backends ORDER BY updated_at DESC")
     fun observeBackends(): Flow<List<AiBackendEntity>>
 
-    @Query("SELECT * FROM backends ORDER BY updated_at DESC")
-    suspend fun getAllBackends(): List<AiBackendEntity>
-
     @Query("DELETE FROM backends WHERE id = :id")
     suspend fun deleteBackend(id: String)
 

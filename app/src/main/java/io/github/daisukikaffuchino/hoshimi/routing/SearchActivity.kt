@@ -4,22 +4,13 @@ import android.app.SearchManager
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import dagger.hilt.android.AndroidEntryPoint
-import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
-import javax.inject.Inject
 
 /**
  * Transparent exported entry handling ACTION_PROCESS_TEXT and ACTION_WEB_SEARCH.
- * Allows only direct http(s) URLs; all other input is treated strictly as a search query.
+ * Allows only direct http(s) URLs; all other input is treated strictly as a search query,
+ * reading the search engine template synchronously from [RoutingFastPrefsCache].
  */
-@AndroidEntryPoint
 class SearchActivity : ComponentActivity() {
-
-    @Inject
-    lateinit var preferences: BrowserPreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -48,7 +39,7 @@ class SearchActivity : ComponentActivity() {
             val url = if (rawQuery.isHttpOrHttpsUrl()) {
                 rawQuery
             } else {
-                val template = readSearchTemplateSafely()
+                val template = RoutingFastPrefsCache.read(this).defaultSearchEngineUrl
                 NavigationInputResolver.formatSearchUrl(rawQuery, template)
             }
             ShellIntents.openUrl(
@@ -62,11 +53,5 @@ class SearchActivity : ComponentActivity() {
             ShellIntents.focusSearch(this, source = "search_empty")
         }
         startActivity(targetIntent)
-    }
-
-    private fun readSearchTemplateSafely(): String = runBlocking {
-        withTimeoutOrNull(250L) {
-            preferences.settingsFlow.first().defaultSearchEngineUrl
-        } ?: NavigationInputResolver.DEFAULT_SEARCH_TEMPLATE
     }
 }

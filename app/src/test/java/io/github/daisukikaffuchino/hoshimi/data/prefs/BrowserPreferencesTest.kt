@@ -54,4 +54,57 @@ class BrowserPreferencesTest {
         )
         assertFalse(updated.userScriptsEnabled)
     }
+
+    @Test
+    fun exportAndRestoreBackupJsonRoundTripsFullSettingsAndExcludesTransientKeys() = runTest {
+        val sourceStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tempFolder.newFile("source.preferences_pb") }
+        )
+        val sourcePrefs = BrowserPreferences(sourceStore)
+        sourcePrefs.setThemeColorId("ruri")
+        sourcePrefs.setNightMode(BrowserSettingsSnapshot.NIGHT_DARK)
+        sourcePrefs.setUserAgentMode(BrowserSettingsSnapshot.UA_CUSTOM)
+        sourcePrefs.setCustomUserAgent("Mozilla/5.0 HoshimiCustom")
+        sourcePrefs.setDisableCustomTabs(true)
+        sourcePrefs.setForceZoom(true)
+        sourcePrefs.setGlobalPrivacyControl(true)
+        sourcePrefs.setReadModeCustomCss("body { max-width: 42em; }")
+        sourcePrefs.setReadModeLineHeight(2.1f)
+        sourcePrefs.setTranslateProvider(BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN)
+        sourcePrefs.setCaiyunTranslateToken("tok-abc")
+        sourcePrefs.addNeverSavePasswordDomain("Example.com")
+        sourcePrefs.addNeverSavePasswordDomain("bank.test")
+        // Transient device-local keys that must NOT carry over into backup JSON:
+        sourcePrefs.setCleanExitMarker(false)
+        sourcePrefs.setDownloadTreeUri("content://com.android.externalstorage.documents/tree/primary%3ADownload")
+
+        val exportedJson = sourcePrefs.exportBackupJson()
+        assertFalse(exportedJson.has("clean_exit_marker"))
+        assertFalse(exportedJson.has("download_tree_uri"))
+        assertTrue(exportedJson.has("theme_color_id"))
+
+        val targetStore = PreferenceDataStoreFactory.create(
+            scope = backgroundScope,
+            produceFile = { tempFolder.newFile("target.preferences_pb") }
+        )
+        val targetPrefs = BrowserPreferences(targetStore)
+        val restored = targetPrefs.restoreBackupJson(exportedJson)
+
+        assertEquals("ruri", restored.themeColorId)
+        assertEquals(BrowserSettingsSnapshot.NIGHT_DARK, restored.nightMode)
+        assertEquals(BrowserSettingsSnapshot.UA_CUSTOM, restored.userAgentMode)
+        assertEquals("Mozilla/5.0 HoshimiCustom", restored.customUserAgent)
+        assertTrue(restored.disableCustomTabs)
+        assertTrue(restored.forceZoom)
+        assertTrue(restored.globalPrivacyControl)
+        assertEquals("body { max-width: 42em; }", restored.readModeCustomCss)
+        assertEquals(2.1f, restored.readModeLineHeight, 0.001f)
+        assertEquals(BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN, restored.translateProvider)
+        assertEquals("tok-abc", restored.caiyunTranslateToken)
+        assertEquals(setOf("example.com", "bank.test"), restored.neverSavePasswordDomains)
+        // Target retains clean default for excluded transient markers:
+        assertTrue(restored.cleanExitMarker)
+        assertEquals("", restored.downloadTreeUri)
+    }
 }

@@ -952,5 +952,25 @@ object AdBlockRuleEngine {
         return candidate.takeIf { validateCustomRulesText(it).isEmpty() }
     }
 
+    /**
+     * Infers the ABP resource type bitmask directly from a request URL and HTTP request header map.
+     */
+    fun inferResourceTypeFromHeaders(urlString: String, headers: Map<String, String>?): Int =
+        inferResourceType(
+            urlLower = urlString.lowercase(),
+            acceptHeader = headerIgnoreCase(headers, "Accept"),
+            requestedWithHeader = headerIgnoreCase(headers, "X-Requested-With"),
+            secFetchDest = headerIgnoreCase(headers, "Sec-Fetch-Dest")
+        )
+
+    private fun headerIgnoreCase(headers: Map<String, String>?, name: String): String? {
+        if (headers.isNullOrEmpty()) return null
+        headers[name]?.let { return it }
+        for ((k, v) in headers) {
+            if (k.equals(name, ignoreCase = true)) return v
+        }
+        return null
+    }
+
     private const val MAX_MARKED_SELECTOR_LENGTH = 1024
 }

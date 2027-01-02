@@ -6,25 +6,16 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.browser.customtabs.CustomTabsIntent
-import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.customtabs.CustomTabActivity
-import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
-import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
-import javax.inject.Inject
+import io.github.daisukikaffuchino.hoshimi.library.LibraryActivity
 
 /**
  * Transparent exported entry trampoline receiving external VIEW / SEND / NDEF intents.
- * Strictly sanitizes external schemes to prevent javascript:/file:/internal-FileProvider abuse.
+ * Strictly sanitizes external schemes to prevent javascript:/file:/internal-FileProvider abuse,
+ * reading routing preferences synchronously from [RoutingFastPrefsCache] with zero main-thread stalls.
  */
-@AndroidEntryPoint
 class TrampolineActivity : ComponentActivity() {
-
-    @Inject
-    lateinit var preferences: BrowserPreferences
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -33,10 +24,10 @@ class TrampolineActivity : ComponentActivity() {
     }
 
     private fun dispatchToShell(incoming: Intent?) {
-        val snapshot = readSettingsSnapshotSafely()
-        if (!snapshot.disableCustomTabs && CustomTabActivity.isCustomTabIntent(incoming)) {
+        val routingConfig = RoutingFastPrefsCache.read(this)
+        if (!routingConfig.disableCustomTabs && CustomTabActivity.isCustomTabIntent(incoming)) {
             val url = incoming?.dataString.orEmpty().trim()
-            if (isHttpOrHttps(url)) {
+            if (url.isHttpOrHttpsUrl()) {
                 val color = if (incoming?.hasExtra(CustomTabsIntent.EXTRA_TOOLBAR_COLOR) == true) {
                     incoming.getIntExtra(CustomTabsIntent.EXTRA_TOOLBAR_COLOR, 0)
                 } else {
@@ -47,7 +38,7 @@ class TrampolineActivity : ComponentActivity() {
             }
         }
 
-        val searchTemplate = snapshot.defaultSearchEngineUrl
+        val searchTemplate = routingConfig.defaultSearchEngineUrl
         val ownAuthority = "${packageName}.fileprovider"
         val incomingData = incoming?.data
         val isAllowedExternalContent =
@@ -60,15 +51,12 @@ class TrampolineActivity : ComponentActivity() {
             NfcAdapter.ACTION_NDEF_DISCOVERED -> {
                 val dataString = incoming.dataString.orEmpty().trim()
                 when {
-                    isHttpOrHttps(dataString) -> dataString
+                    dataString.isHttpOrHttpsUrl() -> dataString
                     dataString.equals(InternalPageRoutes.VIRTUAL_HOME, ignoreCase = true) ->
                         InternalPageRoutes.resolveVirtualToAssetUrl(dataString)
                     dataString.equals(InternalPageRoutes.VIRTUAL_BOOKMARKS, ignoreCase = true) -> {
                         startActivity(
-                            io.github.daisukikaffuchino.hoshimi.library.LibraryActivity.createIntent(
-                                this,
-                                io.github.daisukikaffuchino.hoshimi.library.LibraryActivity.PAGE_BOOKMARKS
-                            )
+                            LibraryActivity.createIntent(this, LibraryActivity.PAGE_BOOKMARKS)
                         )
                         finish()
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -86,11 +74,8 @@ class TrampolineActivity : ComponentActivity() {
 
             Intent.ACTION_SEND -> {
                 val shared = incoming.getStringExtra(Intent.EXTRA_TEXT).orEmpty().trim()
-                val extracted = extractHttpUrl(shared)
-                if (extracted != null) {
-                    extracted
-                } else if (shared.isNotEmpty()) {
-                    NavigationInputResolver.formatSearchUrl(shared, searchTemplate)
+                if (shared.isNotEmpty()) {
+                    NavigationInputResolver.resolveSharedText(shared, searchTemplate)
                 } else {
                     ""
                 }
@@ -98,7 +83,7 @@ class TrampolineActivity : ComponentActivity() {
 
             else -> {
                 val dataString = incoming?.dataString.orEmpty().trim()
-                if (isHttpOrHttps(dataString)) dataString else ""
+                if (dataString.isHttpOrHttpsUrl()) dataString else ""
             }
         }
 
@@ -119,22 +104,5 @@ class TrampolineActivity : ComponentActivity() {
             ShellIntents.focusSearch(this, source = "trampoline_empty")
         }
         startActivity(targetIntent)
-    }
-
-    private fun isHttpOrHttps(url: String): Boolean = url.isHttpOrHttpsUrl()
-
-    private fun extractHttpUrl(text: String): String? {
-        val match = HTTP_URL_REGEX.find(text) ?: return null
-        return match.value.takeIf { isHttpOrHttps(it) }
-    }
-
-    private fun readSettingsSnapshotSafely(): BrowserSettingsSnapshot = runBlocking {
-        withTimeoutOrNull(250L) {
-            preferences.settingsFlow.first()
-        } ?: BrowserSettingsSnapshot()
-    }
-
-    companion object {
-        private val HTTP_URL_REGEX = Regex("""https?://\S+""", RegexOption.IGNORE_CASE)
     }
 }

@@ -78,32 +78,32 @@ class HoshimiWebViewClient(
         val hoshimiView = view as? HoshimiWebView
         if (hoshimiView != null && urlString.isNotEmpty()) {
             val tabId = tabIdForWebViewProvider(hoshimiView)
-            val headers = request.requestHeaders
-            val resourceType = AdBlockRuleEngine.inferResourceType(
-                urlLower = urlString.lowercase(),
-                acceptHeader = headerIgnoreCase(headers, "Accept"),
-                requestedWithHeader = headerIgnoreCase(headers, "X-Requested-With"),
-                secFetchDest = headerIgnoreCase(headers, "Sec-Fetch-Dest")
+            val resourceType = AdBlockRuleEngine.inferResourceTypeFromHeaders(
+                urlString = urlString,
+                headers = request.requestHeaders
             )
             // Layer 1: Network-level AdBlock on subresources (runs lock-free on Chromium IO thread).
             if (adBlockManager != null && !request.isForMainFrame) {
                 val pageUrl = pageUrlForWebViewProvider(hoshimiView)
                 val siteConfig = siteConfigProvider(pageUrl)
-                if (siteConfig == null || siteConfig.adBlock) {
-                    if (adBlockManager.shouldBlockRequest(urlString, pageUrl, tabId, resourceType)) {
-                        if (tabId != null) {
-                            networkLogStore?.record(
-                                tabId = tabId,
-                                url = urlString,
-                                resourceType = resourceType,
-                                blocked = true,
-                                isMainFrame = false
-                            )
-                        }
-                        return adBlockManager.createEmptyBlockedResponse(
-                            isImage = resourceType == AdBlockResourceType.IMAGE
+                val blockedResponse = adBlockManager.interceptSubresourceIfBlocked(
+                    requestUrl = urlString,
+                    resourceType = resourceType,
+                    pageUrl = pageUrl,
+                    tabId = tabId,
+                    siteAdBlockEnabled = siteConfig == null || siteConfig.adBlock
+                )
+                if (blockedResponse != null) {
+                    if (tabId != null) {
+                        networkLogStore?.record(
+                            tabId = tabId,
+                            url = urlString,
+                            resourceType = resourceType,
+                            blocked = true,
+                            isMainFrame = false
                         )
                     }
+                    return blockedResponse
                 }
             }
             if (tabId != null) {
@@ -266,15 +266,6 @@ class HoshimiWebViewClient(
             runCatching { view.destroy() }
         }
         return true
-    }
-
-    private fun headerIgnoreCase(headers: Map<String, String>?, name: String): String? {
-        if (headers.isNullOrEmpty()) return null
-        headers[name]?.let { return it }
-        for ((k, v) in headers) {
-            if (k.equals(name, ignoreCase = true)) return v
-        }
-        return null
     }
 
     companion object {

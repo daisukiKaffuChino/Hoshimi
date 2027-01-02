@@ -137,6 +137,23 @@ class AdBlockManager @Inject constructor(
         }
     }
 
+    /**
+     * Shared subresource network ad-block interception helper used by both
+     * [io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebViewClient] and
+     * [io.github.daisukikaffuchino.hoshimi.customtabs.CustomTabActivity].
+     */
+    fun interceptSubresourceIfBlocked(
+        requestUrl: String,
+        resourceType: Int,
+        pageUrl: String?,
+        tabId: String? = null,
+        siteAdBlockEnabled: Boolean = true
+    ): WebResourceResponse? {
+        if (!siteAdBlockEnabled) return null
+        if (!shouldBlockRequest(requestUrl, pageUrl, tabId, resourceType)) return null
+        return createEmptyBlockedResponse(isImage = resourceType == AdBlockResourceType.IMAGE)
+    }
+
     fun blockedCountForTab(tabId: String): Int = blockedByTab[tabId]?.get() ?: 0
 
     fun resetBlockedCountForTab(tabId: String) {
@@ -410,20 +427,6 @@ class AdBlockManager @Inject constructor(
         if (changed) {
             reloadRules()
         }
-    }
-
-    suspend fun toggleSubscriptionEnabled(record: SettingRecordEntity) {
-        val toggledFlag = if ((record.flag and FLAG_DISABLED) == 0) {
-            record.flag or FLAG_DISABLED
-        } else {
-            record.flag and FLAG_DISABLED.inv()
-        }
-        subscriptionMutex.withLock {
-            withContext(Dispatchers.IO) {
-                settingRecordDao.upsert(record.copy(flag = toggledFlag, updatedAt = System.currentTimeMillis()))
-            }
-        }
-        reloadRules()
     }
 
     suspend fun syncAllSubscriptions(): SubscriptionSyncSummary = withContext(Dispatchers.IO) {

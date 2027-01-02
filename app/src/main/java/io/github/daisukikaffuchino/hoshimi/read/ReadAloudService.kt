@@ -71,6 +71,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
     private var segments: List<String> = emptyList()
     private var currentIndex: Int = 0
     private var isPlaying: Boolean = false
+    private var pausedByTransientFocusLoss: Boolean = false
     private var speechRate: Float = 1.0f
     private var isForegroundPromoted: Boolean = false
     private var startCommandReceived: Boolean = false
@@ -118,6 +119,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
                     stopPlaybackAndSelf()
                     return START_NOT_STICKY
                 }
+                pausedByTransientFocusLoss = false
                 isPlaying = true
                 publishUiState(active = true)
                 if (ttsReady) {
@@ -129,6 +131,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
 
             ACTION_PLAY -> {
                 if (segments.isNotEmpty()) {
+                    pausedByTransientFocusLoss = false
                     isPlaying = true
                     if (ttsReady) speakCurrentSegment()
                 }
@@ -199,6 +202,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         session.setCallback(object : MediaSession.Callback() {
             override fun onPlay() {
                 if (segments.isNotEmpty()) {
+                    pausedByTransientFocusLoss = false
                     isPlaying = true
                     if (ttsReady) speakCurrentSegment()
                 }
@@ -218,16 +222,24 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
             stopPlaybackAndSelf()
             return
         }
-        requestAudioFocus()
+        ensureAudioFocus()
         tts?.setSpeechRate(speechRate)
         tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "hoshimi_seg_$currentIndex")
         updateNotificationAndSession()
     }
 
     private fun pausePlayback() {
+        pausedByTransientFocusLoss = false
         isPlaying = false
         tts?.stop()
         abandonAudioFocus()
+        updateNotificationAndSession()
+    }
+
+    private fun suspendForTransientAudioFocusLoss() {
+        pausedByTransientFocusLoss = true
+        isPlaying = false
+        tts?.stop()
         updateNotificationAndSession()
     }
 
@@ -262,6 +274,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun stopPlaybackAndSelf() {
+        pausedByTransientFocusLoss = false
         isPlaying = false
         tts?.stop()
         abandonAudioFocus()
@@ -271,9 +284,9 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         stopSelf()
     }
 
-    private fun requestAudioFocus() {
+    private fun ensureAudioFocus() {
+        if (audioFocusRequest != null) return
         val am = audioManager ?: return
-        abandonAudioFocus()
         val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -282,13 +295,35 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
                     .build()
             )
             .setOnAudioFocusChangeListener { change ->
-                if (change == AudioManager.AUDIOFOCUS_LOSS || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
-                    pausePlayback()
-                }
+                mainHandler.post { handleAudioFocusChange(change) }
             }
             .build()
         audioFocusRequest = req
         am.requestAudioFocus(req)
+    }
+
+    private fun handleAudioFocusChange(change: Int) {
+        when (
+            evaluateAudioFocusChange(
+                change = change,
+                isPlaying = isPlaying,
+                pausedByTransientLoss = pausedByTransientFocusLoss,
+                hasSegments = segments.isNotEmpty()
+            )
+        ) {
+            AudioFocusDirective.SUSPEND_KEEP_FOCUS -> suspendForTransientAudioFocusLoss()
+            AudioFocusDirective.PAUSE_ABANDON_FOCUS -> pausePlayback()
+            AudioFocusDirective.RESUME_PLAYBACK -> {
+                pausedByTransientFocusLoss = false
+                isPlaying = true
+                if (ttsReady) {
+                    speakCurrentSegment()
+                } else {
+                    updateNotificationAndSession()
+                }
+            }
+            AudioFocusDirective.IGNORE -> Unit
+        }
     }
 
     private fun abandonAudioFocus() {
@@ -361,7 +396,7 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle(title)
             .setContentText(progressText)
-            .setOngoing(isPlaying)
+            .setOngoing(isPlaying || pausedByTransientFocusLoss)
             .setOnlyAlertOnce(true)
             .addAction(android.R.drawable.ic_media_rew, getString(R.string.readaloud_prev), broadcastAction(ACTION_REWIND, 1))
             .addAction(
@@ -382,6 +417,13 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+    enum class AudioFocusDirective {
+        IGNORE,
+        SUSPEND_KEEP_FOCUS,
+        PAUSE_ABANDON_FOCUS,
+        RESUME_PLAYBACK
+    }
+
     companion object {
         const val ACTION_START = "io.github.daisukikaffuchino.hoshimi.readaloud.START"
         const val ACTION_PLAY = "io.github.daisukikaffuchino.hoshimi.readaloud.PLAY"
@@ -397,6 +439,32 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
         private val pendingTextRef = java.util.concurrent.atomic.AtomicReference<String?>(null)
         private val _uiState = MutableStateFlow(ReadAloudUiState())
         val uiState: StateFlow<ReadAloudUiState> = _uiState.asStateFlow()
+
+        fun evaluateAudioFocusChange(
+            change: Int,
+            isPlaying: Boolean,
+            pausedByTransientLoss: Boolean,
+            hasSegments: Boolean
+        ): AudioFocusDirective = when (change) {
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                if (isPlaying) AudioFocusDirective.SUSPEND_KEEP_FOCUS else AudioFocusDirective.IGNORE
+            }
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                if (isPlaying || pausedByTransientLoss) {
+                    AudioFocusDirective.PAUSE_ABANDON_FOCUS
+                } else {
+                    AudioFocusDirective.IGNORE
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (pausedByTransientLoss && hasSegments) {
+                    AudioFocusDirective.RESUME_PLAYBACK
+                } else {
+                    AudioFocusDirective.IGNORE
+                }
+            }
+            else -> AudioFocusDirective.IGNORE
+        }
 
         fun formatSpeedBadge(rate: Float): String {
             val safe = rate.coerceIn(0.5f, 2.5f)
