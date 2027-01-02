@@ -10,9 +10,7 @@ import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.os.Bundle
-import android.text.Editable
 import android.text.InputType
-import android.text.TextWatcher
 import android.text.format.Formatter
 import android.view.Gravity
 import android.view.LayoutInflater
@@ -28,6 +26,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.doOnTextChanged
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -270,15 +269,11 @@ class DownloadsActivity : FragmentActivity() {
                 binding.downloadsSearchInput.text?.clear()
             }
         }
-        binding.downloadsSearchInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                val q = s?.toString().orEmpty()
-                binding.downloadsSearchClearButton.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
-                searchQueryFlow.value = q
-            }
-            override fun afterTextChanged(s: Editable?) = Unit
-        })
+        binding.downloadsSearchInput.doOnTextChanged { s, _, _, _ ->
+            val q = s?.toString().orEmpty()
+            binding.downloadsSearchClearButton.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+            searchQueryFlow.value = q
+        }
 
         binding.selectionCloseButton.setOnClickListener { exitSelectionMode() }
         binding.selectionSelectAllButton.setOnClickListener {

@@ -4,38 +4,50 @@ import android.app.Activity
 import android.view.View
 import com.google.android.material.snackbar.Snackbar
 import io.github.daisukikaffuchino.hoshimi.R
-import io.github.daisukikaffuchino.hoshimi.shell.FloatingPromptHost
+import io.github.daisukikaffuchino.hoshimi.shell.ShellWebPromptBar
 
 /**
  * Displays download-started and download-completed notices with a direct action
- * to open [DownloadsActivity]. Routes through [FloatingPromptHost] when available
+ * to open [DownloadsActivity]. Routes through [ShellWebPromptBar] when supplied
  * (unifying all transient notices in the browser shell pill bar) and falls back to Snackbar elsewhere.
  */
 object DownloadSnackbarHelper {
 
-    fun showDownloadStarted(activity: Activity, fileName: String? = null) {
+    fun showDownloadStarted(
+        activity: Activity,
+        fileName: String? = null,
+        promptBar: ShellWebPromptBar? = null
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
         val message = if (!fileName.isNullOrBlank()) {
             activity.getString(R.string.download_started_snackbar, fileName)
         } else {
             activity.getString(R.string.download_started_snackbar_generic)
         }
-        show(activity, message)
+        show(activity, message, promptBar)
     }
 
-    fun showDownloadCompleted(activity: Activity, message: String) {
+    fun showDownloadCompleted(
+        activity: Activity,
+        message: String,
+        promptBar: ShellWebPromptBar? = null
+    ) {
         if (activity.isFinishing || activity.isDestroyed) return
-        show(activity, message)
+        show(activity, message, promptBar)
     }
 
-    private fun show(activity: Activity, message: String) {
+    private fun show(
+        activity: Activity,
+        message: String,
+        promptBar: ShellWebPromptBar?
+    ) {
         val openDownloads = {
             if (!activity.isFinishing && !activity.isDestroyed) {
                 activity.startActivity(DownloadsActivity.createIntent(activity))
             }
         }
-        if (activity is FloatingPromptHost) {
-            activity.showFloatingPrompt(
+        if (promptBar != null) {
+            promptBar.show(
                 iconRes = R.drawable.ic_sym_download,
                 message = message,
                 actionLabel = activity.getString(R.string.download_snackbar_view),

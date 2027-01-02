@@ -132,13 +132,7 @@ class BridgeTokenRegistry(
     private fun generateRandom128BitHex(): String {
         val bytes = ByteArray(TOKEN_BYTES)
         secureRandom.nextBytes(bytes)
-        val hexChars = CharArray(bytes.size * 2)
-        for (i in bytes.indices) {
-            val v = bytes[i].toInt() and 0xFF
-            hexChars[i * 2] = HEX_DIGITS[v ushr 4]
-            hexChars[i * 2 + 1] = HEX_DIGITS[v and 0x0F]
-        }
-        return String(hexChars)
+        return bytes.toHexString()
     }
 
     companion object {
@@ -146,6 +140,5 @@ class BridgeTokenRegistry(
         const val TOKEN_HEX_LENGTH = TOKEN_BYTES * 2
         const val ORIGIN_PREDICATE_SCOPED = "predicate:*"
         private const val INTERNAL_ORIGIN_DENY = "https://appassets.androidplatform.net"
-        private val HEX_DIGITS = "0123456789abcdef".toCharArray()
     }
 }

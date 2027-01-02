@@ -307,6 +307,21 @@ class TabManager(
         )
     }
 
+    private sealed interface ConfigRestoreSlot {
+        val id: String
+        val lastVisitedAt: Long
+
+        data class Normal(val record: TabRecord) : ConfigRestoreSlot {
+            override val id: String get() = record.id
+            override val lastVisitedAt: Long get() = record.lastVisitedAt
+        }
+
+        data class Incognito(val snapshot: IncognitoTabSnapshot) : ConfigRestoreSlot {
+            override val id: String get() = snapshot.id
+            override val lastVisitedAt: Long get() = snapshot.lastVisitedAt
+        }
+    }
+
     /**
      * Restores exact in-memory tab list (both normal and incognito) across `recreate()`
      * without resurrecting stale un-restored Room rows from an earlier session.
@@ -314,31 +329,31 @@ class TabManager(
     fun restoreSessionFromConfigChange(snapshot: SessionTransferSnapshot) {
         records.clear()
         tabIncognitoSnapshot.clear()
-        val combined = ArrayList<Triple<String, Long, Any>>(
+        val combined = ArrayList<ConfigRestoreSlot>(
             snapshot.normalTabs.size + snapshot.incognitoTabs.size
         )
         snapshot.normalTabs.forEach { rec ->
-            combined += Triple(rec.id, rec.lastVisitedAt, rec)
+            combined += ConfigRestoreSlot.Normal(rec)
         }
         snapshot.incognitoTabs.forEach { snap ->
-            combined += Triple(snap.id, snap.lastVisitedAt, snap)
+            combined += ConfigRestoreSlot.Incognito(snap)
         }
         val kept = if (combined.size > maxTabCount) {
             combined.sortedWith(
-                compareByDescending<Triple<String, Long, Any>> { it.first == snapshot.activeTabId }
-                    .thenByDescending { it.second }
+                compareByDescending<ConfigRestoreSlot> { it.id == snapshot.activeTabId }
+                    .thenByDescending { it.lastVisitedAt }
             ).take(maxTabCount)
         } else {
             combined
         }
         val keptIncognito = ArrayList<IncognitoTabSnapshot>()
-        kept.forEach { (_, _, payload) ->
-            when (payload) {
-                is TabRecord -> {
-                    records += payload.copy(isFrozen = true)
-                    tabIncognitoSnapshot[payload.id] = false
+        kept.forEach { slot ->
+            when (slot) {
+                is ConfigRestoreSlot.Normal -> {
+                    records += slot.record.copy(isFrozen = true)
+                    tabIncognitoSnapshot[slot.record.id] = false
                 }
-                is IncognitoTabSnapshot -> keptIncognito += payload
+                is ConfigRestoreSlot.Incognito -> keptIncognito += slot.snapshot
             }
         }
         restoreIncognitoTabs(keptIncognito)

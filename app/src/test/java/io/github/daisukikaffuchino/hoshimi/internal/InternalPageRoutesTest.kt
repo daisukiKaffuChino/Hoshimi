@@ -37,6 +37,12 @@ class InternalPageRoutesTest {
             "https://offline.example.com/path?a=1&b=2",
             InternalPageRoutes.toDisplayUrl(errUrl)
         )
+        assertEquals(
+            InternalPageRoutes.VIRTUAL_ERROR,
+            InternalPageRoutes.toDisplayUrl(InternalPageRoutes.ERROR_ASSET_URL)
+        )
+        val otherAsset = "https://appassets.androidplatform.net/hoshimi/home_icon.svg"
+        assertEquals(otherAsset, InternalPageRoutes.toDisplayUrl(otherAsset))
         assertEquals("https://kotlinlang.org", InternalPageRoutes.toDisplayUrl("https://kotlinlang.org"))
     }
 

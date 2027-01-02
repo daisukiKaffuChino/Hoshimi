@@ -1,8 +1,8 @@
 package io.github.daisukikaffuchino.hoshimi.userscript
 
 import android.webkit.JavascriptInterface
-import io.github.daisukikaffuchino.hoshimi.bridge.BridgeGrant
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeTokenRegistry
+import io.github.daisukikaffuchino.hoshimi.shell.ShellGmBridgeHandler
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,17 +18,6 @@ data class GmXhrRequest(
     val overrideMimeType: String? = null
 )
 
-interface HoshimiGmBridgeListener {
-    fun onGmXmlHttpRequest(grant: BridgeGrant, request: GmXhrRequest)
-    fun onGmXmlHttpRequestAbort(grant: BridgeGrant, requestId: String)
-    fun onGmDownload(grant: BridgeGrant, url: String, fileName: String, headers: Map<String, String>)
-    fun onGmOpenInTab(grant: BridgeGrant, url: String, active: Boolean)
-    fun onGmSetClipboard(grant: BridgeGrant, text: String)
-    fun onGmNotification(grant: BridgeGrant, title: String, text: String)
-    fun onGmRegisterMenuCommand(grant: BridgeGrant, commandId: String, caption: String)
-    fun onGmUnregisterMenuCommand(grant: BridgeGrant, commandId: String)
-}
-
 /**
  * Native GM_* JS Bridge exposed as `window.__hoshimiGmNative`.
  *
@@ -40,7 +29,7 @@ interface HoshimiGmBridgeListener {
 class HoshimiGmBridge(
     private val tokenRegistry: BridgeTokenRegistry,
     private val userScriptManager: UserScriptManager,
-    private val listener: HoshimiGmBridgeListener,
+    private val handler: ShellGmBridgeHandler,
     private val tabOriginProvider: (tabId: String) -> String?
 ) {
     @JavascriptInterface
@@ -164,7 +153,7 @@ class HoshimiGmBridge(
                 } else {
                     params.optString("overrideMimeType").takeIf { it.isNotBlank() }
                 }
-                listener.onGmXmlHttpRequest(
+                handler.onGmXmlHttpRequest(
                     grant,
                     GmXhrRequest(
                         requestId = reqId,
@@ -182,7 +171,7 @@ class HoshimiGmBridge(
 
             "xmlhttpRequestAbort" -> {
                 val reqId = params.optString("requestId", "")
-                if (reqId.isNotEmpty()) listener.onGmXmlHttpRequestAbort(grant, reqId)
+                if (reqId.isNotEmpty()) handler.onGmXmlHttpRequestAbort(grant, reqId)
             }
 
             "download" -> {
@@ -197,22 +186,22 @@ class HoshimiGmBridge(
                     }
                 }
                 if (url.isNotEmpty()) {
-                    listener.onGmDownload(grant, url, name, headersMap)
+                    handler.onGmDownload(grant, url, name, headersMap)
                 }
             }
 
             "openInTab" -> {
                 val url = params.optString("url", "")
                 val active = params.optBoolean("active", true)
-                if (url.isNotEmpty()) listener.onGmOpenInTab(grant, url, active)
+                if (url.isNotEmpty()) handler.onGmOpenInTab(grant, url, active)
             }
 
             "setClipboard" -> {
-                listener.onGmSetClipboard(grant, params.optString("text", ""))
+                handler.onGmSetClipboard(grant, params.optString("text", ""))
             }
 
             "notification" -> {
-                listener.onGmNotification(
+                handler.onGmNotification(
                     grant,
                     params.optString("title", "Hoshimi"),
                     params.optString("text", "")
@@ -223,14 +212,14 @@ class HoshimiGmBridge(
                 val cmdId = params.optString("commandId", "")
                 val caption = params.optString("caption", "")
                 if (cmdId.isNotEmpty() && caption.isNotEmpty()) {
-                    listener.onGmRegisterMenuCommand(grant, cmdId, caption)
+                    handler.onGmRegisterMenuCommand(grant, cmdId, caption)
                 }
             }
 
             "unregisterMenuCommand" -> {
                 val cmdId = params.optString("commandId", "")
                 if (cmdId.isNotEmpty()) {
-                    listener.onGmUnregisterMenuCommand(grant, cmdId)
+                    handler.onGmUnregisterMenuCommand(grant, cmdId)
                 }
             }
         }

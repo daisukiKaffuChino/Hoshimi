@@ -6,14 +6,15 @@ import android.graphics.BitmapFactory
 import android.util.LruCache
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+import io.github.daisukikaffuchino.hoshimi.util.readBoundedBytesOrNull
+import io.github.daisukikaffuchino.hoshimi.util.sha256Hex
+import io.github.daisukikaffuchino.hoshimi.util.writeAtomicBytes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -47,18 +48,12 @@ class FaviconDiskStore(
         val normalized = normalizeHost(host) ?: return null
         if (bytes.isEmpty() || bytes.size > maxDiskBytes) return null
         val target = fileForHost(normalized)
-        val tmp = File(cacheDir, "${target.name}.tmp")
         return try {
-            FileOutputStream(tmp).use { it.write(bytes) }
-            if (!tmp.renameTo(target)) {
-                tmp.copyTo(target, overwrite = true)
-                tmp.delete()
-            }
+            target.writeAtomicBytes(bytes)
             target.setLastModified(timestampMs)
             evictIfNeeded(protectedFileName = target.name)
             target
         } catch (_: Throwable) {
-            runCatching { tmp.delete() }
             null
         }
     }
@@ -113,15 +108,7 @@ class FaviconDiskStore(
             return host.takeIf { it.isNotEmpty() && !it.contains(" ") }
         }
 
-        fun hashHost(normalizedHost: String): String {
-            val digest = MessageDigest.getInstance("SHA-256")
-                .digest(normalizedHost.toByteArray(Charsets.UTF_8))
-            val hex = StringBuilder(digest.size * 2)
-            for (b in digest) {
-                hex.append("%02x".format(b.toInt() and 0xFF))
-            }
-            return hex.toString()
-        }
+        fun hashHost(normalizedHost: String): String = normalizedHost.sha256Hex()
     }
 }
 
@@ -191,7 +178,7 @@ class FaviconCache @Inject constructor(
                 val request = Request.Builder().url(faviconUrl).build()
                 okHttpClient.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@use null
-                    val bytes = readBoundedBytes(response.body.byteStream(), MAX_SINGLE_ICON_BYTES)
+                    val bytes = response.body.byteStream().readBoundedBytesOrNull(MAX_SINGLE_ICON_BYTES)
                         ?: return@use null
                     if (bytes.isEmpty()) return@use null
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -212,20 +199,6 @@ class FaviconCache @Inject constructor(
                 }
             }.getOrNull()
         }
-    }
-
-    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray? {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(8 * 1024)
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxBytes) return null
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
     }
 
     companion object {

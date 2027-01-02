@@ -734,7 +734,7 @@ class ShellDialogsCoordinator(
                     mimeType = mimeHint.ifBlank { null },
                     headers = mapOf("Referer" to currentPageUrlProvider()).filterValues { it.isHttpOrHttpsUrl() }
                 )
-                DownloadSnackbarHelper.showDownloadStarted(activity, fileName)
+                DownloadSnackbarHelper.showDownloadStarted(activity, fileName, promptBar)
             }
         }
 
@@ -1252,7 +1252,7 @@ class ShellDialogsCoordinator(
                             mimeType = mimeType.ifBlank { null },
                             headers = headers
                         )
-                        DownloadSnackbarHelper.showDownloadStarted(activity, chosenName)
+                        DownloadSnackbarHelper.showDownloadStarted(activity, chosenName, promptBar)
                     }
                 } else {
                     val chosenApp = externalApps[selectedDownloaderIdx - 1]

@@ -117,7 +117,7 @@ object WebPageInjectedScripts {
             append("function _reportAnchor(a){if(!a||typeof a.getAttribute!=='function')return;var name=a.getAttribute('download');if(!name)return;name=String(name).trim();if(!name||name==='undefined'||name==='null')return;var href=a.href||'';if(!href||href.length>1048576)return;try{bridge.send(tok,JSON.stringify({id:'',action:'page.downloadHint',params:{url:href,name:name}}));}catch(_){}}")
             append("document.addEventListener('click',function(ev){var t=ev&&ev.target;if(!t||typeof t.closest!=='function')return;var a=t.closest('a[download]');if(a)_reportAnchor(a);},true);")
             append("try{var ap=window.HTMLAnchorElement&&window.HTMLAnchorElement.prototype;if(ap&&typeof ap.click==='function'){var _origClick=ap.click;ap.click=function(){try{_reportAnchor(this);}catch(_){}return _origClick.apply(this,arguments);};}}catch(_){}")
-            // 3. Enforce per-site clipboard write policy (allow / ask / block) via private closure state
+            // 3. Enforce per-site clipboard write policy (allow / ask / block) through private closure state
             append("var MAX_CLIP=65536;")
             append("function _clipMode(){return(_clipModeVal==='allow'||_clipModeVal==='block'||_clipModeVal==='ask')?_clipModeVal:'ask';}")
             append("function _sendClip(text){if(typeof text!=='string'||!text)return;var clipped=text.length>MAX_CLIP?text.slice(0,MAX_CLIP):text;try{bridge.send(tok,JSON.stringify({id:'',action:'page.clipboardWrite',params:{text:clipped}}));}catch(_){}}")

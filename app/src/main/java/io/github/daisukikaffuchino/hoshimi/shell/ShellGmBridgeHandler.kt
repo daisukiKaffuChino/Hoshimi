@@ -16,8 +16,6 @@ import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.daisukikaffuchino.hoshimi.HoshimiApplication
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeGrant
-import io.github.daisukikaffuchino.hoshimi.userscript.GmXhrRequest
-import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridgeListener
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
@@ -26,10 +24,12 @@ import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.userscript.GmGrantFlags
+import io.github.daisukikaffuchino.hoshimi.userscript.GmXhrRequest
 import io.github.daisukikaffuchino.hoshimi.userscript.ParsedUserScript
 import io.github.daisukikaffuchino.hoshimi.userscript.RegisteredMenuCommand
 import io.github.daisukikaffuchino.hoshimi.userscript.ScriptRunAt
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
+import io.github.daisukikaffuchino.hoshimi.util.readBoundedBytesOrThrow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -39,7 +39,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.InterruptedIOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -55,13 +54,14 @@ class ShellGmBridgeHandler(
     private val downloadCoordinator: DownloadCoordinator,
     private val tabManagerProvider: () -> TabManager,
     private val globalSettingsProvider: () -> BrowserSettingsSnapshot,
-    private val onSyncActiveTabChrome: () -> Unit
-) : HoshimiGmBridgeListener {
+    private val onSyncActiveTabChrome: () -> Unit,
+    private val promptBar: ShellWebPromptBar? = null
+) {
 
     private val activeGmXhrCalls = ConcurrentHashMap<String, Call>()
 
     @SuppressLint("RequiresFeature")
-    override fun onGmXmlHttpRequest(grant: BridgeGrant, request: GmXhrRequest) {
+    fun onGmXmlHttpRequest(grant: BridgeGrant, request: GmXhrRequest) {
         val tabManager = tabManagerProvider()
         val needsCookie = !request.anonymous &&
             request.headers.keys.none { it.equals("Cookie", ignoreCase = true) } &&
@@ -143,20 +143,10 @@ class ShellGmBridgeHandler(
                 activeGmXhrCalls[callKey] = call
 
                 call.execute().use { response ->
-                    val rawOut = ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0
-                    val stream = response.body.byteStream()
-                    while (true) {
-                        val n = stream.read(buf)
-                        if (n <= 0) break
-                        total += n
-                        if (total > MAX_GM_XHR_BYTES) {
-                            throw IllegalStateException("Response exceeds 16 MB limit")
-                        }
-                        rawOut.write(buf, 0, n)
-                    }
-                    val rawBytes = rawOut.toByteArray()
+                    val rawBytes = response.body.byteStream().readBoundedBytesOrThrow(
+                        MAX_GM_XHR_BYTES,
+                        "Response exceeds 16 MB limit"
+                    )
                     val detectedMime = request.overrideMimeType
                         ?: response.header("Content-Type")?.substringBefore(';')?.trim()
                         ?: "text/plain"
@@ -215,11 +205,11 @@ class ShellGmBridgeHandler(
         }
     }
 
-    override fun onGmXmlHttpRequestAbort(grant: BridgeGrant, requestId: String) {
+    fun onGmXmlHttpRequestAbort(grant: BridgeGrant, requestId: String) {
         activeGmXhrCalls.remove("${grant.token}:$requestId")?.cancel()
     }
 
-    override fun onGmDownload(
+    fun onGmDownload(
         grant: BridgeGrant,
         url: String,
         fileName: String,
@@ -228,11 +218,11 @@ class ShellGmBridgeHandler(
         activity.lifecycleScope.launch {
             val resolvedName = fileName.ifBlank { ChunkPlanner.resolveFileName(url, null, null) }
             downloadCoordinator.enqueue(url = url, suggestedName = resolvedName, headers = headers)
-            DownloadSnackbarHelper.showDownloadStarted(activity, resolvedName)
+            DownloadSnackbarHelper.showDownloadStarted(activity, resolvedName, promptBar)
         }
     }
 
-    override fun onGmOpenInTab(grant: BridgeGrant, url: String, active: Boolean) {
+    fun onGmOpenInTab(grant: BridgeGrant, url: String, active: Boolean) {
         activity.runOnUiThread {
             val resolved = NavigationInputResolver.resolveUserInput(
                 url,
@@ -252,7 +242,7 @@ class ShellGmBridgeHandler(
         }
     }
 
-    override fun onGmSetClipboard(grant: BridgeGrant, text: String) {
+    fun onGmSetClipboard(grant: BridgeGrant, text: String) {
         activity.runOnUiThread {
             val clipboard = activity.getSystemService(ClipboardManager::class.java)
             clipboard?.setPrimaryClip(ClipData.newPlainText("Hoshimi UserScript", text))
@@ -260,7 +250,7 @@ class ShellGmBridgeHandler(
         }
     }
 
-    override fun onGmNotification(grant: BridgeGrant, title: String, text: String) {
+    fun onGmNotification(grant: BridgeGrant, title: String, text: String) {
         activity.runOnUiThread {
             val notification = NotificationCompat.Builder(activity, HoshimiApplication.CHANNEL_ALERTS)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -275,7 +265,7 @@ class ShellGmBridgeHandler(
         }
     }
 
-    override fun onGmRegisterMenuCommand(grant: BridgeGrant, commandId: String, caption: String) {
+    fun onGmRegisterMenuCommand(grant: BridgeGrant, commandId: String, caption: String) {
         val scriptId = grant.scriptId ?: return
         val scriptName = userScriptManager.findLoadedScript(scriptId)?.entity?.name ?: "UserScript"
         userScriptManager.registerMenuCommand(
@@ -291,7 +281,7 @@ class ShellGmBridgeHandler(
         )
     }
 
-    override fun onGmUnregisterMenuCommand(grant: BridgeGrant, commandId: String) {
+    fun onGmUnregisterMenuCommand(grant: BridgeGrant, commandId: String) {
         userScriptManager.unregisterMenuCommand(grant.tabId, commandId)
     }
 

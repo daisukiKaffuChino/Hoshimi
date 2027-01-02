@@ -1,6 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.userscript
 
-import java.security.MessageDigest
+import io.github.daisukikaffuchino.hoshimi.util.sha256Hex
 
 object GmGrantFlags {
     const val GET_VALUE: Long = 1L shl 0
@@ -286,15 +286,8 @@ object UserScriptHeaderParser {
         )
     }
 
-    fun computeScriptId(namespace: String, name: String): String {
-        val digest = MessageDigest.getInstance("SHA-256")
-            .digest("$namespace\n$name".toByteArray(Charsets.UTF_8))
-        val hex = StringBuilder(24)
-        for (i in 0 until 12) {
-            hex.append("%02x".format(digest[i].toInt() and 0xFF))
-        }
-        return "us_$hex"
-    }
+    fun computeScriptId(namespace: String, name: String): String =
+        "us_${"$namespace\n$name".sha256Hex().take(24)}"
 }
 
 /**

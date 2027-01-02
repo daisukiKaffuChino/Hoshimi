@@ -27,12 +27,10 @@ import io.github.daisukikaffuchino.hoshimi.settings.SettingsHostNavigator
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
 import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
+import io.github.daisukikaffuchino.hoshimi.util.readBoundedUtf8OrThrow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -140,7 +138,7 @@ class BackupRestoreFragment : Fragment() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val input = requireNotNull(resolver.openInputStream(uri)) { "Cannot open stream" }
-                    val html = input.use { readUtf8Bounded(it, MAX_IMPORT_BYTES) }
+                    val html = input.use { it.readBoundedUtf8OrThrow(MAX_IMPORT_BYTES) }
                     val parsed = BookmarkHtmlConverter.parseFromHtml(html)
                     parsed.folders.forEach { bookmarkDao.upsertFolder(it) }
                     parsed.items.forEach { bookmarkDao.upsertItem(it) }
@@ -202,7 +200,7 @@ class BackupRestoreFragment : Fragment() {
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val input = requireNotNull(resolver.openInputStream(uri)) { "Cannot open stream" }
-                    val csv = input.use { readUtf8Bounded(it, MAX_IMPORT_BYTES) }
+                    val csv = input.use { it.readBoundedUtf8OrThrow(MAX_IMPORT_BYTES) }
                     val records = PasswordCsvConverter.parseFromCsv(csv)
                     for (r in records) {
                         passwordVaultRepository.saveCredential(
@@ -520,22 +518,6 @@ class BackupRestoreFragment : Fragment() {
                 )
             )
         )
-    }
-
-    private fun readUtf8Bounded(input: InputStream, maxBytes: Int): String {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxBytes) {
-                throw IOException("Input exceeds max size ($maxBytes bytes)")
-            }
-            out.write(buf, 0, n)
-        }
-        return out.toString(Charsets.UTF_8.name())
     }
 
     private fun authenticateThenExportPasswordsCsv(defaultFileName: String) {

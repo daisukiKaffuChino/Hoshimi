@@ -10,7 +10,7 @@ import java.io.File
 object PdfUriSecurityPolicy {
 
     /**
-     * Resolves [rawFilePath] via [File.getCanonicalPath] and checks whether it points inside
+     * Resolves [rawFilePath] using [File.getCanonicalPath] and checks whether it points inside
      * any private app directory, multi-user Android data alias, or virtual kernel filesystem.
      * Fails closed (`true` = blocked) on blank or non-canonicalizable paths.
      */

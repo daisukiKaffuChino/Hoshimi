@@ -18,21 +18,6 @@ import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 
 /**
- * Host contract allowing helpers outside `shell` (such as [io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper])
- * to display transient notices inside the unified floating bottom pill.
- */
-interface FloatingPromptHost {
-    fun showFloatingPrompt(
-        @DrawableRes iconRes: Int,
-        message: CharSequence,
-        actionLabel: CharSequence,
-        durationMs: Long = ShellWebPromptBar.DEFAULT_DURATION_MS,
-        onAction: () -> Unit,
-        onActionLongClick: (() -> Unit)? = null
-    )
-}
-
-/**
  * Lightweight, non-blocking floating pill bar anchored above the bottom toolbar for transient
  * web prompts (external app launch, cross-origin redirect, clipboard confirmation, and downloads).
  * Automatically dismisses after [DEFAULT_DURATION_MS] without interrupting page scrolling.

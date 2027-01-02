@@ -17,6 +17,7 @@ object InternalPageRoutes {
     const val ERROR_ASSET_URL = "${INTERNAL_URL_PREFIX}error.html"
 
     const val VIRTUAL_HOME = "hoshimi://home"
+    /** Shortcut scheme routed directly to native [io.github.daisukikaffuchino.hoshimi.library.LibraryActivity] by `TrampolineActivity`. */
     const val VIRTUAL_BOOKMARKS = "hoshimi://bookmarks"
     const val VIRTUAL_ERROR = "hoshimi://error"
 
@@ -60,10 +61,7 @@ object InternalPageRoutes {
             withoutQuery.equals(ERROR_ASSET_URL, ignoreCase = true) -> {
                 extractQueryParam(actualUrl, "url")?.takeIf { it.isNotBlank() } ?: VIRTUAL_ERROR
             }
-            else -> {
-                val relative = withoutQuery.removePrefix(INTERNAL_URL_PREFIX).removeSuffix(".html")
-                "hoshimi://$relative"
-            }
+            else -> actualUrl
         }
     }
 

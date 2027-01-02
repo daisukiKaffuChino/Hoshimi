@@ -5,8 +5,9 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.UserScriptDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
-import kotlinx.coroutines.CoroutineScope
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
+import io.github.daisukikaffuchino.hoshimi.util.readBoundedBytesOrNull
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
@@ -295,7 +296,7 @@ class UserScriptManager @Inject constructor(
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
-                val bytes = readBoundedBytes(resp.body.byteStream(), MAX_DEP_BYTES) ?: return@use null
+                val bytes = resp.body.byteStream().readBoundedBytesOrNull(MAX_DEP_BYTES) ?: return@use null
                 String(bytes, Charsets.UTF_8)
             }
         }.getOrNull() ?: return@withContext null
@@ -528,7 +529,7 @@ class UserScriptManager @Inject constructor(
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use false
-                val bytes = readBoundedBytes(resp.body.byteStream(), MAX_DEP_BYTES) ?: return@use false
+                val bytes = resp.body.byteStream().readBoundedBytesOrNull(MAX_DEP_BYTES) ?: return@use false
                 storage.writeCachedDependency(url, bytes)
                 true
             }
@@ -567,27 +568,13 @@ class UserScriptManager @Inject constructor(
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) {
-                    val bytes = readBoundedBytes(resp.body.byteStream(), MAX_DEP_BYTES)
-                    if (bytes != null) {
-                        storage.writeCachedDependency(url, bytes)
-                    }
+                val bytes = resp.body.byteStream().readBoundedBytesOrNull(MAX_DEP_BYTES)
+                if (bytes != null) {
+                    storage.writeCachedDependency(url, bytes)
+                }
                 }
             }
         }
-    }
-
-    private fun readBoundedBytes(input: java.io.InputStream, maxBytes: Int): ByteArray? {
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxBytes) return null
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
     }
 
     private fun encodeStringList(list: List<String>): String? =

@@ -3,8 +3,10 @@ package io.github.daisukikaffuchino.hoshimi.userscript
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.ScriptVariableEntity
+import io.github.daisukikaffuchino.hoshimi.util.sha256Hex
+import io.github.daisukikaffuchino.hoshimi.util.writeAtomicBytes
+import io.github.daisukikaffuchino.hoshimi.util.writeAtomicUtf8
 import java.io.File
-import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -22,9 +24,8 @@ class UserScriptStorage @Inject constructor(
     private val depsDir = File(context.filesDir, "script_deps")
 
     fun writeScriptSource(scriptId: String, source: String): String {
-        if (!scriptsDir.exists()) scriptsDir.mkdirs()
         val target = File(scriptsDir, "${sanitize(scriptId)}.user.js")
-        writeAtomicText(target, source)
+        target.writeAtomicUtf8(source)
         return target.absolutePath
     }
 
@@ -51,8 +52,7 @@ class UserScriptStorage @Inject constructor(
             if (spillFile.exists()) runCatching { spillFile.delete() }
             value to null
         } else {
-            if (!varsDir.exists()) varsDir.mkdirs()
-            writeAtomicText(spillFile, value)
+            spillFile.writeAtomicUtf8(value)
             null to spillFile.absolutePath
         }
     }
@@ -75,14 +75,8 @@ class UserScriptStorage @Inject constructor(
     }
 
     fun writeCachedDependency(url: String, bytes: ByteArray): File {
-        if (!depsDir.exists()) depsDir.mkdirs()
         val target = dependencyFile(url)
-        val tmp = File(depsDir, "${target.name}.tmp")
-        tmp.writeBytes(bytes)
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
-        }
+        target.writeAtomicBytes(bytes)
         return target
     }
 
@@ -97,27 +91,11 @@ class UserScriptStorage @Inject constructor(
     }
 
     private fun variableSpillFile(scriptId: String, name: String): File =
-        File(varsDir, "${sha256("$scriptId\u0000$name")}.val")
+        File(varsDir, "${"$scriptId\u0000$name".sha256Hex()}.val")
 
     private fun dependencyFile(url: String): File =
-        File(depsDir, sha256(url))
-
-    private fun writeAtomicText(target: File, text: String) {
-        val tmp = File(target.parentFile, "${target.name}.tmp")
-        tmp.writeText(text, Charsets.UTF_8)
-        if (!tmp.renameTo(target)) {
-            tmp.copyTo(target, overwrite = true)
-            tmp.delete()
-        }
-    }
+        File(depsDir, url.sha256Hex())
 
     private fun sanitize(value: String): String =
         value.replace(Regex("[^a-zA-Z0-9_-]"), "_")
-
-    private fun sha256(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        val sb = StringBuilder(digest.size * 2)
-        for (b in digest) sb.append("%02x".format(b.toInt() and 0xFF))
-        return sb.toString()
-    }
 }

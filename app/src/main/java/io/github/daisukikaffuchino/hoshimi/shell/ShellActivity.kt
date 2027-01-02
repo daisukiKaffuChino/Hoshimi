@@ -1,31 +1,17 @@
 package io.github.daisukikaffuchino.hoshimi.shell
 
 import android.annotation.SuppressLint
-import android.app.NotificationManager
 import android.app.PictureInPictureParams
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
-import android.graphics.Typeface
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
-import android.net.http.SslCertificate
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
-import android.text.Editable
-import android.text.InputType
-import android.text.SpannableString
-import android.text.Spanned
-import android.text.TextWatcher
-import android.text.format.Formatter
-import android.text.style.ForegroundColorSpan
-import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -39,52 +25,30 @@ import android.webkit.JsResult
 import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
-import android.webkit.WebViewClient
-import android.widget.EditText
 import android.widget.FrameLayout
-import android.widget.ImageButton
 import android.widget.ImageView
-import android.widget.LinearLayout
 import android.widget.PopupMenu
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import com.google.android.material.materialswitch.MaterialSwitch
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
-import com.google.android.material.snackbar.Snackbar
-import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
-import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
-import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
-import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
-import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
-import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
-import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
-import io.github.daisukikaffuchino.hoshimi.video.FullscreenVideoOverlayView
-import io.github.daisukikaffuchino.hoshimi.video.VideoPlaybackBridge
-import androidx.biometric.BiometricManager
-import androidx.biometric.BiometricPrompt
-import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
-import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
-import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
-import io.github.daisukikaffuchino.hoshimi.ui.isNightModeActive
-import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.FragmentActivity
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.GridLayoutManager
-import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.google.android.material.snackbar.Snackbar
 import dagger.hilt.android.AndroidEntryPoint
 import io.github.daisukikaffuchino.hoshimi.BuildConfig
 import io.github.daisukikaffuchino.hoshimi.HoshimiApplication
@@ -93,31 +57,26 @@ import io.github.daisukikaffuchino.hoshimi.adblock.AdBlockManager
 import io.github.daisukikaffuchino.hoshimi.ai.AiAssistantActivity
 import io.github.daisukikaffuchino.hoshimi.bridge.BookmarkSnapshotItem
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeBootstrapScript
-import io.github.daisukikaffuchino.hoshimi.bridge.BridgeGrant
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeMemorySnapshot
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeMemoryStore
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgePermissions
 import io.github.daisukikaffuchino.hoshimi.bridge.BridgeTokenRegistry
-import io.github.daisukikaffuchino.hoshimi.bridge.HoshimiBridgeListener
 import io.github.daisukikaffuchino.hoshimi.bridge.HoshimiJsBridge
 import io.github.daisukikaffuchino.hoshimi.cache.FaviconCache
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.BookmarkDao
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.HistoryDao
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.TabDao
-import io.github.daisukikaffuchino.hoshimi.data.db.entity.BookmarkFolderEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.BookmarkItemEntity
-import io.github.daisukikaffuchino.hoshimi.data.db.entity.PasswordEntryEntity
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.TabEntity
 import io.github.daisukikaffuchino.hoshimi.data.model.SiteConfig
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityShellBinding
-import io.github.daisukikaffuchino.hoshimi.databinding.DialogBookmarkEditorBinding
-import io.github.daisukikaffuchino.hoshimi.databinding.DialogTranslatePageBinding
 import io.github.daisukikaffuchino.hoshimi.download.BlobDownloadController
 import io.github.daisukikaffuchino.hoshimi.download.ChunkPlanner
 import io.github.daisukikaffuchino.hoshimi.download.DownloadCoordinator
 import io.github.daisukikaffuchino.hoshimi.download.DownloadFilenameHintCache
+import io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper
 import io.github.daisukikaffuchino.hoshimi.download.DownloadsActivity
 import io.github.daisukikaffuchino.hoshimi.download.ExternalDownloaderDispatcher
 import io.github.daisukikaffuchino.hoshimi.download.MediaSniffer
@@ -126,14 +85,14 @@ import io.github.daisukikaffuchino.hoshimi.events.BrowserTransientEvent
 import io.github.daisukikaffuchino.hoshimi.gesture.BottomBarSwipeGesture
 import io.github.daisukikaffuchino.hoshimi.internal.InternalAssetHandler
 import io.github.daisukikaffuchino.hoshimi.internal.InternalPageRoutes
-import io.github.daisukikaffuchino.hoshimi.onboarding.OnboardingStore
-import io.github.daisukikaffuchino.hoshimi.onboarding.WelcomeActivity
+import io.github.daisukikaffuchino.hoshimi.library.BookmarkEditorDialog
 import io.github.daisukikaffuchino.hoshimi.library.BookmarkUrlNormalizer
 import io.github.daisukikaffuchino.hoshimi.library.LibraryActivity
 import io.github.daisukikaffuchino.hoshimi.network.NetworkLogStore
 import io.github.daisukikaffuchino.hoshimi.network.ProxyConfig
 import io.github.daisukikaffuchino.hoshimi.network.ProxyManager
-import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
+import io.github.daisukikaffuchino.hoshimi.onboarding.OnboardingStore
+import io.github.daisukikaffuchino.hoshimi.onboarding.WelcomeActivity
 import io.github.daisukikaffuchino.hoshimi.pass.PasswordVaultRepository
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudService
 import io.github.daisukikaffuchino.hoshimi.read.ReadAloudUiState
@@ -142,44 +101,42 @@ import io.github.daisukikaffuchino.hoshimi.routing.NavigationInputResolver
 import io.github.daisukikaffuchino.hoshimi.routing.SearchShortcutResolver
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
 import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
-import io.github.daisukikaffuchino.hoshimi.routing.UrlHighlightFormatter
-import io.github.daisukikaffuchino.hoshimi.scanner.QrCodeGenerator
 import io.github.daisukikaffuchino.hoshimi.scanner.ScannerActivity
-import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestion
-import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionAdapter
-import io.github.daisukikaffuchino.hoshimi.search.OmniboxSuggestionKind
 import io.github.daisukikaffuchino.hoshimi.search.SearchHistoryStore
 import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionParser
 import io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionService
+import io.github.daisukikaffuchino.hoshimi.settings.AppNightModeHelper
 import io.github.daisukikaffuchino.hoshimi.settings.BrowserDataCleaner
 import io.github.daisukikaffuchino.hoshimi.settings.SettingsActivity
 import io.github.daisukikaffuchino.hoshimi.shortcut.WebShortcutHelper
 import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
-import io.github.daisukikaffuchino.hoshimi.databinding.DialogDownloadConfirmBinding
 import io.github.daisukikaffuchino.hoshimi.tabs.IncognitoSessionTransfer
 import io.github.daisukikaffuchino.hoshimi.tabs.SystemBackTabAction
 import io.github.daisukikaffuchino.hoshimi.tabs.TabBackNavigationPolicy
 import io.github.daisukikaffuchino.hoshimi.tabs.TabListAdapter
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManager
 import io.github.daisukikaffuchino.hoshimi.tabs.TabManagerUiState
+import io.github.daisukikaffuchino.hoshimi.tabs.TabRecord
 import io.github.daisukikaffuchino.hoshimi.tabs.TabRowItem
 import io.github.daisukikaffuchino.hoshimi.tabs.TabStateStorage
 import io.github.daisukikaffuchino.hoshimi.tabs.ToolbarBackAction
-import io.github.daisukikaffuchino.hoshimi.tools.ImageSearchEngine
 import io.github.daisukikaffuchino.hoshimi.tools.PageToolsController
 import io.github.daisukikaffuchino.hoshimi.tools.WebImageToolsHelper
 import io.github.daisukikaffuchino.hoshimi.tools.WebPageTranslator
-import io.github.daisukikaffuchino.hoshimi.userscript.GmGrantFlags
-import io.github.daisukikaffuchino.hoshimi.userscript.GmXhrRequest
+import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
+import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch
+import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
+import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import io.github.daisukikaffuchino.hoshimi.ui.isNightModeActive
+import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
 import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridge
-import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridgeListener
-import io.github.daisukikaffuchino.hoshimi.userscript.ParsedUserScript
-import io.github.daisukikaffuchino.hoshimi.userscript.RegisteredMenuCommand
-import io.github.daisukikaffuchino.hoshimi.userscript.ScriptRunAt
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptHeaderParser
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptsActivity
+import io.github.daisukikaffuchino.hoshimi.video.FullscreenVideoOverlayView
+import io.github.daisukikaffuchino.hoshimi.video.VideoPlaybackBridge
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiChromeCallbacks
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebChromeClient
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
@@ -187,26 +144,13 @@ import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebViewCallbacks
 import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebViewClient
 import io.github.daisukikaffuchino.hoshimi.webview.RenderRecoveryAction
 import io.github.daisukikaffuchino.hoshimi.webview.SslErrorSessionStore
+import io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper
 import io.github.daisukikaffuchino.hoshimi.webview.WebPageErrorPolicy
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.Call
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
-import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
-import org.json.JSONArray
-import org.json.JSONObject
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /**
@@ -221,9 +165,7 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class ShellActivity : FragmentActivity(),
     HoshimiWebViewCallbacks,
-    HoshimiChromeCallbacks,
-    HoshimiBridgeListener,
-    FloatingPromptHost {
+    HoshimiChromeCallbacks {
 
     @Inject
     lateinit var preferences: BrowserPreferences
@@ -315,9 +257,11 @@ class ShellActivity : FragmentActivity(),
     private lateinit var gmBridgeHandler: ShellGmBridgeHandler
     private lateinit var adMarkingController: ShellAdMarkingController
     private lateinit var omniboxController: ShellOmniboxController
+    private lateinit var incognitoChromeController: ShellIncognitoChromeController
     private lateinit var dialogsCoordinator: ShellDialogsCoordinator
     private lateinit var webPromptBar: ShellWebPromptBar
     private lateinit var webPromptCoordinator: ShellWebPromptCoordinator
+    private lateinit var internalBridgeHandler: ShellInternalBridgeHandler
 
     private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
     private var pendingRuntimePermissionCallback: ((Map<String, Boolean>) -> Unit)? = null
@@ -327,9 +271,6 @@ class ShellActivity : FragmentActivity(),
     private val bridgeMemoryStore = BridgeMemoryStore(
         BridgeMemorySnapshot(appVersion = BuildConfig.VERSION_NAME)
     )
-    private var activeSuggestJob: Job? = null
-    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val blobIoDispatcher = Dispatchers.IO.limitedParallelism(1)
     private var pendingCrashRecoveryTabs: List<TabEntity> = emptyList()
 
     private var globalSettings: BrowserSettingsSnapshot = BrowserSettingsSnapshot()
@@ -355,7 +296,6 @@ class ShellActivity : FragmentActivity(),
     private var lastBackExitPromptAtMs: Long = 0L
     private var exitPromptToast: Toast? = null
     private var isExitingApp: Boolean = false
-    private var lastPagePrintTriggerAtMs: Long = 0L
 
     private val saveMhtSafLauncher = registerForActivityResult(
         ActivityResultContracts.CreateDocument("multipart/related")
@@ -393,7 +333,7 @@ class ShellActivity : FragmentActivity(),
         val callback = pendingFilePathCallback
         pendingFilePathCallback = null
         callback?.onReceiveValue(
-            io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper.extractResultUris(
+            WebFileChooserHelper.extractResultUris(
                 result.resultCode,
                 result.data
             )
@@ -455,6 +395,13 @@ class ShellActivity : FragmentActivity(),
         setContentView(binding.root)
         applyBrowserFullscreenState()
 
+        webPromptBar = ShellWebPromptBar(
+            activity = this,
+            banner = binding.webPromptBanner,
+            iconView = binding.webPromptIcon,
+            messageView = binding.webPromptText,
+            actionButton = binding.webPromptActionButton
+        )
         gmBridgeHandler = ShellGmBridgeHandler(
             activity = this,
             okHttpClient = okHttpClient,
@@ -462,7 +409,8 @@ class ShellActivity : FragmentActivity(),
             downloadCoordinator = downloadCoordinator,
             tabManagerProvider = { tabManager },
             globalSettingsProvider = { globalSettings },
-            onSyncActiveTabChrome = ::syncActiveTabChrome
+            onSyncActiveTabChrome = ::syncActiveTabChrome,
+            promptBar = webPromptBar
         )
         adMarkingController = ShellAdMarkingController(
             activity = this,
@@ -504,12 +452,12 @@ class ShellActivity : FragmentActivity(),
             onSyncActiveTabChrome = ::syncActiveTabChrome,
             onToggleReadMode = ::toggleReadMode
         )
-        webPromptBar = ShellWebPromptBar(
+        incognitoChromeController = ShellIncognitoChromeController(
             activity = this,
-            banner = binding.webPromptBanner,
-            iconView = binding.webPromptIcon,
-            messageView = binding.webPromptText,
-            actionButton = binding.webPromptActionButton
+            binding = binding,
+            omniboxController = omniboxController,
+            adMarkingController = adMarkingController,
+            webPromptBar = webPromptBar
         )
         dialogsCoordinator = ShellDialogsCoordinator(
             activity = this,
@@ -553,6 +501,32 @@ class ShellActivity : FragmentActivity(),
                     cb?.invoke(emptyMap())
                 }
             }
+        )
+        internalBridgeHandler = ShellInternalBridgeHandler(
+            activity = this,
+            preferences = preferences,
+            bookmarkDao = bookmarkDao,
+            searchSuggestionService = searchSuggestionService,
+            bridgeTokenRegistry = bridgeTokenRegistry,
+            bridgeMemoryStore = bridgeMemoryStore,
+            blobDownloadController = blobDownloadController,
+            downloadFilenameHintCache = downloadFilenameHintCache,
+            readModeController = readModeController,
+            omniboxController = omniboxController,
+            adMarkingController = adMarkingController,
+            webPromptCoordinator = webPromptCoordinator,
+            promptBar = webPromptBar,
+            tabManagerProvider = { tabManager },
+            globalSettingsProvider = { globalSettings },
+            onUpdateGlobalSettings = { globalSettings = it },
+            currentPageUrlProvider = ::currentPageUrl,
+            resolvedHomeUrlProvider = ::resolvedHomeUrl,
+            onNavigateTo = ::navigateTo,
+            onRecordSearchHistory = ::maybeRecordSearchHistory,
+            onHideCrashBanner = ::hideCrashBanner,
+            onTriggerPrintOrSavePdf = ::triggerPrintOrSavePdf,
+            onShowBookmarkEditorDialog = ::showBookmarkEditorDialog,
+            onDeleteHomeShortcutWithUndo = ::deleteHomeShortcutWithUndo
         )
 
         setupWindowInsets()
@@ -622,7 +596,7 @@ class ShellActivity : FragmentActivity(),
                 }
                 transfer != null -> {
                     val fallbackTab = (transfer.normalTabs + transfer.incognitoTabs.map {
-                        io.github.daisukikaffuchino.hoshimi.tabs.TabRecord(id = it.id, url = it.url, isIncognito = true, lastVisitedAt = it.lastVisitedAt)
+                        TabRecord(id = it.id, url = it.url, isIncognito = true, lastVisitedAt = it.lastVisitedAt)
                     }).maxByOrNull { it.lastVisitedAt }
                     if (fallbackTab != null && tabManager.hasTab(fallbackTab.id)) {
                         tabManager.activateTab(fallbackTab.id)
@@ -661,26 +635,6 @@ class ShellActivity : FragmentActivity(),
         tabManager.onResume()
         tabManager.syncUserScriptsForLiveTabs()
         tabManager.syncClipboardModeForActiveTab()
-    }
-
-    override fun showFloatingPrompt(
-        iconRes: Int,
-        message: CharSequence,
-        actionLabel: CharSequence,
-        durationMs: Long,
-        onAction: () -> Unit,
-        onActionLongClick: (() -> Unit)?
-    ) {
-        if (::webPromptBar.isInitialized) {
-            webPromptBar.show(
-                iconRes = iconRes,
-                message = message,
-                actionLabel = actionLabel,
-                durationMs = durationMs,
-                onAction = onAction,
-                onActionLongClick = onActionLongClick
-            )
-        }
     }
 
     override fun onPause() {
@@ -894,11 +848,11 @@ class ShellActivity : FragmentActivity(),
     override fun onDestroy() {
         exitPromptToast?.cancel()
         exitPromptToast = null
-        activeSuggestJob?.cancel()
         pendingFilePathCallback?.onReceiveValue(null)
         pendingFilePathCallback = null
         pendingRuntimePermissionCallback?.invoke(emptyMap())
         pendingRuntimePermissionCallback = null
+        if (::internalBridgeHandler.isInitialized) internalBridgeHandler.destroy()
         if (::webPromptCoordinator.isInitialized) webPromptCoordinator.cancelAllActivePrompts()
         if (::omniboxController.isInitialized) omniboxController.destroy()
         if (::dialogsCoordinator.isInitialized) dialogsCoordinator.destroy()
@@ -998,14 +952,14 @@ class ShellActivity : FragmentActivity(),
         val jsBridge = HoshimiJsBridge(
             tokenRegistry = bridgeTokenRegistry,
             memoryStore = bridgeMemoryStore,
-            listener = this,
+            listener = internalBridgeHandler,
             tabOriginProvider = { tabId -> managerRef?.originForTab(tabId) },
             isTabIncognitoProvider = { tabId -> managerRef?.isTabIncognito(tabId) == true }
         )
         val gmBridge = HoshimiGmBridge(
             tokenRegistry = gmTokenRegistry,
             userScriptManager = userScriptManager,
-            listener = gmBridgeHandler,
+            handler = gmBridgeHandler,
             tabOriginProvider = { tabId -> managerRef?.originForTab(tabId) }
         )
         val siteConfigProvider: (String?) -> io.github.daisukikaffuchino.hoshimi.site.EffectiveSiteConfig =
@@ -1207,7 +1161,7 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
-    private fun showTabLongPressMenu(anchor: View, record: io.github.daisukikaffuchino.hoshimi.tabs.TabRecord) {
+    private fun showTabLongPressMenu(anchor: View, record: TabRecord) {
         val tabs = tabManager.uiState.value.tabs
         val idx = tabs.indexOfFirst { it.id == record.id }
         val popup = PopupMenu(this, anchor)
@@ -1357,17 +1311,13 @@ class ShellActivity : FragmentActivity(),
             }
             omniboxController.updateAddressBarIcons(currentPageUrl())
         }
-        binding.addressInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                if (omniboxController.isUpdatingAddressTextProgrammatically) return
-                if (binding.addressInput.hasFocus()) {
-                    omniboxController.updateAddressBarIcons(currentPageUrl())
-                    omniboxController.refreshOmniboxSuggestions(s?.toString().orEmpty())
-                }
+        binding.addressInput.doAfterTextChanged { s ->
+            if (omniboxController.isUpdatingAddressTextProgrammatically) return@doAfterTextChanged
+            if (binding.addressInput.hasFocus()) {
+                omniboxController.updateAddressBarIcons(currentPageUrl())
+                omniboxController.refreshOmniboxSuggestions(s?.toString().orEmpty())
             }
-        })
+        }
 
         binding.menuBookmarkTile.setOnClickListener {
             hideMenuOverlay()
@@ -1700,24 +1650,20 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun setupFindBar() {
-        binding.findQueryInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                val query = s?.toString().orEmpty()
-                val wv = tabManager.activeWebView() ?: return
-                wv.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
-                    val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
-                    binding.findMatchesLabel.text = "$current/$numberOfMatches"
-                }
-                if (query.isEmpty()) {
-                    wv.clearMatches()
-                    binding.findMatchesLabel.text = "0/0"
-                } else {
-                    wv.findAllAsync(query)
-                }
+        binding.findQueryInput.doAfterTextChanged { s ->
+            val query = s?.toString().orEmpty()
+            val wv = tabManager.activeWebView() ?: return@doAfterTextChanged
+            wv.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
+                val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
+                binding.findMatchesLabel.text = "$current/$numberOfMatches"
             }
-        })
+            if (query.isEmpty()) {
+                wv.clearMatches()
+                binding.findMatchesLabel.text = "0/0"
+            } else {
+                wv.findAllAsync(query)
+            }
+        }
         binding.findQueryInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
                 tabManager.activeWebView()?.findNext(true)
@@ -2190,78 +2136,7 @@ class ShellActivity : FragmentActivity(),
         val isIncognito = state.isActiveIncognito
         isIncognitoChromeActive = isIncognito
         isIncognitoMultiProfileSupported = state.incognitoMultiProfileSupported
-        binding.tabCountButton.background = createTabCountDrawable(isIncognito)
-        binding.tabCountButton.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurface
-            )
-        )
-        binding.topBar.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainerLow
-            )
-        )
-        binding.rootContainer.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
-            )
-        )
-        binding.webViewContainer.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
-            )
-        )
-        binding.bottomBar.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainerLow
-            )
-        )
-        binding.bottomBarDivider.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_outline else R.color.md_theme_outlineVariant
-            )
-        )
-        val navIconTint = ColorStateList.valueOf(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
-            )
-        )
-        binding.backButton.imageTintList = navIconTint
-        binding.forwardButton.imageTintList = navIconTint
-        binding.homeButton.imageTintList = navIconTint
-        binding.menuButton.imageTintList = navIconTint
-        binding.addressPill.background = createAddressPillDrawable(isIncognito)
-        omniboxController.updateTopBarMode(currentPageUrl())
-        binding.addressInput.setTextColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
-            )
-        )
-        binding.addressInput.setHintTextColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurfaceVariant
-            )
-        )
-        val actionTint = ColorStateList.valueOf(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurfaceVariant
-            )
-        )
-        binding.addressActionButton.imageTintList = actionTint
-        binding.addressClearButton.imageTintList = actionTint
-        binding.addressGoButton.imageTintList = actionTint
-        applyIncognitoChromeTheme(isIncognito)
-        omniboxController.updateAddressBarIcons(currentPageUrl())
+        incognitoChromeController.applyChromeTheme(isIncognito, currentPageUrl())
         syncSystemBarAppearance()
 
         binding.tabSheetTitle.text = getString(R.string.tabs_sheet_title, state.tabs.size)
@@ -2393,9 +2268,10 @@ class ShellActivity : FragmentActivity(),
                     val fileName = ChunkPlanner.resolveFileName(downloadUrl, null, null)
                     lifecycleScope.launch {
                         downloadCoordinator.enqueue(url = downloadUrl, suggestedName = fileName)
-                        io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper.showDownloadStarted(
+                        DownloadSnackbarHelper.showDownloadStarted(
                             this@ShellActivity,
-                            fileName
+                            fileName,
+                            webPromptBar
                         )
                     }
                     true
@@ -2530,243 +2406,6 @@ class ShellActivity : FragmentActivity(),
             .show()
     }
 
-    private fun applyIncognitoChromeTheme(isIncognito: Boolean) {
-        val fgColor = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
-        )
-        val mutedColor = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurfaceVariant
-        )
-        val outlineColor = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_outline else R.color.md_theme_outlineVariant
-        )
-        val accentLinkColor = if (isIncognito) {
-            ContextCompat.getColor(this, R.color.hoshimi_incognito_link)
-        } else {
-            ThemeAttrColors.primary(this)
-        }
-        val fgTint = ColorStateList.valueOf(fgColor)
-
-        binding.topBarDivider.setBackgroundColor(outlineColor)
-        binding.loadProgressBar.setIndicatorColor(accentLinkColor)
-
-        // Find-in-page bar
-        binding.findBar.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainer
-            )
-        )
-        binding.findQueryInput.background = createAddressPillDrawable(isIncognito)
-        binding.findQueryInput.setTextColor(fgColor)
-        binding.findQueryInput.setHintTextColor(mutedColor)
-        binding.findMatchesLabel.setTextColor(mutedColor)
-        binding.findPrevButton.imageTintList = fgTint
-        binding.findNextButton.imageTintList = fgTint
-        binding.findCloseButton.imageTintList = fgTint
-
-        // Omnibox suggestions dropdown
-        binding.omniboxCard.setCardBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
-            )
-        )
-        omniboxController.setIncognitoStyle(isIncognito)
-        if (::webPromptBar.isInitialized) {
-            webPromptBar.setIncognitoStyle(isIncognito)
-        }
-
-        // Page info dropdown
-        binding.pageInfoCard.setCardBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
-            )
-        )
-        binding.pageInfoTitle.setTextColor(fgColor)
-        binding.pageInfoHistoryButton.imageTintList = fgTint
-        binding.pageInfoQrButton.imageTintList = fgTint
-        binding.pageInfoCertAction.setTextColor(accentLinkColor)
-        binding.pageInfoCookiesAction.setTextColor(accentLinkColor)
-        binding.pageInfoSiteSettingsAction.setTextColor(accentLinkColor)
-        binding.pageInfoScriptsAction.setTextColor(accentLinkColor)
-        binding.pageInfoReadModeAction.setTextColor(accentLinkColor)
-
-        // Floating session recovery banner
-        binding.sessionRecoveryBanner.setCardBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerHigh
-            )
-        )
-        binding.sessionRecoveryBanner.strokeColor = outlineColor
-        binding.sessionRecoveryText.setTextColor(fgColor)
-        binding.sessionRecoveryRestoreButton.setTextColor(accentLinkColor)
-        binding.sessionRecoveryDismissButton.setTextColor(mutedColor)
-
-        // Native Ad-Marking floating bar
-        binding.adMarkBar.setCardBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerHigh
-            )
-        )
-        binding.adMarkBar.strokeColor = outlineColor
-        binding.adMarkSelectorText.setTextColor(mutedColor)
-        binding.adMarkMoveButton.imageTintList = fgTint
-        binding.adMarkExpandButton.setTextColor(fgColor)
-        binding.adMarkShrinkButton.setTextColor(fgColor)
-        adMarkingController.applyTheme(accentLinkColor, fgColor)
-        binding.adMarkCancelButton.setTextColor(fgColor)
-
-        // In-page Read Aloud control bar
-        binding.readAloudTopDivider.setBackgroundColor(outlineColor)
-        binding.readAloudBar.setBackgroundColor(
-            ContextCompat.getColor(
-                this,
-                if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainer
-            )
-        )
-        binding.readAloudIcon.imageTintList = ColorStateList.valueOf(mutedColor)
-        binding.readAloudTitle.setTextColor(fgColor)
-        binding.readAloudProgress.setTextColor(mutedColor)
-        binding.readAloudPrevButton.imageTintList = fgTint
-        binding.readAloudPlayPauseButton.imageTintList = fgTint
-        binding.readAloudNextButton.imageTintList = fgTint
-        binding.readAloudSpeedButton.setTextColor(accentLinkColor)
-        binding.readAloudCloseButton.imageTintList = fgTint
-
-        applyMenuSheetTheme(isIncognito)
-    }
-
-    private fun createAddressPillDrawable(isIncognito: Boolean): GradientDrawable {
-        val density = resources.displayMetrics.density
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = resources.getDimension(R.dimen.radius_address)
-            setColor(
-                ContextCompat.getColor(
-                    this@ShellActivity,
-                    if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_surfaceContainerLowest
-                )
-            )
-            setStroke(
-                (1f * density).toInt().coerceAtLeast(1),
-                ContextCompat.getColor(
-                    this@ShellActivity,
-                    if (isIncognito) R.color.hoshimi_incognito_outline else R.color.md_theme_outlineVariant
-                )
-            )
-        }
-    }
-
-    private fun createTabCountDrawable(isIncognito: Boolean): GradientDrawable {
-        val density = resources.displayMetrics.density
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            cornerRadius = 4f * density
-            setColor(android.graphics.Color.TRANSPARENT)
-            setStroke(
-                (1.6f * density).toInt().coerceAtLeast(1),
-                ContextCompat.getColor(
-                    this@ShellActivity,
-                    if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
-                )
-            )
-        }
-    }
-
-    private fun applyMenuSheetTheme(isIncognito: Boolean) {
-        val fgColor = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_fg else R.color.md_theme_onSurface
-        )
-        val mutedColor = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_accent else R.color.md_theme_onSurfaceVariant
-        )
-        val outlineColor = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_outline else R.color.md_theme_outlineVariant
-        )
-        val fgTint = ColorStateList.valueOf(fgColor)
-        val mutedTint = ColorStateList.valueOf(mutedColor)
-        val sheetRadius = resources.getDimension(R.dimen.radius_lg)
-        val sheetBgColor = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainerLow
-        )
-        val sheetRadii = floatArrayOf(
-            sheetRadius, sheetRadius,
-            sheetRadius, sheetRadius,
-            0f, 0f, 0f, 0f
-        )
-
-        binding.menuSheet.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(sheetBgColor)
-            cornerRadii = sheetRadii
-        }
-        binding.tabSwitcherSheet.background = GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(sheetBgColor)
-            cornerRadii = sheetRadii
-        }
-        binding.tabSheetTitle.setTextColor(fgColor)
-        binding.tabSheetClearAllButton.imageTintList = fgTint
-        val newTabBg = ContextCompat.getColor(
-            this,
-            if (isIncognito) R.color.hoshimi_incognito_surface_container else R.color.md_theme_secondaryContainer
-        )
-        binding.newNormalTabButton.backgroundTintList = ColorStateList.valueOf(newTabBg)
-        binding.newNormalTabButton.setTextColor(fgColor)
-        binding.newNormalTabButton.iconTint = fgTint
-        binding.menuDragHandle.backgroundTintList =
-            if (isIncognito) ColorStateList.valueOf(outlineColor) else null
-        binding.menuDivider.setBackgroundColor(outlineColor)
-
-        val gridContainer = binding.menuGridContainer
-        for (i in 0 until gridContainer.childCount) {
-            val row = gridContainer.getChildAt(i) as? ViewGroup ?: continue
-            for (j in 0 until row.childCount) {
-                val tile = row.getChildAt(j) as? ViewGroup ?: continue
-                for (k in 0 until tile.childCount) {
-                    when (val child = tile.getChildAt(k)) {
-                        is ImageView -> child.imageTintList = fgTint
-                        is TextView -> child.setTextColor(fgColor)
-                    }
-                }
-            }
-        }
-
-        binding.menuVaultButton.setTextColor(fgColor)
-        binding.menuVaultButton.iconTint = mutedTint
-        binding.menuSniffedMediaButton.setTextColor(fgColor)
-        binding.menuSniffedMediaButton.iconTint = mutedTint
-        binding.menuScriptCommandsButton.setTextColor(fgColor)
-        binding.menuScriptCommandsButton.iconTint = mutedTint
-
-        binding.menuToolboxBackButton.imageTintList = fgTint
-        binding.menuToolboxTitle.setTextColor(fgColor)
-        val toolboxContainer = binding.menuToolboxGridContainer
-        for (i in 0 until toolboxContainer.childCount) {
-            val row = toolboxContainer.getChildAt(i) as? ViewGroup ?: continue
-            for (j in 0 until row.childCount) {
-                val tile = row.getChildAt(j) as? ViewGroup ?: continue
-                for (k in 0 until tile.childCount) {
-                    when (val child = tile.getChildAt(k)) {
-                        is ImageView -> child.imageTintList = fgTint
-                        is TextView -> child.setTextColor(fgColor)
-                    }
-                }
-            }
-        }
-    }
-
     private fun syncActiveTabChrome() {
         omniboxController.hidePageInfoPanel()
         closeFindBar()
@@ -2791,7 +2430,7 @@ class ShellActivity : FragmentActivity(),
     private fun showMenuOverlay() {
         omniboxController.hidePageInfoPanel()
         omniboxController.clearAddressBarFocus()
-        applyMenuSheetTheme(isIncognitoChromeActive)
+        incognitoChromeController.applyMenuSheetTheme(isIncognitoChromeActive)
         val domain = currentExternalDomain()
         val effective = siteConfigRepository.resolveForUrl(currentPageUrl(), globalSettings)
         val primaryColor = if (isIncognitoChromeActive) {
@@ -3267,30 +2906,6 @@ class ShellActivity : FragmentActivity(),
     private fun supportsPictureInPicture(): Boolean =
         packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
 
-    // region HoshimiBridgeListener
-    override fun onBridgeNavigate(grant: BridgeGrant, callbackId: String, rawInput: String) {
-        runOnUiThread {
-            val trimmed = rawInput.trim()
-            val lower = trimmed.lowercase()
-            val isForbiddenScheme = lower.startsWith("javascript:") ||
-                lower.startsWith("data:") ||
-                lower.startsWith("file:") ||
-                lower.startsWith("content:") ||
-                lower.startsWith("vbscript:")
-            if (!isForbiddenScheme) {
-                val resolved = NavigationInputResolver.resolveUserInput(
-                    trimmed,
-                    globalSettings.defaultSearchEngineUrl
-                )
-                if (resolved.isNotEmpty()) {
-                    maybeRecordSearchHistory(trimmed, resolved)
-                    navigateTo(resolved)
-                }
-            }
-            tabManager.deliverBridgeCallback(grant, callbackId, !isForbiddenScheme, "{\"ok\":${!isForbiddenScheme}}")
-        }
-    }
-
     private fun triggerPrintOrSavePdf(wv: HoshimiWebView, pageUrl: String) {
         if (pageUrl.isBlank() || InternalPageRoutes.isInternalUrl(pageUrl)) return
         val pageTitle = wv.title?.trim().orEmpty().ifBlank { currentExternalDomain().orEmpty() }
@@ -3301,218 +2916,13 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
-    override fun onBridgeNavigateHome(grant: BridgeGrant, callbackId: String) {
-        runOnUiThread {
-            hideCrashBanner()
-            val home = resolvedHomeUrl()
-            tabManager.loadUrlInActiveTab(home)
-            omniboxController.updateAddressText(home)
-            tabManager.deliverBridgeCallback(grant, callbackId, true, "{\"ok\":true}")
-        }
-    }
-
-    override fun onBridgePrint(grant: BridgeGrant) {
-        runOnUiThread {
-            if (grant.tabId != tabManager.activeTab()?.id) return@runOnUiThread
-            val now = SystemClock.elapsedRealtime()
-            if (now - lastPagePrintTriggerAtMs < 1500L) return@runOnUiThread
-            val wv = tabManager.activeWebView() ?: return@runOnUiThread
-            val pageUrl = currentPageUrl()
-            if (pageUrl.isBlank() || InternalPageRoutes.isInternalUrl(pageUrl)) return@runOnUiThread
-            lastPagePrintTriggerAtMs = now
-            triggerPrintOrSavePdf(wv, pageUrl)
-        }
-    }
-
-    override fun onBridgeDownloadFilenameHint(grant: BridgeGrant, url: String, fileName: String) {
-        downloadFilenameHintCache.record(grant.tabId, url, fileName)
-    }
-
-    override fun onBridgeClipboardWrite(grant: BridgeGrant, text: String) {
-        runOnUiThread {
-            if (::webPromptCoordinator.isInitialized) {
-                webPromptCoordinator.handleClipboardWrite(grant, text)
-            }
-        }
-    }
-
-    override fun onBridgePasswordSubmit(grant: BridgeGrant, username: String, password: String) {
-        runOnUiThread {
-            if (::webPromptCoordinator.isInitialized) {
-                webPromptCoordinator.handlePasswordSubmit(grant, username, password)
-            }
-        }
-    }
-
-    override fun onBridgeReadModePrefsChanged(
-        grant: BridgeGrant,
-        theme: String,
-        fontSize: Int,
-        lineHeight: Float
-    ) {
-        runOnUiThread {
-            globalSettings = globalSettings.copy(
-                readModeTheme = theme,
-                readModeFontSize = fontSize,
-                readModeLineHeight = lineHeight
-            )
-            lifecycleScope.launch(Dispatchers.IO) {
-                preferences.setReadModeTheme(theme)
-                preferences.setReadModeFontSize(fontSize)
-                preferences.setReadModeLineHeight(lineHeight)
-            }
-        }
-    }
-
-    override fun onBridgeReadModeExited(grant: BridgeGrant) {
-        runOnUiThread {
-            readModeController.onExitedFromPage(grant.tabId)
-            omniboxController.updateAddressBarIcons(currentPageUrl())
-        }
-    }
-
-    override fun onBridgeReload(grant: BridgeGrant, callbackId: String) {
-        runOnUiThread {
-            tabManager.activeWebView()?.reload()
-            tabManager.deliverBridgeCallback(grant, callbackId, true, "{\"ok\":true}")
-        }
-    }
-
-    override fun onBridgeSearchSuggest(grant: BridgeGrant, callbackId: String, query: String) {
-        runOnUiThread {
-            val isIncognito = tabManager.isTabIncognito(grant.tabId)
-            val mask = globalSettings.searchSuggestionsMask
-            activeSuggestJob?.cancel()
-            activeSuggestJob = lifecycleScope.launch {
-                val snapshot = bridgeMemoryStore.get()
-                val localBookmarks = if ((mask and BrowserSettingsSnapshot.SUGGEST_BOOKMARKS) != 0) {
-                    snapshot.bookmarks
-                } else {
-                    emptyList()
-                }
-                val items = if (!isIncognito && (mask and BrowserSettingsSnapshot.SUGGEST_ENGINE) != 0) {
-                    searchSuggestionService.suggest(
-                        query = query,
-                        searchEngineTemplate = snapshot.searchEngineTemplate,
-                        localBookmarks = localBookmarks
-                    )
-                } else {
-                    val lower = query.lowercase()
-                    localBookmarks.filter {
-                        it.title.lowercase().contains(lower) || it.url.lowercase().contains(lower)
-                    }.take(6).map {
-                        io.github.daisukikaffuchino.hoshimi.search.SearchSuggestionItem(
-                            text = it.title.ifBlank { it.url },
-                            url = it.url,
-                            isBookmark = true
-                        )
-                    }
-                }
-                val array = JSONArray()
-                items.forEach { item ->
-                    array.put(
-                        JSONObject().apply {
-                            put("text", item.text)
-                            item.url?.let { put("url", it) }
-                            put("isBookmark", item.isBookmark)
-                        }
-                    )
-                }
-                val payload = JSONObject().put("items", array).toString()
-                tabManager.deliverBridgeCallback(grant, callbackId, true, payload)
-            }
-        }
-    }
-
-    override fun onBridgeListBookmarks(grant: BridgeGrant, callbackId: String) {
-        runOnUiThread {
-            lifecycleScope.launch {
-                val list = withContext(Dispatchers.IO) {
-                    bookmarkDao.getAllItems()
-                }
-                val array = JSONArray()
-                list.forEach { item ->
-                    array.put(
-                        JSONObject().apply {
-                            put("id", item.id)
-                            put("title", item.title)
-                            put("url", item.url)
-                        }
-                    )
-                }
-                val payload = JSONObject().put("items", array).toString()
-                tabManager.deliverBridgeCallback(grant, callbackId, true, payload)
-            }
-        }
-    }
-
-    override fun onBridgeOpenNativeBookmarks(grant: BridgeGrant, callbackId: String) {
-        runOnUiThread {
-            startActivity(LibraryActivity.createIntent(this, LibraryActivity.PAGE_BOOKMARKS))
-            tabManager.deliverBridgeCallback(grant, callbackId, true, "{\"ok\":true}")
-        }
-    }
-
-    override fun onBridgeAddHomeBookmark(grant: BridgeGrant, callbackId: String) {
-        runOnUiThread {
-            showBookmarkEditorDialog(
-                existing = null,
-                defaultTitle = "",
-                defaultUrl = "",
-                defaultPinnedToHome = true
-            )
-            tabManager.deliverBridgeCallback(grant, callbackId, true, "{\"ok\":true}")
-        }
-    }
-
-    override fun onBridgeManageHomeBookmark(
-        grant: BridgeGrant,
-        callbackId: String,
-        bookmarkId: String,
-        title: String,
-        url: String
-    ) {
-        runOnUiThread {
-            lifecycleScope.launch {
-                val existing = withContext(Dispatchers.IO) {
-                    val allItems = bookmarkDao.getAllItems()
-                    (if (bookmarkId.isNotEmpty()) allItems.firstOrNull { it.id == bookmarkId } else null)
-                        ?: (if (url.isNotEmpty()) BookmarkUrlNormalizer.findExisting(allItems, url) else null)
-                }
-                if (existing != null) {
-                    val displayTitle = existing.title.ifBlank { existing.url }
-                    val actions = arrayOf(
-                        getString(R.string.home_shortcut_action_edit),
-                        getString(R.string.home_shortcut_action_delete)
-                    )
-                    MaterialAlertDialogBuilder(this@ShellActivity)
-                        .setTitle(displayTitle)
-                        .setItems(actions) { _, which ->
-                            when (which) {
-                                0 -> showBookmarkEditorDialog(
-                                    existing = existing,
-                                    defaultTitle = existing.title,
-                                    defaultUrl = existing.url,
-                                    defaultPinnedToHome = existing.pinnedToHome
-                                )
-                                1 -> deleteHomeShortcutWithUndo(existing)
-                            }
-                        }
-                        .setNegativeButton(android.R.string.cancel, null)
-                        .show()
-                }
-                tabManager.deliverBridgeCallback(grant, callbackId, true, "{\"ok\":true}")
-            }
-        }
-    }
-
     private fun showBookmarkEditorDialog(
         existing: BookmarkItemEntity?,
         defaultTitle: String,
         defaultUrl: String,
         defaultPinnedToHome: Boolean
     ) {
-        io.github.daisukikaffuchino.hoshimi.library.BookmarkEditorDialog.show(
+        BookmarkEditorDialog.show(
             context = this,
             layoutInflater = layoutInflater,
             scope = lifecycleScope,
@@ -3539,57 +2949,6 @@ class ShellActivity : FragmentActivity(),
                 .show()
         }
     }
-
-    override fun onBridgeBlobChunk(grant: BridgeGrant, sessionId: String, base64Data: String) {
-        lifecycleScope.launch(blobIoDispatcher) {
-            blobDownloadController.appendBase64Chunk(sessionId, grant.token, base64Data)
-        }
-    }
-
-    override fun onBridgeBlobFinish(grant: BridgeGrant, sessionId: String, mimeType: String) {
-        lifecycleScope.launch(blobIoDispatcher) {
-            blobDownloadController.finishSession(sessionId, grant, mimeType, bridgeTokenRegistry)
-            withContext(Dispatchers.Main) {
-                if (!isFinishing && !isDestroyed) {
-                    io.github.daisukikaffuchino.hoshimi.download.DownloadSnackbarHelper.showDownloadCompleted(
-                        this@ShellActivity,
-                        getString(R.string.download_blob_done_toast)
-                    )
-                }
-            }
-        }
-    }
-
-    override fun onBridgeBlobError(grant: BridgeGrant, sessionId: String, message: String) {
-        lifecycleScope.launch(blobIoDispatcher) {
-            blobDownloadController.abortSession(sessionId, grant, bridgeTokenRegistry)
-            withContext(Dispatchers.Main) {
-                if (!isFinishing && !isDestroyed) {
-                    Toast.makeText(
-                        this@ShellActivity,
-                        getString(R.string.download_blob_failed_toast, message),
-                        Toast.LENGTH_SHORT
-                    ).show()
-                }
-            }
-        }
-    }
-
-    override fun onBridgeAdMarkingAddRule(grant: BridgeGrant, domain: String, selector: String) {
-        adMarkingController.onAddRule(grant, domain, selector)
-    }
-
-    override fun onBridgeAdMarkingState(
-        grant: BridgeGrant,
-        selector: String,
-        matchCount: Int,
-        canExpand: Boolean,
-        canShrink: Boolean,
-        previewing: Boolean
-    ) {
-        adMarkingController.onState(grant, selector, matchCount, canExpand, canShrink, previewing)
-    }
-    // endregion
 
     @SuppressLint("RequiresFeature")
     private fun handleWebViewDownload(
@@ -3849,7 +3208,7 @@ class ShellActivity : FragmentActivity(),
         pendingFilePathCallback?.onReceiveValue(null)
         pendingFilePathCallback = filePathCallback
         val allowMultiple = fileChooserParams?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE
-        val chooserIntent = io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper.buildChooserIntent(
+        val chooserIntent = WebFileChooserHelper.buildChooserIntent(
             acceptTypes = fileChooserParams?.acceptTypes,
             allowMultiple = allowMultiple
         )

@@ -7,7 +7,7 @@ import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.graphics.drawable.IconCompat
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.routing.ShellIntents
-import java.security.MessageDigest
+import io.github.daisukikaffuchino.hoshimi.util.sha256Hex
 
 /**
  * Pins web pages to the system launcher using AndroidX [ShortcutManagerCompat.requestPinShortcut],
@@ -39,7 +39,7 @@ object WebShortcutHelper {
             source = "pinned_shortcut",
             externalCaller = true
         )
-        val shortcutId = "hoshimi_web_${sha16(cleanUrl)}"
+        val shortcutId = "hoshimi_web_${cleanUrl.sha256Hex().take(16)}"
         val info = ShortcutInfoCompat.Builder(context, shortcutId)
             .setShortLabel(label)
             .setLongLabel(label)
@@ -47,10 +47,5 @@ object WebShortcutHelper {
             .setIntent(launchIntent)
             .build()
         return ShortcutManagerCompat.requestPinShortcut(context, info, null)
-    }
-
-    private fun sha16(input: String): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
-        return digest.take(8).joinToString("") { "%02x".format(it.toInt() and 0xFF) }
     }
 }

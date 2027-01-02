@@ -8,8 +8,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.text.Editable
-import android.text.TextWatcher
 import android.view.View
 import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
@@ -24,6 +22,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
+import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
@@ -137,6 +136,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
     private var currentCategoryRows: List<SettingRow> = emptyList()
     private var allSearchableRows: List<SettingRow> = emptyList()
     private var categoryByRowId: Map<String, SettingsCategory> = emptyMap()
+    private var searchIndexDirty: Boolean = true
     private var currentSearchQuery: String = ""
     private var currentGleaning: GleaningEntry? = null
     private var cachedWebViewKernelSummary: String? = null
@@ -279,7 +279,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
             if (latestCount != searchHistoryCount) {
                 searchHistoryCount = latestCount
                 latestSnapshot?.let {
-                    rebuildModels(it)
+                    rebuildCurrentCategoryRows(it)
                     renderVisibleRows()
                 }
             }
@@ -482,19 +482,16 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
             clearSearchState(hideKeyboard = false)
             renderVisibleRows()
         }
-        binding.settingsSearchInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
-            override fun afterTextChanged(s: Editable?) {
-                if (suppressSearchWatcher) return
-                currentSearchQuery = s?.toString().orEmpty()
-                binding.settingsSearchClearButton.visibility =
-                    if (currentSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
-                renderVisibleRows()
-            }
-        })
+        binding.settingsSearchInput.doAfterTextChanged { s ->
+            if (suppressSearchWatcher) return@doAfterTextChanged
+            currentSearchQuery = s?.toString().orEmpty()
+            binding.settingsSearchClearButton.visibility =
+                if (currentSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+            renderVisibleRows()
+        }
         binding.settingsSearchInput.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                ensureSearchIndex()
                 val firstHit = SettingsSearchLocator.search(allSearchableRows, currentSearchQuery).firstOrNull()
                 if (firstHit != null) {
                     clearSearchState(hideKeyboard = true)
@@ -585,7 +582,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
             currentCategory = targetCategory
             updateHeaderTitle()
             updateSearchBarVisibility()
-            rebuildModels(snapshot)
+            currentCategoryRows = buildRowsForCategory(currentCategory, snapshot)
             hasRenderedInitialRows = true
             adapter.replaceAllImmediately(currentCategoryRows)
 
@@ -620,6 +617,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
     }
 
     private fun jumpAndHighlightRow(rowId: String) {
+        ensureSearchIndex()
         val targetCategory = categoryByRowId[rowId] ?: SettingsCategory.HOME
         val categoryChanged = currentCategory != targetCategory
         val snapshot = latestSnapshot
@@ -649,6 +647,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
 
     private fun renderVisibleRows(onCommitted: (() -> Unit)? = null) {
         val visible = if (currentCategory == SettingsCategory.HOME && currentSearchQuery.trim().isNotEmpty()) {
+            ensureSearchIndex()
             SettingsSearchLocator.filterRowsForQuery(allSearchableRows, currentSearchQuery)
         } else {
             currentCategoryRows
@@ -674,7 +673,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                 }.collect { (snapshot, siteConfigs) ->
                     latestSnapshot = snapshot
                     latestSiteConfigs = siteConfigs
-                    rebuildModels(snapshot)
+                    rebuildCurrentCategoryRows(snapshot)
                     renderVisibleRows()
                 }
             }
@@ -693,7 +692,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
             if (isDestroyed || isFinishing) return@launch
             defaultWebViewUserAgent = resolved
             latestSnapshot?.let { snapshot ->
-                rebuildModels(snapshot)
+                rebuildCurrentCategoryRows(snapshot)
                 if (currentCategory == SettingsCategory.UA_SETTINGS ||
                     (currentCategory == SettingsCategory.HOME && currentSearchQuery.isNotEmpty())
                 ) {
@@ -703,35 +702,32 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
         }
     }
 
-    private fun rebuildModels(snapshot: BrowserSettingsSnapshot) {
-        val homeRows = buildHomeRows()
-        val generalRows = buildGeneralRows(snapshot)
-        val uaRows = buildUaRows(snapshot)
-        val searchRows = buildSearchRows(snapshot)
-        val translationRows = buildTranslationRows(snapshot)
-        val siteListRows = buildSiteSettingsListRows()
-        val appearanceRows = buildAppearanceRows(snapshot)
-        val privacyRows = buildPrivacyRows(snapshot)
-        val advancedRows = buildAdvancedRows(snapshot)
-        val developerRows = if (BuildConfig.DEBUG) buildDeveloperRows(snapshot) else emptyList()
-        val aboutRows = buildAboutRows()
-        val ossRows = buildOssLicensesRows()
+    private fun rebuildCurrentCategoryRows(snapshot: BrowserSettingsSnapshot) {
+        currentCategoryRows = buildRowsForCategory(currentCategory, snapshot)
+        searchIndexDirty = true
+    }
 
-        currentCategoryRows = when (currentCategory) {
-            SettingsCategory.HOME -> homeRows
-            SettingsCategory.GENERAL -> generalRows
-            SettingsCategory.UA_SETTINGS -> uaRows
-            SettingsCategory.SEARCH_SETTINGS -> searchRows
-            SettingsCategory.TRANSLATION_SETTINGS -> translationRows
-            SettingsCategory.SITE_SETTINGS_LIST -> siteListRows
-            SettingsCategory.APPEARANCE -> appearanceRows
-            SettingsCategory.PRIVACY -> privacyRows
-            SettingsCategory.ADVANCED -> advancedRows
-            SettingsCategory.DEVELOPER -> if (BuildConfig.DEBUG) developerRows else homeRows
-            SettingsCategory.ABOUT -> aboutRows
-            SettingsCategory.OSS_LICENSES -> ossRows
-        }
+    private fun buildRowsForCategory(
+        category: SettingsCategory,
+        snapshot: BrowserSettingsSnapshot
+    ): List<SettingRow> = when (category) {
+        SettingsCategory.HOME -> buildHomeRows()
+        SettingsCategory.GENERAL -> buildGeneralRows(snapshot)
+        SettingsCategory.UA_SETTINGS -> buildUaRows(snapshot)
+        SettingsCategory.SEARCH_SETTINGS -> buildSearchRows(snapshot)
+        SettingsCategory.TRANSLATION_SETTINGS -> buildTranslationRows(snapshot)
+        SettingsCategory.SITE_SETTINGS_LIST -> buildSiteSettingsListRows()
+        SettingsCategory.APPEARANCE -> buildAppearanceRows(snapshot)
+        SettingsCategory.PRIVACY -> buildPrivacyRows(snapshot)
+        SettingsCategory.ADVANCED -> buildAdvancedRows(snapshot)
+        SettingsCategory.DEVELOPER -> if (BuildConfig.DEBUG) buildDeveloperRows(snapshot) else buildHomeRows()
+        SettingsCategory.ABOUT -> buildAboutRows()
+        SettingsCategory.OSS_LICENSES -> buildOssLicensesRows()
+    }
 
+    private fun ensureSearchIndex() {
+        if (!searchIndexDirty) return
+        val snapshot = latestSnapshot ?: return
         val indexMap = LinkedHashMap<String, SettingsCategory>()
         val searchable = ArrayList<SettingRow>()
         fun register(category: SettingsCategory, rows: List<SettingRow>) {
@@ -741,22 +737,27 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                 searchable += row
             }
         }
-        register(SettingsCategory.GENERAL, generalRows)
-        register(SettingsCategory.UA_SETTINGS, uaRows)
-        register(SettingsCategory.SEARCH_SETTINGS, searchRows)
-        register(SettingsCategory.TRANSLATION_SETTINGS, translationRows)
-        register(SettingsCategory.APPEARANCE, appearanceRows)
-        register(SettingsCategory.PRIVACY, privacyRows)
-        register(SettingsCategory.ADVANCED, advancedRows)
+        register(SettingsCategory.GENERAL, buildGeneralRows(snapshot))
+        register(SettingsCategory.UA_SETTINGS, buildUaRows(snapshot))
+        register(SettingsCategory.SEARCH_SETTINGS, buildSearchRows(snapshot))
+        register(SettingsCategory.TRANSLATION_SETTINGS, buildTranslationRows(snapshot))
+        register(SettingsCategory.APPEARANCE, buildAppearanceRows(snapshot))
+        register(SettingsCategory.PRIVACY, buildPrivacyRows(snapshot))
+        register(SettingsCategory.ADVANCED, buildAdvancedRows(snapshot))
         if (BuildConfig.DEBUG) {
-            register(SettingsCategory.DEVELOPER, developerRows)
+            register(SettingsCategory.DEVELOPER, buildDeveloperRows(snapshot))
         }
         register(
             SettingsCategory.ABOUT,
-            aboutRows.filterNot { it is SettingRow.BrandHeroRow || it is SettingRow.GleaningRow }
+            buildAboutRows().filterNot { it is SettingRow.BrandHeroRow || it is SettingRow.GleaningRow }
         )
 
         // Include top-level hub entries hosted outside category lists so global search matches them directly.
+        val homeRows = if (currentCategory == SettingsCategory.HOME && currentCategoryRows.isNotEmpty()) {
+            currentCategoryRows
+        } else {
+            buildHomeRows()
+        }
         listOf("cat_adblock", "cat_scripts").forEach { entryId ->
             homeRows.firstOrNull { it.id == entryId }?.let { row ->
                 indexMap[row.id] = SettingsCategory.HOME
@@ -766,6 +767,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
 
         categoryByRowId = indexMap
         allSearchableRows = searchable
+        searchIndexDirty = false
     }
 
     private fun buildHomeRows(): List<SettingRow> {
@@ -1164,7 +1166,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                         lifecycleScope.launch {
                             searchHistoryStore.clearAll()
                             searchHistoryCount = 0
-                            latestSnapshot?.let { rebuildModels(it); renderVisibleRows() }
+                            latestSnapshot?.let { rebuildCurrentCategoryRows(it); renderVisibleRows() }
                             Toast.makeText(this@SettingsActivity, R.string.settings_clear_done_toast, Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -1406,7 +1408,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                 onClick = {
                     DebugLabServer.stop()
                     latestSnapshot?.let {
-                        rebuildModels(it)
+                        rebuildCurrentCategoryRows(it)
                         renderVisibleRows()
                     }
                     Toast.makeText(this, R.string.dev_server_stopped_toast, Toast.LENGTH_SHORT).show()
@@ -1611,7 +1613,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                 onClick = {
                     currentGleaning = GleaningsRepository.randomEntry(this, excludeContent = gleaning.content)
                     latestSnapshot?.let {
-                        rebuildModels(it)
+                        rebuildCurrentCategoryRows(it)
                         renderVisibleRows()
                     }
                 }
@@ -2006,7 +2008,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                         }
                         if ((mask and BrowserSettingsSnapshot.CLEAR_SEARCH_HISTORY) != 0) {
                             searchHistoryCount = searchHistoryStore.count()
-                            latestSnapshot?.let { rebuildModels(it); renderVisibleRows() }
+                            latestSnapshot?.let { rebuildCurrentCategoryRows(it); renderVisibleRows() }
                         }
                         Toast.makeText(this@SettingsActivity, R.string.settings_clear_done_toast, Toast.LENGTH_SHORT).show()
                     }

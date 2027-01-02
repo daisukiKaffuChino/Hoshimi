@@ -8,6 +8,8 @@ import io.github.daisukikaffuchino.hoshimi.routing.isHttpOrHttpsUrl
 import io.github.daisukikaffuchino.hoshimi.data.db.dao.SettingRecordDao
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.SettingRecordEntity
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserPreferences
+import io.github.daisukikaffuchino.hoshimi.util.readBoundedUtf8OrThrow
+import io.github.daisukikaffuchino.hoshimi.util.writeAtomicUtf8
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -508,15 +510,11 @@ class AdBlockManager @Inject constructor(
                 when (response.code) {
                     304 -> SyncOutcome.NOT_MODIFIED
                     in 200..299 -> {
-                        val body = readBoundedUtf8(response.body.byteStream(), MAX_SUB_BYTES)
-                        if (!subscriptionDir.exists()) subscriptionDir.mkdirs()
-                        val target = subscriptionFile(sub.id)
-                        val tmp = File(subscriptionDir, "sub_${sub.id}.txt.tmp")
-                        tmp.writeText(body, Charsets.UTF_8)
-                        if (!tmp.renameTo(target)) {
-                            tmp.copyTo(target, overwrite = true)
-                            tmp.delete()
-                        }
+                        val body = response.body.byteStream().readBoundedUtf8OrThrow(
+                            MAX_SUB_BYTES,
+                            "Subscription exceeds max size ($MAX_SUB_BYTES bytes)"
+                        )
+                        subscriptionFile(sub.id).writeAtomicUtf8(body)
                         val newValidator = response.header("ETag") ?: response.header("Last-Modified") ?: sub.note
                         settingRecordDao.upsert(
                             sub.copy(note = newValidator, updatedAt = System.currentTimeMillis())
@@ -538,22 +536,6 @@ class AdBlockManager @Inject constructor(
         } finally {
             cancelHandle?.dispose()
         }
-    }
-
-    private fun readBoundedUtf8(input: java.io.InputStream, maxBytes: Int): String {
-        val out = java.io.ByteArrayOutputStream()
-        val buf = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxBytes) {
-                throw java.io.IOException("Subscription exceeds max size ($maxBytes bytes)")
-            }
-            out.write(buf, 0, n)
-        }
-        return out.toString(Charsets.UTF_8.name())
     }
 
     private fun subscriptionFile(id: Long): File = File(subscriptionDir, "sub_$id.txt")

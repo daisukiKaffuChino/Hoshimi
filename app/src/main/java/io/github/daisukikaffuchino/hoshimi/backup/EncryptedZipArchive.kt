@@ -1,5 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.backup
 
+import io.github.daisukikaffuchino.hoshimi.util.readBoundedBytesOrThrow
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -84,21 +85,8 @@ object EncryptedZipArchive {
         val localHeaderOffset: Long
     )
 
-    fun readBoundedBytes(input: InputStream, maxBytes: Int = MAX_ARCHIVE_BYTES): ByteArray {
-        val out = ByteArrayOutputStream()
-        val buf = ByteArray(16 * 1024)
-        var total = 0
-        while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxBytes) {
-                throw IOException("Backup archive exceeds max size ($maxBytes bytes)")
-            }
-            out.write(buf, 0, n)
-        }
-        return out.toByteArray()
-    }
+    fun readBoundedBytes(input: InputStream, maxBytes: Int = MAX_ARCHIVE_BYTES): ByteArray =
+        input.readBoundedBytesOrThrow(maxBytes, "Backup archive exceeds max size ($maxBytes bytes)")
 
     fun writeEncryptedZip(
         output: OutputStream,
