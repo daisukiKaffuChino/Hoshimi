@@ -28,7 +28,7 @@
                 android:alpha="0.09"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_hoshimi_brand"
-                android:tint="@android:color/white" />
+                app:tint="@android:color/white" />
 
             <LinearLayout
                 android:id="@+id/heroContentWrap"
@@ -54,7 +54,7 @@
                         android:layout_height="@dimen/touch_target_min"
                         android:contentDescription="@string/cd_nav_back"
                         android:src="@drawable/ic_sym_arrow_back"
-                        android:tint="@android:color/white" />
+                        app:tint="@android:color/white" />
 
                     <TextView
                         android:id="@+id/pickerTitle"

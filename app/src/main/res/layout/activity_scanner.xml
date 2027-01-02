@@ -34,7 +34,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/cd_nav_back"
             android:src="@drawable/ic_sym_arrow_back"
-            android:tint="@color/hoshimi_scanner_overlay_fg" />
+            app:tint="@color/hoshimi_scanner_overlay_fg" />
 
         <TextView
             android:layout_width="0dp"
@@ -52,7 +52,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/scanner_gallery"
             android:src="@drawable/ic_sym_photo_library"
-            android:tint="@color/hoshimi_scanner_overlay_fg" />
+            app:tint="@color/hoshimi_scanner_overlay_fg" />
     </LinearLayout>
 
     <LinearLayout

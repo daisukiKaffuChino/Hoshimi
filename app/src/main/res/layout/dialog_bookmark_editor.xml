@@ -80,7 +80,7 @@
             android:contentDescription="@null"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_sym_expand_more"
-            android:tint="@color/md_theme_onSurfaceVariant" />
+            app:tint="@color/md_theme_onSurfaceVariant" />
     </LinearLayout>
 
     <View

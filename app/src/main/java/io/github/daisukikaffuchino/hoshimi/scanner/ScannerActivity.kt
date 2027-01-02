@@ -17,7 +17,7 @@ import androidx.core.view.WindowCompat
 import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
 import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import androidx.core.view.WindowInsetsCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import io.github.daisukikaffuchino.hoshimi.R
@@ -34,7 +34,7 @@ import kotlinx.coroutines.withContext
  * Pure Camera2 + ZXing (`com.google.zxing:core`) zero-.so QR & barcode scanner Activity.
  * Supports live scanning, flashlight toggle, and SAF gallery image decoding.
  */
-class ScannerActivity : FragmentActivity() {
+class ScannerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityScannerBinding
     private val analyzer = QrFrameAnalyzer()

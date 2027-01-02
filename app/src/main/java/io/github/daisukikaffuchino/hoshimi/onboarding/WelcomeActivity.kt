@@ -35,7 +35,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.recyclerview.widget.RecyclerView
 import androidx.viewpager2.widget.ViewPager2
@@ -66,7 +66,7 @@ import androidx.core.view.isVisible
  * 3. Minimal hairline permission checklist (mandatory notification permission + optional default browser)
  */
 @AndroidEntryPoint
-class WelcomeActivity : FragmentActivity() {
+class WelcomeActivity : AppCompatActivity() {
 
     @Inject
     lateinit var preferences: BrowserPreferences

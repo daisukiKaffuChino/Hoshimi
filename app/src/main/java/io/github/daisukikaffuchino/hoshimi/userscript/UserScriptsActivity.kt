@@ -18,7 +18,7 @@ import androidx.core.text.HtmlCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -56,7 +56,7 @@ import androidx.core.view.isVisible
  * - [Page.EDITOR]: local script creator/editor (or read-only viewer for built-in scripts).
  */
 @AndroidEntryPoint
-class UserScriptsActivity : FragmentActivity() {
+class UserScriptsActivity : AppCompatActivity() {
 
     enum class Page {
         LIST,

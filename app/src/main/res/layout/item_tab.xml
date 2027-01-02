@@ -59,7 +59,7 @@
                 android:padding="14dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_close"
-                android:tint="@color/md_theme_onSurfaceVariant" />
+                app:tint="@color/md_theme_onSurfaceVariant" />
         </LinearLayout>
 
         <View
@@ -100,7 +100,7 @@
                     android:contentDescription="@null"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_sym_public"
-                    android:tint="@color/md_theme_onSurfaceVariant" />
+                    app:tint="@color/md_theme_onSurfaceVariant" />
 
                 <TextView
                     android:id="@+id/tabSubtitle"

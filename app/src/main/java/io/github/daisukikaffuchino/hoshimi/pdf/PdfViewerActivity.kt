@@ -22,7 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
@@ -47,7 +47,7 @@ import androidx.core.net.toUri
  * Built-in zero-.so PDF reader powered by Android's native [PdfRenderer].
  * Lazily renders pages on `Dispatchers.IO` into an LRU bitmap cache with zoom & page-jump support.
  */
-class PdfViewerActivity : FragmentActivity() {
+class PdfViewerActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityPdfViewerBinding
     private var fileDescriptor: ParcelFileDescriptor? = null

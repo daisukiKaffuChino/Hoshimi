@@ -24,7 +24,7 @@ import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -54,12 +54,12 @@ import androidx.core.net.toUri
 import androidx.core.view.isVisible
 
 /**
- * Lightweight Custom Tabs viewer Activity (`FragmentActivity`, zero AppCompat).
+ * Lightweight Custom Tabs viewer Activity (`AppCompatActivity`).
  * Shares subresource ad-blocking, per-site configuration, SSL session decisions, and
  * privacy/advanced script injection with the main browser shell.
  */
 @AndroidEntryPoint
-class CustomTabActivity : FragmentActivity() {
+class CustomTabActivity : AppCompatActivity() {
 
     @Inject
     lateinit var adBlockManager: AdBlockManager

@@ -10,7 +10,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import com.google.android.material.tabs.TabLayoutMediator
 import dagger.hilt.android.AndroidEntryPoint
@@ -20,10 +20,10 @@ import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
 import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 
 /**
- * `FragmentActivity` + `ViewPager2` + Material 3 `TabLayout` host for Bookmarks (page 0) and History (page 1).
+ * `AppCompatActivity` + `ViewPager2` + Material 3 `TabLayout` host for Bookmarks (page 0) and History (page 1).
  */
 @AndroidEntryPoint
-class LibraryActivity : FragmentActivity() {
+class LibraryActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityLibraryBinding
 

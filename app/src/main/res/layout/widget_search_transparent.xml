@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- RemoteViews runs inside the launcher without AppCompatViewInflater, so android:tint is required. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/widgetSearchRoot"
+    tools:ignore="UseAppTint"
     android:layout_width="match_parent"
     android:layout_height="48dp"
     android:background="@drawable/bg_widget_transparent"

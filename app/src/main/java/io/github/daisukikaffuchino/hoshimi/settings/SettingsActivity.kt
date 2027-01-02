@@ -24,7 +24,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.fragment.app.Fragment
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -83,12 +83,12 @@ import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 
 /**
- * Self-built global Settings screen (`FragmentActivity` + `RecyclerView`/`ListAdapter`).
+ * Self-built global Settings screen (`AppCompatActivity` + `RecyclerView`/`ListAdapter`).
  * Organized as a clean hub (`常规 / 外观 / 隐私与安全 / 广告拦截 / 脚本 / 高级 / 关于`)
  * with focused subpages and global cross-category search.
  */
 @AndroidEntryPoint
-class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
+class SettingsActivity : AppCompatActivity(), SettingsHostNavigator {
 
     enum class SettingsCategory {
         HOME,
@@ -873,7 +873,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                         withContext(Dispatchers.IO) {
                             preferences.setNightMode(mode)
                         }
-                        AppNightModeHelper.applyAndRecreateIfNeeded(this@SettingsActivity, mode)
+                        AppNightModeHelper.apply(this@SettingsActivity, mode)
                     }
                 }
             ),

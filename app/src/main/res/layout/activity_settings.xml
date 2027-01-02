@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/settingsHostRoot"
     android:layout_width="match_parent"
@@ -33,7 +34,7 @@
                 android:layout_height="@dimen/touch_target_min"
                 android:contentDescription="@string/cd_nav_back"
                 android:src="@drawable/ic_sym_arrow_back"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <TextView
                 android:id="@+id/settingsTitle"
@@ -93,7 +94,7 @@
                             android:contentDescription="@null"
                             android:importantForAccessibility="no"
                             android:src="@drawable/ic_sym_search"
-                            android:tint="@color/md_theme_onSurfaceVariant" />
+                            app:tint="@color/md_theme_onSurfaceVariant" />
 
                         <EditText
                             android:id="@+id/settingsSearchInput"
@@ -121,7 +122,7 @@
                             android:padding="10dp"
                             android:scaleType="centerInside"
                             android:src="@drawable/ic_sym_close"
-                            android:tint="@color/md_theme_onSurfaceVariant"
+                            app:tint="@color/md_theme_onSurfaceVariant"
                             android:visibility="gone" />
                     </LinearLayout>
                 </LinearLayout>

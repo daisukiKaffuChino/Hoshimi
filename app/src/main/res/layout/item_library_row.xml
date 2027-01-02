@@ -32,7 +32,7 @@
             android:importantForAccessibility="no"
             android:src="@drawable/ic_sym_radio_button_unchecked"
             android:visibility="gone"
-            android:tint="@color/md_theme_onSurfaceVariant" />
+            app:tint="@color/md_theme_onSurfaceVariant" />
 
         <ImageView
             android:id="@+id/rowIcon"
@@ -79,6 +79,6 @@
             android:padding="@dimen/space_md"
             android:scaleType="centerInside"
             android:src="@drawable/ic_sym_delete"
-            android:tint="@color/md_theme_onSurfaceVariant" />
+            app:tint="@color/md_theme_onSurfaceVariant" />
     </LinearLayout>
 </com.google.android.material.card.MaterialCardView>

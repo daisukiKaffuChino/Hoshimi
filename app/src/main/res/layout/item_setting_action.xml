@@ -17,7 +17,7 @@
         android:layout_marginEnd="@dimen/space_lg"
         android:importantForAccessibility="no"
         android:visibility="gone"
-        android:tint="@color/md_theme_onSurfaceVariant" />
+        app:tint="@color/md_theme_onSurfaceVariant" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -61,5 +61,5 @@
         android:importantForAccessibility="no"
         android:src="@drawable/ic_sym_chevron_right"
         android:visibility="gone"
-        android:tint="@color/md_theme_onSurfaceVariant" />
+        app:tint="@color/md_theme_onSurfaceVariant" />
 </LinearLayout>

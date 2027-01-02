@@ -14,7 +14,7 @@ import io.github.daisukikaffuchino.hoshimi.R
 
 /**
  * Shared single- and multi-choice dialogs backed by real [MaterialRadioButton] / [MaterialCheckBox]
- * views so indicator circles and checkmarks render consistently under [androidx.fragment.app.FragmentActivity].
+ * views so indicator circles, checkmarks, and row spacing follow Material 3 consistently.
  */
 object MaterialDialogChoices {
 

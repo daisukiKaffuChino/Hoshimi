@@ -45,7 +45,7 @@
                     android:padding="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_incognito"
-                    android:tint="@color/hoshimi_incognito_fg"
+                    app:tint="@color/hoshimi_incognito_fg"
                     android:visibility="gone" />
 
                 <View
@@ -72,7 +72,7 @@
                     android:padding="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_search"
-                    android:tint="@color/md_theme_onSurfaceVariant" />
+                    app:tint="@color/md_theme_onSurfaceVariant" />
 
                 <ImageButton
                     android:id="@+id/addressIncognitoIndicator"
@@ -84,7 +84,7 @@
                     android:paddingVertical="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_incognito"
-                    android:tint="@color/hoshimi_incognito_accent"
+                    app:tint="@color/hoshimi_incognito_accent"
                     android:visibility="gone" />
 
                 <EditText
@@ -115,7 +115,7 @@
                     android:padding="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_close"
-                    android:tint="@color/md_theme_onSurfaceVariant"
+                    app:tint="@color/md_theme_onSurfaceVariant"
                     android:visibility="gone" />
 
                 <ImageButton
@@ -127,7 +127,7 @@
                     android:padding="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_chevron_right"
-                    android:tint="@color/md_theme_onSurfaceVariant"
+                    app:tint="@color/md_theme_onSurfaceVariant"
                     android:visibility="gone" />
 
                 <ImageButton
@@ -139,7 +139,7 @@
                     android:padding="10dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_menu_book"
-                    android:tint="@color/md_theme_onSurfaceVariant"
+                    app:tint="@color/md_theme_onSurfaceVariant"
                     android:visibility="gone" />
 
                 <ImageButton
@@ -151,7 +151,7 @@
                     android:padding="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_refresh"
-                    android:tint="@color/md_theme_onSurfaceVariant" />
+                    app:tint="@color/md_theme_onSurfaceVariant" />
             </LinearLayout>
         </LinearLayout>
 
@@ -224,7 +224,7 @@
                 android:padding="@dimen/space_md"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_keyboard_arrow_up"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <ImageButton
                 android:id="@+id/findNextButton"
@@ -235,7 +235,7 @@
                 android:padding="@dimen/space_md"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_keyboard_arrow_down"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <ImageButton
                 android:id="@+id/findCloseButton"
@@ -246,7 +246,7 @@
                 android:padding="@dimen/space_md"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_close"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
         </LinearLayout>
 
         <!-- Renderer crash recovery banner -->
@@ -367,7 +367,7 @@
                             android:padding="12dp"
                             android:scaleType="centerInside"
                             android:src="@drawable/ic_sym_keyboard_arrow_up"
-                            android:tint="@color/md_theme_onSurface" />
+                            app:tint="@color/md_theme_onSurface" />
 
                         <TextView
                             android:id="@+id/adMarkExpandButton"
@@ -525,7 +525,7 @@
                         android:importantForAccessibility="no"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_sym_open_in_new"
-                        android:tint="@color/md_theme_onSurfaceVariant" />
+                        app:tint="@color/md_theme_onSurfaceVariant" />
 
                     <TextView
                         android:id="@+id/webPromptText"
@@ -656,7 +656,7 @@
                                 android:layout_height="@dimen/touch_target_min"
                                 android:contentDescription="@string/cd_page_history"
                                 android:src="@drawable/ic_sym_history"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <ImageButton
                                 android:id="@+id/pageInfoQrButton"
@@ -665,7 +665,7 @@
                                 android:layout_height="@dimen/touch_target_min"
                                 android:contentDescription="@string/cd_page_qr"
                                 android:src="@drawable/ic_sym_qr_code"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
                         </LinearLayout>
 
                         <TextView
@@ -761,7 +761,7 @@
                 android:importantForAccessibility="no"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_volume_up"
-                android:tint="@color/md_theme_onSurfaceVariant" />
+                app:tint="@color/md_theme_onSurfaceVariant" />
 
             <LinearLayout
                 android:layout_width="0dp"
@@ -798,7 +798,7 @@
                 android:padding="10dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_arrow_back"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <ImageButton
                 android:id="@+id/readAloudPlayPauseButton"
@@ -809,7 +809,7 @@
                 android:padding="10dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_pause"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <ImageButton
                 android:id="@+id/readAloudNextButton"
@@ -820,7 +820,7 @@
                 android:padding="10dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_arrow_forward"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <TextView
                 android:id="@+id/readAloudSpeedButton"
@@ -846,7 +846,7 @@
                 android:padding="10dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_close"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
         </LinearLayout>
 
         <View
@@ -877,7 +877,7 @@
                 android:padding="@dimen/space_md"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_arrow_back"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <ImageButton
                 android:id="@+id/forwardButton"
@@ -890,7 +890,7 @@
                 android:padding="@dimen/space_md"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_arrow_forward"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <ImageButton
                 android:id="@+id/homeButton"
@@ -903,7 +903,7 @@
                 android:padding="@dimen/space_md"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_home"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
 
             <FrameLayout
                 android:id="@+id/tabCountButtonContainer"
@@ -943,7 +943,7 @@
                 android:padding="@dimen/space_md"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_menu"
-                android:tint="@color/md_theme_onSurface" />
+                app:tint="@color/md_theme_onSurface" />
         </LinearLayout>
     </LinearLayout>
 
@@ -1037,7 +1037,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_bookmark_add"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/menuBookmarkLabel"
@@ -1062,7 +1062,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_bookmarks"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1086,7 +1086,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_history"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1110,7 +1110,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_download"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1142,7 +1142,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_desktop_windows"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/menuDesktopLabel"
@@ -1167,7 +1167,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_qr_code_scanner"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1191,7 +1191,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_shield"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/menuAdBlockLabel"
@@ -1216,7 +1216,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_service_toolbox"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1247,7 +1247,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_share"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1272,7 +1272,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_dark_mode"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/menuNightModeLabel"
@@ -1297,7 +1297,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_settings"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1321,7 +1321,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_logout"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1423,7 +1423,7 @@
                         android:padding="@dimen/space_md"
                         android:scaleType="centerInside"
                         android:src="@drawable/ic_sym_arrow_back"
-                        android:tint="@color/md_theme_onSurface" />
+                        app:tint="@color/md_theme_onSurface" />
 
                     <TextView
                         android:id="@+id/menuToolboxTitle"
@@ -1462,7 +1462,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_find_in_page"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1487,7 +1487,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_translate"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/toolTranslateLabel"
@@ -1513,7 +1513,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_menu_book"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/toolReadModeLabel"
@@ -1538,7 +1538,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_volume_up"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1570,7 +1570,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_fullscreen"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/toolFullscreenLabel"
@@ -1596,7 +1596,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_image"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/toolImageModeLabel"
@@ -1621,7 +1621,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_auto_awesome"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1645,7 +1645,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_select_all"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1676,7 +1676,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_save"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1700,7 +1700,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_print"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1724,7 +1724,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_add_to_home_screen"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1748,7 +1748,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_open_in_new"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1779,7 +1779,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_code"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1803,7 +1803,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_monitoring"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1827,7 +1827,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_key"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1851,7 +1851,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_lock"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:layout_width="match_parent"
@@ -1883,7 +1883,7 @@
                                 android:contentDescription="@null"
                                 android:importantForAccessibility="no"
                                 android:src="@drawable/ic_sym_block"
-                                android:tint="@color/md_theme_onSurface" />
+                                app:tint="@color/md_theme_onSurface" />
 
                             <TextView
                                 android:id="@+id/toolMarkAdLabel"
@@ -1974,7 +1974,7 @@
                     android:padding="@dimen/space_md"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_sym_clear_all"
-                    android:tint="@color/md_theme_onSurfaceVariant" />
+                    app:tint="@color/md_theme_onSurfaceVariant" />
             </LinearLayout>
 
             <androidx.recyclerview.widget.RecyclerView
@@ -2001,7 +2001,7 @@
                     android:padding="12dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_incognito"
-                    android:tint="@color/hoshimi_incognito_fg" />
+                    app:tint="@color/hoshimi_incognito_fg" />
 
                 <com.google.android.material.button.MaterialButton
                     android:id="@+id/newNormalTabButton"

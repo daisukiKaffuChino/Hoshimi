@@ -25,7 +25,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/cd_nav_back"
             android:src="@drawable/ic_sym_arrow_back"
-            android:tint="@color/md_theme_onSurface" />
+            app:tint="@color/md_theme_onSurface" />
 
         <LinearLayout
             android:layout_width="0dp"
@@ -58,7 +58,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/ai_new_thread"
             android:src="@drawable/ic_sym_add"
-            android:tint="@color/md_theme_onSurface" />
+            app:tint="@color/md_theme_onSurface" />
 
         <ImageButton
             android:id="@+id/aiThreadsButton"
@@ -67,7 +67,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/ai_threads_button"
             android:src="@drawable/ic_sym_forum"
-            android:tint="@color/md_theme_onSurface" />
+            app:tint="@color/md_theme_onSurface" />
 
         <ImageButton
             android:id="@+id/aiConfigButton"
@@ -76,7 +76,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/ai_config_button"
             android:src="@drawable/ic_sym_tune"
-            android:tint="?attr/colorPrimary" />
+            app:tint="?attr/colorPrimary" />
     </LinearLayout>
 
     <TextView
@@ -139,7 +139,7 @@
                     android:layout_gravity="center"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_sym_auto_awesome"
-                    android:tint="?attr/colorPrimary" />
+                    app:tint="?attr/colorPrimary" />
             </FrameLayout>
 
             <TextView
@@ -199,6 +199,6 @@
             android:layout_marginStart="@dimen/space_xs"
             android:contentDescription="@string/cd_ai_send"
             android:src="@drawable/ic_sym_send"
-            android:tint="?attr/colorPrimary" />
+            app:tint="?attr/colorPrimary" />
     </LinearLayout>
 </LinearLayout>

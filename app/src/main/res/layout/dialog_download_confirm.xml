@@ -79,7 +79,7 @@
             android:padding="@dimen/space_md"
             android:scaleType="centerInside"
             android:src="@drawable/ic_sym_content_copy"
-            android:tint="@color/md_theme_onSurfaceVariant" />
+            app:tint="@color/md_theme_onSurfaceVariant" />
     </LinearLayout>
 
     <View
@@ -127,6 +127,6 @@
             android:contentDescription="@null"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_sym_expand_more"
-            android:tint="@color/md_theme_onSurfaceVariant" />
+            app:tint="@color/md_theme_onSurfaceVariant" />
     </LinearLayout>
 </LinearLayout>

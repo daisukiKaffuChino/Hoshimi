@@ -8,7 +8,7 @@ Technical overview, security invariants, and build gates for **Hoshimi (星見)*
 - **Native Libraries**: Release APK is enforced at build time by `:app:verifyReleaseApkGate` (**zero `.so` native libraries**).
 - **Dependency Guard**: `:app:verifyForbiddenDependencies` fails the build if prohibited libraries (such as Compose, CameraX, `androidx.preference`, `security-crypto`, or SQLCipher) enter `releaseRuntimeClasspath`.
 - **UI Architecture**: Pure AndroidX View + ViewBinding + Material 3 + `RecyclerView` (`ListAdapter`/`DiffUtil`) + `ViewPager2`, using system fonts plus a minimal subsetted display font (`Hoshimi WenKai Light`).
-- **Activity Footprint**: Consolidated to 12 `FragmentActivity` entry points (`ShellActivity`, `WelcomeActivity`, `TrampolineActivity`, `SearchActivity`, `CustomTabActivity`, `LibraryActivity`, `DownloadsActivity`, `SettingsActivity`, `UserScriptsActivity`, `ScannerActivity`, `PdfViewerActivity`, `AiAssistantActivity`), with secondary management screens hosted as `@AndroidEntryPoint` Fragments inside `SettingsActivity`.
+- **Activity Footprint**: Consolidated to 12 Activity entry points (10 `AppCompatActivity` UI screens: `ShellActivity`, `WelcomeActivity`, `CustomTabActivity`, `LibraryActivity`, `DownloadsActivity`, `SettingsActivity`, `UserScriptsActivity`, `ScannerActivity`, `PdfViewerActivity`, `AiAssistantActivity`, plus 2 lightweight `ComponentActivity` trampolines: `TrampolineActivity`, `SearchActivity`), with secondary management screens hosted as `@AndroidEntryPoint` Fragments inside `SettingsActivity`.
 - **Reproducible Builds**: `dependenciesInfo { includeInApk = false; includeInBundle = false }` is enabled in `app/build.gradle.kts`.
 
 ## Tech Stack

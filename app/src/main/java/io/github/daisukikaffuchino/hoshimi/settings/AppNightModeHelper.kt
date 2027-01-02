@@ -1,6 +1,5 @@
 package io.github.daisukikaffuchino.hoshimi.settings
 
-import android.app.Activity
 import android.app.UiModeManager
 import android.content.Context
 import android.content.res.Configuration
@@ -10,7 +9,9 @@ import androidx.appcompat.app.AppCompatDelegate
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 
 /**
- * Applies app-wide light/dark/system mode without requiring AppCompatActivity inheritance.
+ * Applies app-wide light/dark/system mode using [UiModeManager] on Android 12+ and
+ * [AppCompatDelegate.setDefaultNightMode] on Android 10–11. Both paths automatically recreate
+ * active [androidx.appcompat.app.AppCompatActivity] instances when the effective mode changes.
  */
 object AppNightModeHelper {
     fun isSystemDarkMode(): Boolean =
@@ -46,17 +47,6 @@ object AppNightModeHelper {
                 else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
             }
             runCatching { AppCompatDelegate.setDefaultNightMode(target) }
-        }
-    }
-
-    /**
-     * Applies the chosen night mode and avoids a double-recreate race on Android 12+
-     * where `UiModeManager.setApplicationNightMode()` triggers configuration recreation itself.
-     */
-    fun applyAndRecreateIfNeeded(activity: Activity, mode: Int) {
-        apply(activity.applicationContext, mode)
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            activity.recreate()
         }
     }
 }

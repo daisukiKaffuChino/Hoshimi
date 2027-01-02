@@ -27,7 +27,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doOnTextChanged
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -65,7 +65,7 @@ import androidx.core.view.isVisible
  * search, sort popup menu, date grouping, live throughput/ETA, and real APK archive icons.
  */
 @AndroidEntryPoint
-class DownloadsActivity : FragmentActivity() {
+class DownloadsActivity : AppCompatActivity() {
 
     @Inject
     lateinit var coordinator: DownloadCoordinator

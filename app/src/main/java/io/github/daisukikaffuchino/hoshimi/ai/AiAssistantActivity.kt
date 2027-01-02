@@ -15,7 +15,7 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -44,13 +44,13 @@ import javax.inject.Inject
 import androidx.core.view.isVisible
 
 /**
- * Built-in extensible AI Chat Assistant Activity (`FragmentActivity`, zero AppCompat).
+ * Built-in extensible AI Chat Assistant Activity (`AppCompatActivity`).
  * - OpenAI-compatible SSE streaming with collapsible reasoning chains
  * - AndroidKeyStore AES-256-GCM encrypted backend API tokens
  * - Global system prompt, custom variable prompt templates, and conversation export (.md/.txt)
  */
 @AndroidEntryPoint
-class AiAssistantActivity : FragmentActivity() {
+class AiAssistantActivity : AppCompatActivity() {
 
     @Inject
     lateinit var aiRepository: AiRepository

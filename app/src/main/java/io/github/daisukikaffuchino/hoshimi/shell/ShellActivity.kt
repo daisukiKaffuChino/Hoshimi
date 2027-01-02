@@ -39,7 +39,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.core.widget.doAfterTextChanged
-import androidx.fragment.app.FragmentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -158,15 +158,15 @@ import androidx.core.view.isVisible
 
 /**
  * Primary browser shell Activity.
- * - Inherits directly from [FragmentActivity] (zero AppCompat / Material).
+ * - Uses [AppCompatActivity] with Material 3 DayNight theming and Nippon traditional color overlays.
  * - Uses explicit Intent routing in [onCreate] & [onNewIntent] (never in-memory navigation bus).
- * - Manages multi-tab LRU freeze pool (max 4 live WebViews) and Multi-Profile incognito isolation
+ * - Manages multi-tab RAM-adaptive LRU freeze pool and Multi-Profile incognito isolation
  *   through [TabManager] inside a dedicated [FrameLayout] container.
  * - Serves internal pages under `appassets.androidplatform.net/hoshimi/` with 128-bit Token JS Bridge.
  * - Live-applies 14 per-site `conf` settings + synchronized WebView/OkHttp proxy overrides.
  */
 @AndroidEntryPoint
-class ShellActivity : FragmentActivity(),
+class ShellActivity : AppCompatActivity(),
     HoshimiWebViewCallbacks,
     HoshimiChromeCallbacks {
 
@@ -715,7 +715,6 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
-    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) &&
@@ -2720,7 +2719,7 @@ class ShellActivity : FragmentActivity(),
                     Toast.LENGTH_SHORT
                 ).show()
             }
-            AppNightModeHelper.applyAndRecreateIfNeeded(this@ShellActivity, nextMode)
+            AppNightModeHelper.apply(this@ShellActivity, nextMode)
         }
     }
 

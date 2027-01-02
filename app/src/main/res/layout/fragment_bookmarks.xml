@@ -27,7 +27,7 @@
             android:padding="@dimen/space_md"
             android:scaleType="centerInside"
             android:src="@drawable/ic_sym_close"
-            android:tint="?attr/colorOnPrimaryContainer" />
+            app:tint="?attr/colorOnPrimaryContainer" />
 
         <TextView
             android:id="@+id/selectionCountText"
@@ -82,7 +82,7 @@
                 android:contentDescription="@null"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_sym_search"
-                android:tint="@color/md_theme_onSurfaceVariant" />
+                app:tint="@color/md_theme_onSurfaceVariant" />
 
             <EditText
                 android:id="@+id/bookmarksSearchInput"
@@ -109,7 +109,7 @@
                 android:padding="10dp"
                 android:scaleType="centerInside"
                 android:src="@drawable/ic_sym_close"
-                android:tint="@color/md_theme_onSurfaceVariant"
+                app:tint="@color/md_theme_onSurfaceVariant"
                 android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
@@ -135,7 +135,7 @@
             android:contentDescription="@null"
             android:importantForAccessibility="no"
             android:src="@drawable/ic_sym_arrow_back"
-            android:tint="@color/md_theme_onSurfaceVariant" />
+            app:tint="@color/md_theme_onSurfaceVariant" />
 
         <TextView
             android:id="@+id/breadcrumbText"
@@ -181,7 +181,7 @@
                 android:importantForAccessibility="no"
                 android:padding="18dp"
                 android:src="@drawable/ic_sym_bookmarks"
-                android:tint="@color/md_theme_onSurfaceVariant" />
+                app:tint="@color/md_theme_onSurfaceVariant" />
 
             <TextView
                 android:layout_width="wrap_content"

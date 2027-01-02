@@ -46,7 +46,7 @@
                     android:layout_height="@dimen/touch_target_min"
                     android:contentDescription="@string/scanner_action_copy"
                     android:src="@drawable/ic_sym_content_copy"
-                    android:tint="@color/md_theme_onSurfaceVariant" />
+                    app:tint="@color/md_theme_onSurfaceVariant" />
             </LinearLayout>
 
             <LinearLayout
@@ -66,7 +66,7 @@
                     android:layout_marginEnd="@dimen/space_xs"
                     android:importantForAccessibility="no"
                     android:src="@drawable/ic_sym_expand_more"
-                    android:tint="@color/md_theme_onSurfaceVariant" />
+                    app:tint="@color/md_theme_onSurfaceVariant" />
 
                 <TextView
                     android:id="@+id/aiReasoningToggle"

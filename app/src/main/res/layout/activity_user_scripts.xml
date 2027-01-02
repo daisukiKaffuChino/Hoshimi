@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/scriptsRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -24,7 +25,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/cd_nav_back"
             android:src="@drawable/ic_sym_arrow_back"
-            android:tint="@color/md_theme_onSurface" />
+            app:tint="@color/md_theme_onSurface" />
 
         <LinearLayout
             android:id="@+id/scriptsTitleContainer"
@@ -63,7 +64,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/cd_site_scripts_add"
             android:src="@drawable/ic_sym_add"
-            android:tint="@color/md_theme_onSurface"
+            app:tint="@color/md_theme_onSurface"
             android:visibility="visible" />
 
         <ImageButton
@@ -73,7 +74,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/script_editor_help"
             android:src="@drawable/ic_sym_help"
-            android:tint="@color/md_theme_onSurface"
+            app:tint="@color/md_theme_onSurface"
             android:visibility="gone" />
 
         <ImageButton
@@ -83,7 +84,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/script_editor_save"
             android:src="@drawable/ic_sym_save"
-            android:tint="?attr/colorPrimary"
+            app:tint="?attr/colorPrimary"
             android:visibility="gone" />
     </LinearLayout>
 

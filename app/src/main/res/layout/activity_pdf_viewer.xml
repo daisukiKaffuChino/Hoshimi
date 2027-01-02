@@ -26,7 +26,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/cd_nav_back"
             android:src="@drawable/ic_sym_arrow_back"
-            android:tint="@color/md_theme_onSurface" />
+            app:tint="@color/md_theme_onSurface" />
 
         <TextView
             android:id="@+id/pdfTitleView"
@@ -45,7 +45,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/cd_pdf_zoom_out"
             android:src="@drawable/ic_sym_zoom_out"
-            android:tint="@color/md_theme_onSurface" />
+            app:tint="@color/md_theme_onSurface" />
 
         <ImageButton
             android:id="@+id/pdfZoomInButton"
@@ -54,7 +54,7 @@
             android:layout_height="@dimen/touch_target_min"
             android:contentDescription="@string/cd_pdf_zoom_in"
             android:src="@drawable/ic_sym_zoom_in"
-            android:tint="@color/md_theme_onSurface" />
+            app:tint="@color/md_theme_onSurface" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/pdfPageJumpButton"

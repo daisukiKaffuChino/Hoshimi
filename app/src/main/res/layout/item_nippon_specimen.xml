@@ -32,7 +32,7 @@
                 android:layout_margin="6dp"
                 android:importantForAccessibility="no"
                 android:src="@drawable/ic_sym_check"
-                android:tint="@android:color/white"
+                app:tint="@android:color/white"
                 android:visibility="gone" />
         </FrameLayout>
 
