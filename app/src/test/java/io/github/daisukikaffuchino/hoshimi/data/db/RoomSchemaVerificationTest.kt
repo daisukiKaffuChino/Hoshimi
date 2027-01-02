@@ -15,11 +15,11 @@ class RoomSchemaVerificationTest {
 
     private fun readSchemaJson(): String {
         val candidates = listOf(
-            File("schemas/io.github.daisukikaffuchino.hoshimi.data.db.HoshimiDatabase/2.json"),
-            File("app/schemas/io.github.daisukikaffuchino.hoshimi.data.db.HoshimiDatabase/2.json")
+            File("schemas/io.github.daisukikaffuchino.hoshimi.data.db.HoshimiDatabase/1.json"),
+            File("app/schemas/io.github.daisukikaffuchino.hoshimi.data.db.HoshimiDatabase/1.json")
         )
         val schemaFile = candidates.firstOrNull { it.isFile }
-            ?: error("Room schema 2.json not found in ${candidates.map { it.absolutePath }}")
+            ?: error("Room schema 1.json not found in ${candidates.map { it.absolutePath }}")
         return schemaFile.readText(Charsets.UTF_8)
     }
 

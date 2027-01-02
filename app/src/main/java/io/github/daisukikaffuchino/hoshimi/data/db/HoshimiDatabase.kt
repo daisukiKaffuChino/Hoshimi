@@ -45,7 +45,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.entity.UserScriptEntity
         AiMessageEntity::class,
         AiSuggestionEntity::class
     ],
-    version = 2,
+    version = 1,
     exportSchema = true
 )
 abstract class HoshimiDatabase : RoomDatabase() {
