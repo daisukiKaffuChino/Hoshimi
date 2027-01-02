@@ -30,6 +30,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.core.view.isVisible
 
 /**
  * Per-site 14-item configuration + master toggle + single-site AdBlock toggle backed by Room `conf`.
@@ -79,7 +80,7 @@ class SiteSettingsFragment : Fragment() {
             (activity as? SettingsHostNavigator)?.navigateBackFromFragment()
                 ?: activity?.onBackPressedDispatcher?.onBackPressed()
         }
-        binding.settingsListResetButton.visibility = View.VISIBLE
+        binding.settingsListResetButton.isVisible = true
         binding.settingsListResetButton.tooltipText = getString(R.string.site_opt_reset)
         binding.settingsListResetButton.setOnClickListener { confirmResetSiteSettings() }
 

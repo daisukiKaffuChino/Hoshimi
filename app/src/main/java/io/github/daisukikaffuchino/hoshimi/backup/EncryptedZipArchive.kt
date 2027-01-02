@@ -1,5 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.backup
 
+import android.annotation.SuppressLint
 import io.github.daisukikaffuchino.hoshimi.util.readBoundedBytesOrThrow
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -586,7 +587,10 @@ object EncryptedZipArchive {
 
     /**
      * WinZip AES-CTR uses a 16-byte little-endian block counter starting at 1.
+     * Raw AES block encryption (`AES/ECB/NoPadding`) is invoked strictly on the monotonic
+     * counter block to generate the CTR keystream (never directly on plaintext).
      */
+    @SuppressLint("GetInstance")
     private fun winZipAesCtrTransform(aesKey: ByteArray, input: ByteArray): ByteArray {
         if (input.isEmpty()) return ByteArray(0)
         val cipher = Cipher.getInstance("AES/ECB/NoPadding")

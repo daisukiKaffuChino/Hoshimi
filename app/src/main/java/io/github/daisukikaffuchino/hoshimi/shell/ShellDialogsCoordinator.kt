@@ -75,6 +75,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import java.io.File
+import java.util.Locale
+import androidx.core.graphics.toColorInt
+import androidx.core.view.isVisible
 
 /**
  * Coordinates secondary browser dialogs and progressive page translation state on behalf of
@@ -280,8 +283,8 @@ class ShellDialogsCoordinator(
             probeJob?.cancel()
             val targetProvider = selectedProvider
             if (targetProvider == BrowserSettingsSnapshot.TRANSLATE_PROVIDER_CAIYUN && caiyunToken.isBlank()) {
-                dialogBinding.translateProviderLoading.visibility = View.GONE
-                dialogBinding.translateProviderStatusButton.visibility = View.VISIBLE
+                dialogBinding.translateProviderLoading.isVisible = false
+                dialogBinding.translateProviderStatusButton.isVisible = true
                 dialogBinding.translateProviderStatusButton.setImageResource(R.drawable.ic_sym_warning)
                 dialogBinding.translateProviderStatusButton.imageTintList =
                     ColorStateList.valueOf(ContextCompat.getColor(activity, R.color.md_theme_error))
@@ -289,15 +292,15 @@ class ShellDialogsCoordinator(
                     activity.getString(R.string.translate_caiyun_token_missing)
                 return
             }
-            dialogBinding.translateProviderLoading.visibility = View.VISIBLE
-            dialogBinding.translateProviderStatusButton.visibility = View.GONE
+            dialogBinding.translateProviderLoading.isVisible = true
+            dialogBinding.translateProviderStatusButton.isVisible = false
             dialogBinding.translateProviderStatusButton.contentDescription =
                 activity.getString(R.string.translate_provider_testing)
             probeJob = activity.lifecycleScope.launch {
                 val ok = webPageTranslator.testProviderConnectivity(targetProvider, caiyunToken)
                 if (dismissed || targetProvider != selectedProvider) return@launch
-                dialogBinding.translateProviderLoading.visibility = View.GONE
-                dialogBinding.translateProviderStatusButton.visibility = View.VISIBLE
+                dialogBinding.translateProviderLoading.isVisible = false
+                dialogBinding.translateProviderStatusButton.isVisible = true
                 if (ok) {
                     dialogBinding.translateProviderStatusButton.setImageResource(R.drawable.ic_sym_check_circle)
                     dialogBinding.translateProviderStatusButton.imageTintList =
@@ -1017,7 +1020,7 @@ class ShellDialogsCoordinator(
         val progressBar = ProgressBar(activity)
         val previewHeight = (activity.resources.displayMetrics.heightPixels * 0.5f).toInt().coerceAtLeast((240 * density).toInt())
         val previewBox = FrameLayout(activity).apply {
-            setBackgroundColor(Color.parseColor("#111318"))
+            setBackgroundColor("#111318".toColorInt())
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, previewHeight)
             addView(imageView, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             addView(progressBar, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER))
@@ -1064,7 +1067,7 @@ class ShellDialogsCoordinator(
 
         fun showAt(index: Int) {
             currentIndex = index.coerceIn(0, images.lastIndex)
-            counterView.text = "${currentIndex + 1} / ${images.size}"
+            counterView.text = String.format(Locale.getDefault(), "%d / %d", currentIndex + 1, images.size)
             prevBtn.isEnabled = currentIndex > 0
             prevBtn.alpha = if (prevBtn.isEnabled) 1f else 0.35f
             nextBtn.isEnabled = currentIndex < images.lastIndex
@@ -1076,7 +1079,7 @@ class ShellDialogsCoordinator(
             val gen = ++loadGen
             currentCache = null
             recycleCurrentBitmap()
-            progressBar.visibility = View.VISIBLE
+            progressBar.isVisible = true
             saveBtn.isEnabled = false
             saveBtn.alpha = 0.45f
             shareBtn.isEnabled = false
@@ -1094,7 +1097,7 @@ class ShellDialogsCoordinator(
                     bmp?.let { if (!it.isRecycled) it.recycle() }
                     return@launch
                 }
-                progressBar.visibility = View.GONE
+                progressBar.isVisible = false
                 if (fetched != null && bmp != null) {
                     currentCache = fetched
                     currentBitmap = bmp
@@ -1219,7 +1222,7 @@ class ShellDialogsCoordinator(
         val hasExternal = externalApps.isNotEmpty()
         dialogBinding.downloadDownloaderRow.isClickable = hasExternal
         dialogBinding.downloadDownloaderRow.isFocusable = hasExternal
-        dialogBinding.downloadDownloaderChevron.visibility = if (hasExternal) View.VISIBLE else View.GONE
+        dialogBinding.downloadDownloaderChevron.isVisible = hasExternal
         if (hasExternal) {
             dialogBinding.downloadDownloaderRow.setOnClickListener {
                 MaterialDialogChoices.showSingleChoice(

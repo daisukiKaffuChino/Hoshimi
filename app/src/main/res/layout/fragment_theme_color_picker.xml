@@ -1,21 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/pickerRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FF232D42"
     android:clickable="true"
-    android:focusable="true">
+    android:focusable="true"
+    android:orientation="vertical">
 
     <!-- Full-bleed color hero stage (Nippon Colors editorial aesthetic) -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:orientation="vertical">
-
-        <FrameLayout
-            android:id="@+id/heroStage"
+    <FrameLayout
+        android:id="@+id/heroStage"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:minHeight="288dp">
@@ -111,7 +108,8 @@
                 android:paddingHorizontal="18dp"
                 android:paddingTop="18dp"
                 android:paddingBottom="12dp"
-                android:scrollbars="none">
+                android:scrollbars="none"
+                tools:ignore="NestedWeights">
 
                 <LinearLayout
                     android:layout_width="match_parent"
@@ -173,5 +171,4 @@
                     app:cornerRadius="14dp" />
             </FrameLayout>
         </LinearLayout>
-    </LinearLayout>
-</FrameLayout>
+</LinearLayout>

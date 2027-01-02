@@ -4,7 +4,6 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.ColorStateList
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.Toast
@@ -17,6 +16,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 import io.github.daisukikaffuchino.hoshimi.data.db.entity.AiMessageEntity
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemAiMessageBinding
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
+import androidx.core.view.isVisible
 
 class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHolder>(Diff) {
 
@@ -84,7 +84,7 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
             val reasoning = msg.reasoning
             if (!reasoning.isNullOrBlank()) {
                 val expanded = msg.id in expandedReasoningIds
-                binding.aiReasoningToggleRow.visibility = View.VISIBLE
+                binding.aiReasoningToggleRow.isVisible = true
                 binding.aiReasoningToggle.setText(
                     if (expanded) R.string.ai_reasoning_expanded else R.string.ai_reasoning_collapsed
                 )
@@ -97,7 +97,7 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
                         .setDuration(MotionTokens.DURATION_MICRO)
                         .start()
                 }
-                binding.aiReasoningBody.visibility = if (expanded) View.VISIBLE else View.GONE
+                binding.aiReasoningBody.isVisible = expanded
                 binding.aiReasoningBody.text = reasoning
                 binding.aiReasoningToggleRow.setOnClickListener {
                     val pos = bindingAdapterPosition
@@ -112,8 +112,8 @@ class AiMessageAdapter : ListAdapter<AiMessageEntity, AiMessageAdapter.MessageHo
                 }
             } else {
                 binding.aiReasoningToggleRow.setOnClickListener(null)
-                binding.aiReasoningToggleRow.visibility = View.GONE
-                binding.aiReasoningBody.visibility = View.GONE
+                binding.aiReasoningToggleRow.isVisible = false
+                binding.aiReasoningBody.isVisible = false
             }
 
             binding.aiMessageBody.text = if (!isUser) {

@@ -10,6 +10,7 @@ import io.github.daisukikaffuchino.hoshimi.BuildConfig
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.pdf.PdfViewerActivity
 import java.io.File
+import androidx.core.net.toUri
 
 /**
  * Opens completed downloaded files (MediaStore `content://`, SAF `content://`, or local `File`
@@ -47,7 +48,7 @@ object DownloadFileOpener {
         if (isApk && !context.packageManager.canRequestPackageInstalls()) {
             val permIntent = Intent(
                 Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                Uri.parse("package:${context.packageName}")
+                "package:${context.packageName}".toUri()
             ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             return runCatching {
                 context.startActivity(permIntent)
@@ -119,7 +120,7 @@ object DownloadFileOpener {
     }
 
     private fun resolveShareableUri(context: Context, rawUri: String): Uri? {
-        val parsed = Uri.parse(rawUri)
+        val parsed = rawUri.toUri()
         if (parsed.scheme.equals("content", ignoreCase = true)) {
             return parsed
         }

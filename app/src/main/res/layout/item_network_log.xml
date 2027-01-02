@@ -30,7 +30,7 @@
             android:layout_marginStart="8dp"
             android:paddingHorizontal="6dp"
             android:paddingVertical="1dp"
-            android:textSize="10.5sp"
+            android:textSize="11sp"
             android:textStyle="bold" />
 
         <TextView
@@ -40,7 +40,7 @@
             android:layout_marginStart="6dp"
             android:paddingHorizontal="6dp"
             android:paddingVertical="1dp"
-            android:textSize="10.5sp" />
+            android:textSize="11sp" />
     </LinearLayout>
 
     <TextView

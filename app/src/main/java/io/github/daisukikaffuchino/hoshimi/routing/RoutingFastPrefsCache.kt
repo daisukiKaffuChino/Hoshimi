@@ -1,6 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.routing
 
 import android.content.Context
+import androidx.core.content.edit
 import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 
 /**
@@ -51,9 +52,9 @@ object RoutingFastPrefsCache {
         memorySnapshot = next
         context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_DISABLE_CUSTOM_TABS, disableCustomTabs)
-            .putString(KEY_SEARCH_ENGINE_URL, cleanSearch)
-            .apply()
+            .edit {
+                putBoolean(KEY_DISABLE_CUSTOM_TABS, disableCustomTabs)
+                putString(KEY_SEARCH_ENGINE_URL, cleanSearch)
+            }
     }
 }

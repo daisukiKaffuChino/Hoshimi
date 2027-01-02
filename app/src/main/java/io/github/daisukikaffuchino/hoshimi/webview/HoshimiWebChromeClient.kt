@@ -10,6 +10,7 @@ import android.webkit.GeolocationPermissions
 import android.webkit.JsPromptResult
 import android.webkit.JsResult
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -240,7 +241,7 @@ class HoshimiWebChromeClient(
                 mainHandler.removeCallbacks(timeoutCleanup)
                 runCatching {
                     tempWebView.stopLoading()
-                    tempWebView.webViewClient = WebViewClient()
+                    tempWebView.webViewClient = NoOpSafeWebViewClient
                     tempWebView.destroy()
                 }
             }
@@ -270,6 +271,14 @@ class HoshimiWebChromeClient(
                 if (!url.isNullOrBlank() && !url.equals("about:blank", ignoreCase = true)) {
                     dispatchUrlAndDestroy(url)
                 }
+            }
+
+            override fun onRenderProcessGone(
+                view: WebView?,
+                detail: RenderProcessGoneDetail?
+            ): Boolean {
+                destroyTempOnce()
+                return true
             }
         }
         transport.webView = tempWebView

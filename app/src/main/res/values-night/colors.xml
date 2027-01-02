@@ -52,20 +52,10 @@
     <color name="hoshimi_scanner_scrim">#91000000</color>
     <color name="hoshimi_scanner_overlay_fg">#FFFFFFFF</color>
     <color name="hoshimi_scanner_bg">#FF000000</color>
-    <color name="hoshimi_scanner_accent">#FF93C5FD</color>
     <color name="hoshimi_scanner_pill_bg">#B3111827</color>
     <color name="hoshimi_pdf_page_bg">#FFFFFFFF</color>
     <color name="hoshimi_fullscreen_video_bg">#FF000000</color>
     <color name="hoshimi_widget_scrim">#40000000</color>
     <color name="hoshimi_widget_stroke">#66FFFFFF</color>
     <color name="hoshimi_snackbar_action">#FF1E4D8C</color>
-
-    <!-- Legacy Aliases (bridged for Modules 3b-3f) -->
-    <color name="hoshimi_surface">@color/md_theme_surface</color>
-    <color name="hoshimi_surface_variant">@color/md_theme_surfaceContainerLow</color>
-    <color name="hoshimi_on_surface">@color/md_theme_onSurface</color>
-    <color name="hoshimi_on_surface_secondary">@color/md_theme_onSurfaceVariant</color>
-    <color name="hoshimi_accent">@color/md_theme_primary</color>
-    <color name="hoshimi_divider">@color/md_theme_outlineVariant</color>
-    <color name="hoshimi_scrim">@color/md_theme_scrim</color>
 </resources>

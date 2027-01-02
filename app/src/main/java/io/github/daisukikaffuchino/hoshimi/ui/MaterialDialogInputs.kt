@@ -1,5 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.ui
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.text.InputType
 import android.view.Gravity
@@ -15,6 +16,7 @@ import io.github.daisukikaffuchino.hoshimi.R
  */
 object MaterialDialogInputs {
 
+    @SuppressLint("InflateParams")
     fun createField(
         context: Context,
         hint: CharSequence,

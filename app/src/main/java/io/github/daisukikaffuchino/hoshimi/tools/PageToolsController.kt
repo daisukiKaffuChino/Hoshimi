@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.tools
 
+import androidx.core.graphics.withScale
+
 import android.content.Context
 import android.graphics.pdf.PdfDocument
 import android.net.Uri
@@ -71,12 +73,11 @@ class PageToolsController @Inject constructor() {
                         val info = PdfDocument.PageInfo.Builder(pageWidth, pageHeight, p + 1).create()
                         val page = doc.startPage(info)
                         val canvas = page.canvas
-                        canvas.save()
-                        canvas.scale(scale, scale)
-                        canvas.translate(0f, -(p * pageSlicePx).toFloat())
-                        webView.scrollTo(0, 0)
-                        webView.draw(canvas)
-                        canvas.restore()
+                        canvas.withScale(scale, scale) {
+                            translate(0f, -(p * pageSlicePx).toFloat())
+                            webView.scrollTo(0, 0)
+                            webView.draw(this)
+                        }
                         doc.finishPage(page)
                     }
                 } finally {

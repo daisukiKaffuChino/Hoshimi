@@ -1,5 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.gesture
 
+import android.annotation.SuppressLint
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
@@ -16,6 +17,8 @@ class BottomBarSwipeGesture(
     private var downX = 0f
     private var downY = 0f
 
+    // Normal taps return false so child buttons receive click/accessibility events unmodified.
+    @SuppressLint("ClickableViewAccessibility")
     override fun onTouch(v: View, event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {

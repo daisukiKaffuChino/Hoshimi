@@ -30,6 +30,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.core.view.isVisible
 
 /**
  * Local password vault UI hosted inside [io.github.daisukikaffuchino.hoshimi.settings.SettingsActivity].
@@ -65,7 +66,7 @@ class PasswordVaultFragment : Fragment() {
             (activity as? SettingsHostNavigator)?.navigateBackFromFragment()
                 ?: activity?.onBackPressedDispatcher?.onBackPressed()
         }
-        binding.settingsListAddButton.visibility = View.VISIBLE
+        binding.settingsListAddButton.isVisible = true
         binding.settingsListAddButton.contentDescription = getString(R.string.pass_add_new)
         binding.settingsListAddButton.tooltipText = getString(R.string.pass_add_new)
         binding.settingsListAddButton.setOnClickListener { showAddPasswordDialog() }

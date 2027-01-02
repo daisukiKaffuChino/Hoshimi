@@ -12,7 +12,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
-import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -371,13 +370,13 @@ class ReadAloudService : Service(), TextToSpeech.OnInitListener {
     }
 
     private fun startForegroundSafe(notification: Notification): Boolean {
-        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-        } else {
-            0
-        }
         return runCatching {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+            )
             isForegroundPromoted = true
             true
         }.getOrDefault(false)

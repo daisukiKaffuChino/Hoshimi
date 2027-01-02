@@ -7,6 +7,7 @@ import android.widget.ImageView
 import androidx.annotation.ColorRes
 import androidx.core.content.ContextCompat
 import io.github.daisukikaffuchino.hoshimi.R
+import androidx.core.graphics.createBitmap
 
 /**
  * Reusable flicker-free Shared-Axis X page transition controller for single-Activity
@@ -70,7 +71,7 @@ class InPlacePageTransitionController(
         val height = contentPage.height
         if (width <= 0 || height <= 0) return null
         return runCatching {
-            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+            val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bitmap)
             canvas.drawColor(ContextCompat.getColor(contentPage.context, surfaceColorRes))
             contentPage.draw(canvas)

@@ -5,6 +5,7 @@ import android.graphics.Color
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import androidx.core.graphics.createBitmap
 
 /**
  * Pure JVM/ZXing QR code generator (`com.google.zxing:core`, zero native `.so`).
@@ -30,7 +31,7 @@ object QrCodeGenerator {
                     pixels[offset + x] = if (matrix.get(x, y)) fg else bg
                 }
             }
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
+            createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
                 setPixels(pixels, 0, width, 0, 0, width, height)
             }
         }.getOrNull()

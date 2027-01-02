@@ -17,6 +17,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import androidx.core.view.isVisible
 
 data class TabRowItem(
     val record: TabRecord,
@@ -123,12 +124,12 @@ class TabListAdapter(
             val thumb = thumbnailProvider(record.id)
             if (thumb != null && !thumb.isRecycled) {
                 binding.tabThumbnail.setImageBitmap(thumb)
-                binding.tabThumbnail.visibility = View.VISIBLE
-                binding.tabThumbnailPlaceholder.visibility = View.GONE
+                binding.tabThumbnail.isVisible = true
+                binding.tabThumbnailPlaceholder.isVisible = false
             } else {
                 binding.tabThumbnail.setImageDrawable(null)
-                binding.tabThumbnail.visibility = View.GONE
-                binding.tabThumbnailPlaceholder.visibility = View.VISIBLE
+                binding.tabThumbnail.isVisible = false
+                binding.tabThumbnailPlaceholder.isVisible = true
             }
 
             val badges = mutableListOf<String>()
@@ -157,7 +158,7 @@ class TabListAdapter(
                 binding.tabCloseButton.isLongClickable = false
             }
             if (badges.isNotEmpty()) {
-                binding.tabBadge.visibility = View.VISIBLE
+                binding.tabBadge.isVisible = true
                 binding.tabBadge.text = badges.joinToString("  ")
                 if (isIncognito) {
                     binding.tabBadge.setBackgroundResource(R.drawable.bg_tab_count_incognito)
@@ -167,7 +168,7 @@ class TabListAdapter(
                     binding.tabBadge.setTextColor(ContextCompat.getColor(ctx, R.color.md_theme_onSurfaceVariant))
                 }
             } else {
-                binding.tabBadge.visibility = View.GONE
+                binding.tabBadge.isVisible = false
             }
 
             cancelIconJob()

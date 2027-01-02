@@ -42,6 +42,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
 import javax.inject.Inject
+import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 
 sealed interface BookmarkRow {
     val stableId: String
@@ -162,7 +164,7 @@ class BookmarksFragment : Fragment() {
         }
         binding.bookmarksSearchInput.doOnTextChanged { s, _, _, _ ->
             val raw = s?.toString().orEmpty()
-            binding.bookmarksSearchClearButton.visibility = if (raw.isEmpty()) View.GONE else View.VISIBLE
+            binding.bookmarksSearchClearButton.isVisible = raw.isNotEmpty()
             searchQuery.value = raw.trim()
         }
 
@@ -176,7 +178,7 @@ class BookmarksFragment : Fragment() {
                 selectedIds.addAll(allIds)
             }
             updateSelectionChrome()
-            adapter.notifyDataSetChanged()
+            refreshSelectionVisuals()
         }
         binding.selectionDeleteButton.setOnClickListener {
             val toDelete = adapter.currentList.filter { it.stableId in selectedIds }
@@ -220,7 +222,7 @@ class BookmarksFragment : Fragment() {
             selectionModeActive = false
         }
         updateSelectionChrome()
-        adapter.notifyDataSetChanged()
+        refreshSelectionVisuals()
     }
 
     private fun exitSelectionMode() {
@@ -228,16 +230,22 @@ class BookmarksFragment : Fragment() {
         selectedIds.clear()
         if (_binding != null) {
             updateSelectionChrome()
-            adapter.notifyDataSetChanged()
+            refreshSelectionVisuals()
+        }
+    }
+
+    private fun refreshSelectionVisuals() {
+        if (adapter.itemCount > 0) {
+            adapter.notifyItemRangeChanged(0, adapter.itemCount)
         }
     }
 
     private fun updateSelectionChrome() {
-        binding.selectionBar.visibility = if (selectionModeActive) View.VISIBLE else View.GONE
-        binding.bookmarksSearchContainer.visibility = if (selectionModeActive) View.GONE else View.VISIBLE
+        binding.selectionBar.isVisible = selectionModeActive
+        binding.bookmarksSearchContainer.isVisible = !selectionModeActive
         val showBreadcrumb = !selectionModeActive && activeFolder != null
-        binding.bookmarksActionBar.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
-        binding.bookmarksActionDivider.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
+        binding.bookmarksActionBar.isVisible = showBreadcrumb
+        binding.bookmarksActionDivider.isVisible = showBreadcrumb
         binding.selectionCountText.text = getString(R.string.selection_count, selectedIds.size)
         if (selectionModeActive) {
             binding.bookmarksFab.hide()
@@ -320,8 +328,8 @@ class BookmarksFragment : Fragment() {
                         val token = ++animatorRestoreToken
                         b.bookmarksRecyclerView.itemAnimator = null
                         // Keep INVISIBLE (not GONE) so RecyclerView still runs layout and drains pending removals.
-                        b.bookmarksRecyclerView.visibility = View.INVISIBLE
-                        b.emptyBookmarksView.visibility = View.VISIBLE
+                        b.bookmarksRecyclerView.isInvisible = true
+                        b.emptyBookmarksView.isVisible = true
                         if (!selectionModeActive && !b.bookmarksFab.isShown) {
                             b.bookmarksFab.show()
                         }
@@ -339,7 +347,7 @@ class BookmarksFragment : Fragment() {
                     } else {
                         val snapReveal = isShowingEmpty ||
                             !hasRenderedInitialList ||
-                            b.bookmarksRecyclerView.visibility != View.VISIBLE
+                            !b.bookmarksRecyclerView.isVisible
                         isShowingEmpty = false
                         hasRenderedInitialList = true
                         if (snapReveal) {
@@ -348,8 +356,8 @@ class BookmarksFragment : Fragment() {
                             adapter.submitList(rows) {
                                 val live = _binding ?: return@submitList
                                 if (adapter.currentList.isNotEmpty()) {
-                                    live.emptyBookmarksView.visibility = View.GONE
-                                    live.bookmarksRecyclerView.visibility = View.VISIBLE
+                                    live.emptyBookmarksView.isVisible = false
+                                    live.bookmarksRecyclerView.isVisible = true
                                     live.bookmarksRecyclerView.post {
                                         val latest = _binding ?: return@post
                                         if (animatorRestoreToken == token) {
@@ -372,8 +380,8 @@ class BookmarksFragment : Fragment() {
         val current = activeFolder
         binding.breadcrumbText.text = if (current == null) rootLabel else "$rootLabel / ${current.title}"
         val showBreadcrumb = !selectionModeActive && current != null
-        binding.bookmarksActionBar.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
-        binding.bookmarksActionDivider.visibility = if (showBreadcrumb) View.VISIBLE else View.GONE
+        binding.bookmarksActionBar.isVisible = showBreadcrumb
+        binding.bookmarksActionDivider.isVisible = showBreadcrumb
         if (!selectionModeActive && !binding.bookmarksFab.isShown) {
             binding.bookmarksFab.show()
         }
@@ -586,12 +594,12 @@ class BookmarksFragment : Fragment() {
                 val muted = ContextCompat.getColor(ctx, R.color.md_theme_onSurfaceVariant)
                 val outline = ContextCompat.getColor(ctx, R.color.md_theme_outlineVariant)
 
-                rowBinding.rowSelectIcon.visibility = if (selectionModeActive) View.VISIBLE else View.GONE
+                rowBinding.rowSelectIcon.isVisible = selectionModeActive
                 rowBinding.rowSelectIcon.setImageResource(
                     if (isSelected) R.drawable.ic_sym_check_circle else R.drawable.ic_sym_radio_button_unchecked
                 )
                 rowBinding.rowSelectIcon.imageTintList = ColorStateList.valueOf(if (isSelected) primary else muted)
-                rowBinding.rowDeleteButton.visibility = if (selectionModeActive) View.GONE else View.VISIBLE
+                rowBinding.rowDeleteButton.isVisible = !selectionModeActive
                 rowBinding.rowDeleteButton.setImageResource(R.drawable.ic_sym_more_vert)
                 rowBinding.rowDeleteButton.contentDescription = getString(R.string.cd_more_actions)
                 rowBinding.rowCard.strokeColor = if (isSelected) primary else outline

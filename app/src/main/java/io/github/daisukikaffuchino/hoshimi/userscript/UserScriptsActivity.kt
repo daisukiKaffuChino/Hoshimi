@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.userscript
 
+import androidx.activity.addCallback
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -10,7 +12,6 @@ import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.text.HtmlCompat
@@ -46,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import javax.inject.Inject
+import androidx.core.view.isVisible
 
 /**
  * Single-Activity UserScripts workspace hosting three views:
@@ -213,14 +215,9 @@ class UserScriptsActivity : FragmentActivity() {
     }
 
     private fun setupBackDispatcher() {
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    handleBackNavigation()
-                }
-            }
-        )
+        onBackPressedDispatcher.addCallback(this) {
+            handleBackNavigation()
+        }
     }
 
     private fun handleBackNavigation() {
@@ -385,21 +382,21 @@ class UserScriptsActivity : FragmentActivity() {
         when (currentPage) {
             Page.LIST -> {
                 binding.scriptsTitle.setText(R.string.userscripts_title)
-                binding.scriptsSubtitle.visibility = View.GONE
-                binding.scriptsAddButton.visibility = View.VISIBLE
-                binding.scriptsHelpButton.visibility = View.GONE
-                binding.scriptsSaveButton.visibility = View.GONE
-                binding.scriptsRecyclerView.visibility = View.VISIBLE
-                binding.editorScrollView.visibility = View.GONE
+                binding.scriptsSubtitle.isVisible = false
+                binding.scriptsAddButton.isVisible = true
+                binding.scriptsHelpButton.isVisible = false
+                binding.scriptsSaveButton.isVisible = false
+                binding.scriptsRecyclerView.isVisible = true
+                binding.editorScrollView.isVisible = false
             }
             Page.DETAIL -> {
                 binding.scriptsTitle.setText(R.string.script_detail_title)
-                binding.scriptsSubtitle.visibility = View.GONE
-                binding.scriptsAddButton.visibility = View.GONE
-                binding.scriptsHelpButton.visibility = View.GONE
-                binding.scriptsSaveButton.visibility = View.GONE
-                binding.scriptsRecyclerView.visibility = View.VISIBLE
-                binding.editorScrollView.visibility = View.GONE
+                binding.scriptsSubtitle.isVisible = false
+                binding.scriptsAddButton.isVisible = false
+                binding.scriptsHelpButton.isVisible = false
+                binding.scriptsSaveButton.isVisible = false
+                binding.scriptsRecyclerView.isVisible = true
+                binding.editorScrollView.isVisible = false
             }
             Page.EDITOR -> {
                 binding.scriptsTitle.setText(
@@ -411,15 +408,15 @@ class UserScriptsActivity : FragmentActivity() {
                 )
                 if (isEditorReadOnly) {
                     binding.scriptsSubtitle.setText(R.string.script_editor_builtin_readonly)
-                    binding.scriptsSubtitle.visibility = View.VISIBLE
+                    binding.scriptsSubtitle.isVisible = true
                 } else {
-                    binding.scriptsSubtitle.visibility = View.GONE
+                    binding.scriptsSubtitle.isVisible = false
                 }
-                binding.scriptsAddButton.visibility = View.GONE
-                binding.scriptsHelpButton.visibility = View.VISIBLE
-                binding.scriptsSaveButton.visibility = View.VISIBLE
-                binding.scriptsRecyclerView.visibility = View.GONE
-                binding.editorScrollView.visibility = View.VISIBLE
+                binding.scriptsAddButton.isVisible = false
+                binding.scriptsHelpButton.isVisible = true
+                binding.scriptsSaveButton.isVisible = true
+                binding.scriptsRecyclerView.isVisible = false
+                binding.editorScrollView.isVisible = true
             }
         }
     }

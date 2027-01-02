@@ -20,6 +20,8 @@ import java.net.SocketException
 import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import androidx.core.graphics.createBitmap
+import androidx.core.graphics.toColorInt
 
 /**
  * Debug-only loopback HTTP/1.1 server bound strictly to `127.0.0.1:0` (ephemeral port).
@@ -348,8 +350,8 @@ object DebugLabServer {
                 val bytes = cachedCard1 ?: generateCardPng(
                     title = "Hoshimi Test Image #1",
                     subtitle = "640x400 · Gallery / Copy / Share",
-                    startColor = Color.parseColor("#2A4C65"),
-                    endColor = Color.parseColor("#4F7C9E")
+                    startColor = "#2A4C65".toColorInt(),
+                    endColor = "#4F7C9E".toColorInt()
                 ).also { cachedCard1 = it }
                 writeResponse(output, 200, "OK", "image/png", bytes, headOnly = isHead)
             }
@@ -358,8 +360,8 @@ object DebugLabServer {
                 val bytes = cachedCard2 ?: generateCardPng(
                     title = "Hoshimi Test Image #2",
                     subtitle = "640x400 · Long-Press Save / Search",
-                    startColor = Color.parseColor("#6D3D4A"),
-                    endColor = Color.parseColor("#A56777")
+                    startColor = "#6D3D4A".toColorInt(),
+                    endColor = "#A56777".toColorInt()
                 ).also { cachedCard2 = it }
                 writeResponse(output, 200, "OK", "image/png", bytes, headOnly = isHead)
             }
@@ -484,7 +486,7 @@ object DebugLabServer {
     ): ByteArray {
         val width = 640
         val height = 400
-        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val bitmap = createBitmap(width, height, Bitmap.Config.ARGB_8888)
         return try {
             val canvas = Canvas(bitmap)
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

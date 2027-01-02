@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.ui
 
+import androidx.core.content.edit
+
 import android.app.Activity
 import android.content.Context
 import android.content.res.Configuration
@@ -419,9 +421,9 @@ object NipponThemeColors {
     fun saveCachedId(context: Context, id: String) {
         val normalized = byId(id).id
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY_THEME_COLOR_ID, normalized)
-            .apply()
+            .edit {
+                putString(KEY_THEME_COLOR_ID, normalized)
+            }
     }
 
     fun applyToActivity(activity: Activity) {

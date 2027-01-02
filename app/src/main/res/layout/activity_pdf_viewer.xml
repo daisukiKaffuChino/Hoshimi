@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/pdfRoot"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -62,7 +63,7 @@
             android:layout_height="wrap_content"
             android:minWidth="56dp"
             android:minHeight="@dimen/touch_target_min"
-            android:text="1 / 1"
+            tools:text="1 / 1"
             android:textAppearance="@style/TextAppearance.Hoshimi.LabelLarge"
             android:textColor="?attr/colorPrimary" />
     </LinearLayout>

@@ -1,7 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.settings
 
 import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.annotation.SuppressLint
@@ -14,7 +13,10 @@ import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.core.animation.doOnCancel
+import androidx.core.animation.doOnEnd
 import androidx.core.content.ContextCompat
+import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -30,6 +32,7 @@ import io.github.daisukikaffuchino.hoshimi.databinding.ItemSettingSwitchBinding
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import java.util.Locale
 import java.util.WeakHashMap
 
 class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
@@ -203,19 +206,13 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             addUpdateListener { anim ->
                 view.setBackgroundColor(anim.animatedValue as Int)
             }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    activeHighlightAnimators.remove(view)
-                    val clickable = highlightRestoreClickable.remove(view) ?: wasClickable
-                    restoreRowBackground(view, clickable)
-                }
-
-                override fun onAnimationCancel(animation: Animator) {
-                    activeHighlightAnimators.remove(view)
-                    val clickable = highlightRestoreClickable.remove(view) ?: wasClickable
-                    restoreRowBackground(view, clickable)
-                }
-            })
+            val restoreBackground: (Animator) -> Unit = {
+                activeHighlightAnimators.remove(view)
+                val clickable = highlightRestoreClickable.remove(view) ?: wasClickable
+                restoreRowBackground(view, clickable)
+            }
+            doOnEnd(restoreBackground)
+            doOnCancel(restoreBackground)
         }
         activeHighlightAnimators[view] = animator
         animator.start()
@@ -224,7 +221,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
     private class HeaderHolder(private val binding: ItemSettingHeaderBinding) :
         RecyclerView.ViewHolder(binding.root) {
         fun bind(row: SettingRow.Header, showTopDivider: Boolean) {
-            binding.settingHeaderDivider.visibility = if (showTopDivider) View.VISIBLE else View.GONE
+            binding.settingHeaderDivider.isVisible = showTopDivider
             binding.settingHeaderTitle.text = row.title
         }
     }
@@ -242,11 +239,12 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         RecyclerView.ViewHolder(binding.root) {
         fun bind(row: SettingRow.AdBlockStatsRow) {
             val ctx = binding.root.context
-            binding.adblockStatBlockedValue.text = row.totalBlocked.toString()
+            val locale = Locale.getDefault()
+            binding.adblockStatBlockedValue.text = String.format(locale, "%d", row.totalBlocked)
             binding.adblockStatSavedValue.text = row.savedBytesLabel
-            binding.adblockStatNetworkValue.text = row.networkRuleCount.toString()
-            binding.adblockStatCosmeticValue.text = row.cosmeticRuleCount.toString()
-            binding.adblockStatAllowValue.text = row.exceptionRuleCount.toString()
+            binding.adblockStatNetworkValue.text = String.format(locale, "%d", row.networkRuleCount)
+            binding.adblockStatCosmeticValue.text = String.format(locale, "%d", row.cosmeticRuleCount)
+            binding.adblockStatAllowValue.text = String.format(locale, "%d", row.exceptionRuleCount)
             binding.adblockStatSessionLabel.text = ctx.getString(
                 R.string.adblock_stat_session_format,
                 row.sessionBlockedCount
@@ -258,7 +256,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         RecyclerView.ViewHolder(binding.root) {
         fun bind(row: SettingRow.GleaningRow) {
             binding.gleaningContent.text = row.content
-            binding.gleaningSource.text = "—— ${row.source}"
+            binding.gleaningSource.text = String.format(Locale.getDefault(), "—— %s", row.source)
             binding.root.setOnClickListener {
                 currentRowAt<SettingRow.GleaningRow>(bindingAdapterPosition)?.onClick?.invoke()
             }
@@ -270,10 +268,10 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         fun bind(row: SettingRow.SwitchRow) {
             binding.settingTitle.text = row.title
             if (row.summary.isNotEmpty()) {
-                binding.settingSummary.visibility = View.VISIBLE
+                binding.settingSummary.isVisible = true
                 binding.settingSummary.text = row.summary
             } else {
-                binding.settingSummary.visibility = View.GONE
+                binding.settingSummary.isVisible = false
             }
             binding.settingSwitch.setOnCheckedChangeListener(null)
             binding.settingSwitch.isChecked = row.checked
@@ -353,7 +351,7 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             binding.settingTitle.text = row.title
             bindSummary(row.summary, maxLines = row.summaryMaxLines, monospace = row.summaryMonospace)
             if (row.iconRes != null) {
-                binding.settingIcon.visibility = View.VISIBLE
+                binding.settingIcon.isVisible = true
                 val sizePx = if (row.isAvatarIcon) {
                     (28f * ctx.resources.displayMetrics.density).toInt()
                 } else {
@@ -372,10 +370,10 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                 }
                 binding.settingIcon.setImageResource(row.iconRes)
             } else {
-                binding.settingIcon.visibility = View.GONE
+                binding.settingIcon.isVisible = false
             }
             if (row.trailingSwatchColor != null) {
-                binding.settingColorSwatch.visibility = View.VISIBLE
+                binding.settingColorSwatch.isVisible = true
                 val density = ctx.resources.displayMetrics.density
                 binding.settingColorSwatch.background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -383,9 +381,9 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
                     setStroke((1 * density).toInt().coerceAtLeast(1), ContextCompat.getColor(ctx, R.color.md_theme_outlineVariant))
                 }
             } else {
-                binding.settingColorSwatch.visibility = View.GONE
+                binding.settingColorSwatch.isVisible = false
             }
-            binding.settingChevron.visibility = if (row.showChevron) View.VISIBLE else View.GONE
+            binding.settingChevron.isVisible = row.showChevron
             binding.root.alpha = if (row.enabled) 1.0f else 0.42f
 
             val interactive = row.clickable && row.enabled
@@ -410,9 +408,9 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         fun bindSingleChoice(row: SettingRow.SingleChoiceRow) {
             binding.settingTitle.text = row.title
             bindSummary(row.currentLabel, maxLines = 3, monospace = false)
-            binding.settingIcon.visibility = View.GONE
-            binding.settingColorSwatch.visibility = View.GONE
-            binding.settingChevron.visibility = View.GONE
+            binding.settingIcon.isVisible = false
+            binding.settingColorSwatch.isVisible = false
+            binding.settingChevron.isVisible = false
             binding.root.alpha = if (row.enabled) 1.0f else 0.42f
             if (row.enabled) {
                 restoreRippleBackground(binding.root)
@@ -447,14 +445,14 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         private fun bindSummary(summary: String, maxLines: Int, monospace: Boolean) {
             if (summary.isNotEmpty()) {
-                binding.settingSummary.visibility = View.VISIBLE
+                binding.settingSummary.isVisible = true
                 binding.settingSummary.maxLines = maxLines
                 binding.settingSummary.ellipsize =
                     if (maxLines == Int.MAX_VALUE) null else TextUtils.TruncateAt.END
                 binding.settingSummary.typeface = if (monospace) Typeface.MONOSPACE else Typeface.DEFAULT
                 binding.settingSummary.text = summary
             } else {
-                binding.settingSummary.visibility = View.GONE
+                binding.settingSummary.isVisible = false
             }
         }
     }
@@ -479,12 +477,12 @@ class SettingListAdapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
             binding.settingSlider.value = snappedValue.toFloat()
             binding.settingSlider.isEnabled = row.enabled
             binding.root.alpha = if (row.enabled) 1.0f else 0.42f
-            binding.settingValueLabel.text = "${snappedValue}${row.unitSuffix}"
+            binding.settingValueLabel.text = String.format(Locale.getDefault(), "%d%s", snappedValue, row.unitSuffix)
 
             if (row.enabled) {
                 binding.settingSlider.addOnChangeListener { _, value, _ ->
                     val suffix = currentRowAt<SettingRow.SliderRow>(bindingAdapterPosition)?.unitSuffix.orEmpty()
-                    binding.settingValueLabel.text = "${value.toInt()}${suffix}"
+                    binding.settingValueLabel.text = String.format(Locale.getDefault(), "%d%s", value.toInt(), suffix)
                 }
                 binding.settingSlider.addOnSliderTouchListener(object : Slider.OnSliderTouchListener {
                     override fun onStartTrackingTouch(slider: Slider) = Unit

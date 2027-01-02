@@ -3,7 +3,6 @@ package io.github.daisukikaffuchino.hoshimi.tabs
 import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
-import android.net.Uri
 import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.WebSettings
@@ -28,6 +27,7 @@ import io.github.daisukikaffuchino.hoshimi.site.SiteConfigRepository
 import io.github.daisukikaffuchino.hoshimi.site.SiteSettingsResolver
 import io.github.daisukikaffuchino.hoshimi.userscript.GmSandboxBuilder
 import io.github.daisukikaffuchino.hoshimi.userscript.HoshimiGmBridge
+import io.github.daisukikaffuchino.hoshimi.userscript.RegisteredMenuCommand
 import io.github.daisukikaffuchino.hoshimi.userscript.ScriptRunAt
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptManager
 import io.github.daisukikaffuchino.hoshimi.userscript.UserScriptUrlMatcher
@@ -49,6 +49,7 @@ import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
+import androidx.core.net.toUri
 
 /**
  * Multi-tab lifecycle controller implementing:
@@ -814,7 +815,7 @@ class TabManager(
         entry.webView.evaluateJavascript(js, null)
     }
 
-    fun invokeGmMenuCommand(tabId: String, command: io.github.daisukikaffuchino.hoshimi.userscript.RegisteredMenuCommand) {
+    fun invokeGmMenuCommand(tabId: String, command: RegisteredMenuCommand) {
         val entry = liveEntries[tabId] ?: return
         if (entry.webView.isDestroyedSafely) return
         if (gmTokenRegistry.validate(command.token, 0L, entry.activeOriginRef.get()) == null) return
@@ -1678,7 +1679,7 @@ class TabManager(
 
         fun extractOrigin(url: String): String {
             if (url.isBlank()) return ""
-            val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return ""
+            val uri = runCatching { url.toUri() }.getOrNull() ?: return ""
             val scheme = uri.scheme?.lowercase() ?: return ""
             val host = uri.host?.lowercase() ?: return ""
             val port = uri.port

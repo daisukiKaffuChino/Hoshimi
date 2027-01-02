@@ -6,7 +6,6 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -152,13 +151,13 @@ class DownloadService : Service() {
     }
 
     private fun startForegroundSafe(notification: Notification): Boolean {
-        val fgsType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        } else {
-            0
-        }
         return runCatching {
-            ServiceCompat.startForeground(this, NOTIFICATION_ID, notification, fgsType)
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
             isForegroundPromoted = true
             true
         }.getOrDefault(false)
@@ -212,6 +211,12 @@ class DownloadService : Service() {
     }
 
     private fun postTimeoutResumeNotification() {
+        val openDownloadsIntent = PendingIntent.getActivity(
+            this,
+            3,
+            DownloadsActivity.createIntent(this),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         val resumeIntent = PendingIntent.getBroadcast(
             this,
             2,
@@ -225,7 +230,12 @@ class DownloadService : Service() {
             .setContentTitle(getString(R.string.download_timeout_title))
             .setContentText(getString(R.string.download_timeout_text))
             .setAutoCancel(true)
-            .setContentIntent(resumeIntent)
+            .setContentIntent(openDownloadsIntent)
+            .addAction(
+                android.R.drawable.ic_media_play,
+                getString(R.string.download_action_resume),
+                resumeIntent
+            )
             .build()
         getSystemService(NotificationManager::class.java)?.notify(TIMEOUT_NOTIFICATION_ID, notification)
     }

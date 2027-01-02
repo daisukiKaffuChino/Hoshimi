@@ -36,6 +36,8 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 
 @AndroidEntryPoint
 class HistoryFragment : Fragment() {
@@ -97,7 +99,7 @@ class HistoryFragment : Fragment() {
 
         binding.historySearchInput.doOnTextChanged { s, _, _, _ ->
             val raw = s?.toString().orEmpty()
-            binding.historySearchClearButton.visibility = if (raw.isEmpty()) View.GONE else View.VISIBLE
+            binding.historySearchClearButton.isVisible = raw.isNotEmpty()
             searchQuery.value = raw.trim()
         }
 
@@ -132,7 +134,7 @@ class HistoryFragment : Fragment() {
                 selectedIds.addAll(allIds)
             }
             updateSelectionChrome()
-            adapter.notifyDataSetChanged()
+            refreshSelectionVisuals()
         }
         binding.selectionDeleteButton.setOnClickListener {
             val toDelete = adapter.currentList
@@ -163,8 +165,8 @@ class HistoryFragment : Fragment() {
                         val token = ++animatorRestoreToken
                         b.historyRecyclerView.itemAnimator = null
                         // Keep INVISIBLE (not GONE) so RecyclerView still runs layout and drains pending removals.
-                        b.historyRecyclerView.visibility = View.INVISIBLE
-                        b.emptyHistoryView.visibility = View.VISIBLE
+                        b.historyRecyclerView.isInvisible = true
+                        b.emptyHistoryView.isVisible = true
                         isShowingEmpty = true
                         hasRenderedInitialList = true
                         adapter.submitList(emptyList()) {
@@ -179,7 +181,7 @@ class HistoryFragment : Fragment() {
                     } else {
                         val snapReveal = isShowingEmpty ||
                             !hasRenderedInitialList ||
-                            b.historyRecyclerView.visibility != View.VISIBLE
+                            !b.historyRecyclerView.isVisible
                         isShowingEmpty = false
                         hasRenderedInitialList = true
                         if (snapReveal) {
@@ -188,8 +190,8 @@ class HistoryFragment : Fragment() {
                             adapter.submitList(items) {
                                 val live = _binding ?: return@submitList
                                 if (adapter.currentList.isNotEmpty()) {
-                                    live.emptyHistoryView.visibility = View.GONE
-                                    live.historyRecyclerView.visibility = View.VISIBLE
+                                    live.emptyHistoryView.isVisible = false
+                                    live.historyRecyclerView.isVisible = true
                                     live.historyRecyclerView.post {
                                         val latest = _binding ?: return@post
                                         if (animatorRestoreToken == token) {
@@ -226,7 +228,7 @@ class HistoryFragment : Fragment() {
         if (id in selectedIds) selectedIds.remove(id) else selectedIds.add(id)
         if (selectedIds.isEmpty()) selectionModeActive = false
         updateSelectionChrome()
-        adapter.notifyDataSetChanged()
+        refreshSelectionVisuals()
     }
 
     private fun exitSelectionMode() {
@@ -234,13 +236,19 @@ class HistoryFragment : Fragment() {
         selectedIds.clear()
         if (_binding != null) {
             updateSelectionChrome()
-            adapter.notifyDataSetChanged()
+            refreshSelectionVisuals()
+        }
+    }
+
+    private fun refreshSelectionVisuals() {
+        if (adapter.itemCount > 0) {
+            adapter.notifyItemRangeChanged(0, adapter.itemCount)
         }
     }
 
     private fun updateSelectionChrome() {
-        binding.selectionBar.visibility = if (selectionModeActive) View.VISIBLE else View.GONE
-        binding.historyActionBar.visibility = if (selectionModeActive) View.GONE else View.VISIBLE
+        binding.selectionBar.isVisible = selectionModeActive
+        binding.historyActionBar.isVisible = !selectionModeActive
         binding.selectionCountText.text = getString(R.string.selection_count, selectedIds.size)
     }
 
@@ -327,12 +335,12 @@ class HistoryFragment : Fragment() {
                 val muted = ContextCompat.getColor(ctx, R.color.md_theme_onSurfaceVariant)
                 val outline = ContextCompat.getColor(ctx, R.color.md_theme_outlineVariant)
 
-                rowBinding.rowSelectIcon.visibility = if (selectionModeActive) View.VISIBLE else View.GONE
+                rowBinding.rowSelectIcon.isVisible = selectionModeActive
                 rowBinding.rowSelectIcon.setImageResource(
                     if (isSelected) R.drawable.ic_sym_check_circle else R.drawable.ic_sym_radio_button_unchecked
                 )
                 rowBinding.rowSelectIcon.imageTintList = ColorStateList.valueOf(if (isSelected) primary else muted)
-                rowBinding.rowDeleteButton.visibility = if (selectionModeActive) View.GONE else View.VISIBLE
+                rowBinding.rowDeleteButton.isVisible = !selectionModeActive
                 rowBinding.rowCard.strokeColor = if (isSelected) primary else outline
                 rowBinding.rowCard.setCardBackgroundColor(
                     if (isSelected) ThemeAttrColors.primaryContainer(ctx)

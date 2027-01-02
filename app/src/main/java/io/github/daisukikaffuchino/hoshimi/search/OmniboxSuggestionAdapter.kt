@@ -2,7 +2,6 @@ package io.github.daisukikaffuchino.hoshimi.search
 
 import android.content.res.ColorStateList
 import android.view.LayoutInflater
-import android.view.View
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.DiffUtil
@@ -10,6 +9,7 @@ import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.databinding.ItemOmniboxSuggestionBinding
+import androidx.core.view.isVisible
 
 enum class OmniboxSuggestionKind {
     OPEN_TAB,
@@ -40,7 +40,9 @@ class OmniboxSuggestionAdapter(
     fun setIncognitoStyle(incognito: Boolean) {
         if (isIncognitoStyle == incognito) return
         isIncognitoStyle = incognito
-        notifyDataSetChanged()
+        if (itemCount > 0) {
+            notifyItemRangeChanged(0, itemCount)
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): Holder =
@@ -76,11 +78,11 @@ class OmniboxSuggestionAdapter(
             binding.omniboxItemTitle.text = item.title
             binding.omniboxItemFill.imageTintList = mutedTint
             if (item.subtitle.isNotBlank()) {
-                binding.omniboxItemSubtitle.visibility = View.VISIBLE
+                binding.omniboxItemSubtitle.isVisible = true
                 binding.omniboxItemSubtitle.setTextColor(mutedColor)
                 binding.omniboxItemSubtitle.text = item.subtitle
             } else {
-                binding.omniboxItemSubtitle.visibility = View.GONE
+                binding.omniboxItemSubtitle.isVisible = false
             }
             binding.root.setOnClickListener {
                 val pos = bindingAdapterPosition

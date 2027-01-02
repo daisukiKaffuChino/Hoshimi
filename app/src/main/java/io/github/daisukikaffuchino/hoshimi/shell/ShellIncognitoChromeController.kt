@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.children
 import androidx.fragment.app.FragmentActivity
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.databinding.ActivityShellBinding
@@ -276,12 +277,12 @@ class ShellIncognitoChromeController(
     }
 
     private fun tintMenuTileGrid(container: ViewGroup, fgTint: ColorStateList, fgColor: Int) {
-        for (i in 0 until container.childCount) {
-            val row = container.getChildAt(i) as? ViewGroup ?: continue
-            for (j in 0 until row.childCount) {
-                val tile = row.getChildAt(j) as? ViewGroup ?: continue
-                for (k in 0 until tile.childCount) {
-                    when (val child = tile.getChildAt(k)) {
+        for (row in container.children) {
+            val rowGroup = row as? ViewGroup ?: continue
+            for (tile in rowGroup.children) {
+                val tileGroup = tile as? ViewGroup ?: continue
+                for (child in tileGroup.children) {
+                    when (child) {
                         is ImageView -> child.imageTintList = fgTint
                         is TextView -> child.setTextColor(fgColor)
                     }

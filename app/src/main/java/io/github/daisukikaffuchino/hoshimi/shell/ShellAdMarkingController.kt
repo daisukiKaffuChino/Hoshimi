@@ -25,6 +25,7 @@ import io.github.daisukikaffuchino.hoshimi.webview.HoshimiWebView
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.view.isVisible
 
 /**
  * Manages the interactive ad-marking bar state machine, JS commands, and cosmetic ad-block
@@ -76,7 +77,7 @@ class ShellAdMarkingController(
             return
         }
         dismissConflictingOverlays()
-        binding.sessionRecoveryBanner.visibility = View.GONE
+        binding.sessionRecoveryBanner.isVisible = false
         binding.adMarkBar.bringToFront()
 
         val tabManager = tabManagerProvider()
@@ -111,7 +112,7 @@ class ShellAdMarkingController(
             setActionEnabled(binding.adMarkPreviewButton, false)
             setActionEnabled(binding.adMarkSaveButton, false)
             binding.adMarkPreviewButton.setTypeface(null, Typeface.NORMAL)
-            binding.adMarkBar.visibility = View.VISIBLE
+            binding.adMarkBar.isVisible = true
             webView.evaluateJavascript(script, null)
         } else {
             bridgeTokenRegistry.revokeToken(grant.token)
@@ -119,7 +120,7 @@ class ShellAdMarkingController(
     }
 
     fun exit(runJsCleanup: Boolean = true) {
-        if (!isOpen && binding.adMarkBar.visibility != View.VISIBLE) return
+        if (!isOpen && !binding.adMarkBar.isVisible) return
         val tabManager = tabManagerProvider()
         val targetView = activeTabId?.let { tabManager.findWebViewByTabId(it) }
             ?: tabManager.activeWebView()
@@ -132,7 +133,7 @@ class ShellAdMarkingController(
         isOpen = false
         previewing = false
         hasSelector = false
-        binding.adMarkBar.visibility = View.GONE
+        binding.adMarkBar.isVisible = false
     }
 
     fun onAddRule(grant: BridgeGrant, @Suppress("UNUSED_PARAMETER") domain: String, selector: String) {

@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import androidx.core.view.isVisible
 
 /**
  * Built-in extensible AI Chat Assistant Activity (`FragmentActivity`, zero AppCompat).
@@ -86,7 +87,7 @@ class AiAssistantActivity : FragmentActivity() {
         pageContextUrl = intent?.getStringExtra(EXTRA_PAGE_URL).orEmpty()
         pageContextText = intent?.getStringExtra(EXTRA_PAGE_TEXT).orEmpty()
         if (pageContextTitle.isNotBlank() || pageContextUrl.isNotBlank()) {
-            binding.aiContextBanner.visibility = View.VISIBLE
+            binding.aiContextBanner.isVisible = true
             binding.aiContextBanner.text = getString(
                 R.string.ai_context_attached,
                 pageContextTitle.ifBlank { pageContextUrl }
@@ -172,7 +173,7 @@ class AiAssistantActivity : FragmentActivity() {
                     activeThreadId.flatMapLatest { id ->
                         if (id == null) flowOf(emptyList()) else aiRepository.observeMessages(id)
                     }.collect { msgs ->
-                        binding.aiEmptyView.visibility = if (msgs.isEmpty()) View.VISIBLE else View.GONE
+                        binding.aiEmptyView.isVisible = msgs.isEmpty()
                         messageAdapter.submitList(msgs) {
                             if (msgs.isNotEmpty()) {
                                 binding.aiMessagesRecyclerView.scrollToPosition(msgs.lastIndex)

@@ -1,9 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:clipChildren="true"
-    android:clipToPadding="true">
+    android:clipToPadding="true"
+    tools:ignore="HardcodedText,SmallSp">
 
     <!-- Oversized translucent brand watermark anchored bottom-left, softly cropped off-edge -->
     <ImageView
@@ -89,6 +91,7 @@
                     android:alpha="0.72"
                     android:importantForAccessibility="no"
                     android:letterSpacing="0.34"
+                    android:paddingStart="0dp"
                     android:paddingEnd="1dp"
                     android:text="HOSHIMI"
                     android:textColor="@color/md_theme_onSurfaceVariant"

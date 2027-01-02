@@ -3,7 +3,6 @@ package io.github.daisukikaffuchino.hoshimi.settings
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
 import android.content.res.ColorStateList
-import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.view.LayoutInflater
@@ -32,6 +31,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+import androidx.core.graphics.toColorInt
+import androidx.core.view.isVisible
 
 /**
  * Full-screen Japanese editorial specimen picker (色見本) hosted inside [SettingsActivity].
@@ -271,7 +272,7 @@ class ThemeColorPickerFragment : Fragment() {
 
         // Badge pill
         val isSaved = color.id == savedColorId
-        binding.heroCurrentBadge.visibility = if (isSaved) View.VISIBLE else View.GONE
+        binding.heroCurrentBadge.isVisible = isSaved
         binding.heroCurrentBadge.setTextColor(fg)
         binding.heroCurrentBadge.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
@@ -291,7 +292,7 @@ class ThemeColorPickerFragment : Fragment() {
         )
 
         // Mini live Hoshimi browser bar preview
-        val miniBg = if (isNight) 0xFF20242E.toInt() else Color.parseColor(color.cardLightCss)
+        val miniBg = if (isNight) 0xFF20242E.toInt() else color.cardLightCss.toColorInt()
         val miniAccent = color.swatchForNightMode(isNight)
         val miniText = if (isNight) 0xFFECE8DE.toInt() else 0xFF232D42.toInt()
         binding.specimenBody.heroMiniPreview.background = GradientDrawable().apply {
@@ -323,7 +324,7 @@ class ThemeColorPickerFragment : Fragment() {
             val isSelected = id == color.id
             val isApplied = id == savedColorId
             val accent = cardColor.swatchForNightMode(isNight)
-            item.specimenCheck.visibility = if (isSelected) View.VISIBLE else View.GONE
+            item.specimenCheck.isVisible = isSelected
             item.specimenCard.strokeColor = when {
                 isSelected -> accent
                 isApplied -> outlineApplied

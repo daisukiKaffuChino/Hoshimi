@@ -1,5 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.webview
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
 import android.net.http.SslError
@@ -217,6 +218,8 @@ class HoshimiWebViewClient(
         )
     }
 
+    // Proceeds only when the user explicitly enabled ignoreSslErrors; otherwise delegates to interactive warning dialog.
+    @SuppressLint("WebViewClientOnReceivedSslError")
     override fun onReceivedSslError(
         view: WebView?,
         handler: SslErrorHandler?,

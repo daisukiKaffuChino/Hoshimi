@@ -17,6 +17,7 @@ import java.nio.ByteBuffer
 import java.nio.channels.FileChannel
 import javax.inject.Inject
 import javax.inject.Singleton
+import androidx.core.net.toUri
 
 /**
  * Abstracts random-offset writing with mandatory `FileChannel.force(false)` flush across:
@@ -48,7 +49,7 @@ class DownloadStorageManager @Inject constructor(
         existingTempPath: String?,
         safTreeUriString: String?
     ): DownloadWriteTarget {
-        val safTreeUri = safTreeUriString?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+        val safTreeUri = safTreeUriString?.takeIf { it.isNotBlank() }?.let { it.toUri() }
         return if (safTreeUri != null) {
             if (!safTempDir.exists()) safTempDir.mkdirs()
             val tempFile = if (!existingTempPath.isNullOrBlank()) {
@@ -63,7 +64,7 @@ class DownloadStorageManager @Inject constructor(
                 tempFile = tempFile
             )
         } else {
-            val targetUri = existingFileUri?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+            val targetUri = existingFileUri?.takeIf { it.isNotBlank() }?.let { it.toUri() }
                 ?: insertPendingMediaStoreDownload(fileName, mimeType)
             MediaStoreWriteTarget(
                 resolver = resolver,
@@ -77,7 +78,7 @@ class DownloadStorageManager @Inject constructor(
         mimeType: String,
         safTreeUriString: String?
     ): Pair<Uri, Boolean> {
-        val safTreeUri = safTreeUriString?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+        val safTreeUri = safTreeUriString?.takeIf { it.isNotBlank() }?.let { it.toUri() }
         if (safTreeUri != null) {
             val docId = DocumentsContract.getTreeDocumentId(safTreeUri)
             val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(safTreeUri, docId)
@@ -102,7 +103,7 @@ class DownloadStorageManager @Inject constructor(
         }
         if (!fileUri.isNullOrBlank()) {
             runCatching {
-                val uri = Uri.parse(fileUri)
+                val uri = fileUri.toUri()
                 if (DocumentsContract.isDocumentUri(context, uri)) {
                     DocumentsContract.deleteDocument(resolver, uri)
                 } else {

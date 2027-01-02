@@ -18,7 +18,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -67,6 +67,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogInputs
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.NipponThemeColors
 import io.github.daisukikaffuchino.hoshimi.ui.SafeSystemLaunch.launchSafely
+import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
 import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
 import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import io.github.daisukikaffuchino.hoshimi.ui.syncEdgeToEdgeSystemBars
@@ -78,6 +79,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import javax.inject.Inject
+import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 
 /**
  * Self-built global Settings screen (`FragmentActivity` + `RecyclerView`/`ListAdapter`).
@@ -152,7 +155,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
             !isDestroyed &&
             supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer) != null
         ) {
-            binding.settingsRoot.visibility = View.INVISIBLE
+            binding.settingsRoot.isInvisible = true
         }
     }
     private lateinit var pageTransition: InPlacePageTransitionController
@@ -215,12 +218,12 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                 if (standaloneDest.requiresSecureWindow) {
                     window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 }
-                binding.settingsRoot.visibility = View.GONE
-                binding.settingsFragmentContainer.visibility = View.VISIBLE
+                binding.settingsRoot.isVisible = false
+                binding.settingsFragmentContainer.isVisible = true
                 installStandaloneRootFragment(standaloneDest)
             } else {
-                binding.settingsRoot.visibility = View.GONE
-                binding.settingsFragmentContainer.visibility = View.VISIBLE
+                binding.settingsRoot.isVisible = false
+                binding.settingsFragmentContainer.isVisible = true
             }
             syncHostWindowPolicy()
             return
@@ -255,7 +258,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
         )
         syncHostWindowPolicy()
         if (supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer) != null) {
-            binding.settingsRoot.visibility = View.INVISIBLE
+            binding.settingsRoot.isInvisible = true
         }
         observeSettings()
         preloadDefaultWebViewUserAgent()
@@ -311,7 +314,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
     override fun onThemeColorApplied() {
         if (!standaloneMode) {
             binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
-            binding.settingsRoot.visibility = View.VISIBLE
+            binding.settingsRoot.isVisible = true
         }
         if (!supportFragmentManager.isStateSaved && supportFragmentManager.backStackEntryCount > 0) {
             supportFragmentManager.popBackStackImmediate()
@@ -342,7 +345,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                 if (!standaloneMode &&
                     supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer) == null
                 ) {
-                    binding.settingsFragmentContainer.visibility = View.GONE
+                    binding.settingsFragmentContainer.isVisible = false
                     binding.settingsRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 }
             }
@@ -384,7 +387,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
         if (fragment is PasswordVaultFragment) {
             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        binding.settingsFragmentContainer.visibility = View.VISIBLE
+        binding.settingsFragmentContainer.isVisible = true
         ViewCompat.requestApplyInsets(binding.settingsFragmentContainer)
         val reducedMotion = MotionTokens.isReducedMotionEnabled(this)
         val tx = supportFragmentManager.beginTransaction()
@@ -418,14 +421,14 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
         val topFragment = supportFragmentManager.findFragmentById(R.id.settingsFragmentContainer)
         val hasFragment = topFragment != null
         if (hasFragment) {
-            binding.settingsFragmentContainer.visibility = View.VISIBLE
+            binding.settingsFragmentContainer.isVisible = true
             if (!standaloneMode) {
                 binding.settingsRoot.importantForAccessibility =
                     View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             }
         } else if (!standaloneMode) {
             binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
-            binding.settingsRoot.visibility = View.VISIBLE
+            binding.settingsRoot.isVisible = true
             binding.settingsRoot.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
 
@@ -441,40 +444,35 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
     }
 
     private fun setupBackDispatcher() {
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    pendingFragmentTag = null
-                    if (supportFragmentManager.backStackEntryCount > 0) {
-                        if (!standaloneMode && supportFragmentManager.backStackEntryCount == 1) {
-                            binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
-                            binding.settingsRoot.visibility = View.VISIBLE
-                        }
-                        supportFragmentManager.popBackStack()
-                        return
-                    }
-                    if (standaloneMode) {
-                        finish()
-                        return
-                    }
-                    if (currentCategory == SettingsCategory.HOME && currentSearchQuery.isNotEmpty()) {
-                        clearSearchState(hideKeyboard = true)
-                        renderVisibleRows()
-                        return
-                    }
-                    when (currentCategory) {
-                        SettingsCategory.OSS_LICENSES -> openCategory(SettingsCategory.ABOUT)
-                        SettingsCategory.UA_SETTINGS,
-                        SettingsCategory.SEARCH_SETTINGS,
-                        SettingsCategory.TRANSLATION_SETTINGS,
-                        SettingsCategory.SITE_SETTINGS_LIST -> openCategory(SettingsCategory.GENERAL)
-                        SettingsCategory.HOME -> finish()
-                        else -> openCategory(SettingsCategory.HOME)
-                    }
+        onBackPressedDispatcher.addCallback(this) {
+            pendingFragmentTag = null
+            if (supportFragmentManager.backStackEntryCount > 0) {
+                if (!standaloneMode && supportFragmentManager.backStackEntryCount == 1) {
+                    binding.settingsRoot.removeCallbacks(hideSettingsRootRunnable)
+                    binding.settingsRoot.isVisible = true
                 }
+                supportFragmentManager.popBackStack()
+                return@addCallback
             }
-        )
+            if (standaloneMode) {
+                finish()
+                return@addCallback
+            }
+            if (currentCategory == SettingsCategory.HOME && currentSearchQuery.isNotEmpty()) {
+                clearSearchState(hideKeyboard = true)
+                renderVisibleRows()
+                return@addCallback
+            }
+            when (currentCategory) {
+                SettingsCategory.OSS_LICENSES -> openCategory(SettingsCategory.ABOUT)
+                SettingsCategory.UA_SETTINGS,
+                SettingsCategory.SEARCH_SETTINGS,
+                SettingsCategory.TRANSLATION_SETTINGS,
+                SettingsCategory.SITE_SETTINGS_LIST -> openCategory(SettingsCategory.GENERAL)
+                SettingsCategory.HOME -> finish()
+                else -> openCategory(SettingsCategory.HOME)
+            }
+        }
     }
 
     private fun setupSearchLocator() {
@@ -485,8 +483,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
         binding.settingsSearchInput.doAfterTextChanged { s ->
             if (suppressSearchWatcher) return@doAfterTextChanged
             currentSearchQuery = s?.toString().orEmpty()
-            binding.settingsSearchClearButton.visibility =
-                if (currentSearchQuery.isNotEmpty()) View.VISIBLE else View.GONE
+            binding.settingsSearchClearButton.isVisible = currentSearchQuery.isNotEmpty()
             renderVisibleRows()
         }
         binding.settingsSearchInput.setOnEditorActionListener { _, actionId, _ ->
@@ -506,7 +503,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
 
     private fun updateSearchBarVisibility() {
         val showSearch = currentCategory == SettingsCategory.HOME
-        binding.settingsSearchContainer.visibility = if (showSearch) View.VISIBLE else View.GONE
+        binding.settingsSearchContainer.isVisible = showSearch
         if (!showSearch) {
             clearSearchState(hideKeyboard = true)
         }
@@ -522,7 +519,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
                 suppressSearchWatcher = false
             }
         }
-        binding.settingsSearchClearButton.visibility = View.GONE
+        binding.settingsSearchClearButton.isVisible = false
         if (hideKeyboard) {
             val imm = getSystemService(InputMethodManager::class.java)
             imm?.hideSoftInputFromWindow(binding.settingsSearchInput.windowToken, 0)
@@ -1913,7 +1910,7 @@ class SettingsActivity : FragmentActivity(), SettingsHostNavigator {
         val rangeValue = TextView(this).apply {
             text = ranges[selectedRangeIdx].second
             setTextAppearance(R.style.TextAppearance_Hoshimi_BodyMedium)
-            setTextColor(io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors.primary(this@SettingsActivity))
+            setTextColor(ThemeAttrColors.primary(this@SettingsActivity))
         }
         val rangeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL

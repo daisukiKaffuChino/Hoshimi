@@ -13,6 +13,7 @@ import io.github.daisukikaffuchino.hoshimi.data.db.entity.DownloadTaskEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import androidx.core.net.toUri
 
 /**
  * Provides file-type fallback icons and real APK archive icons backed by a bounded [LruCache].
@@ -56,7 +57,7 @@ object DownloadIconLoader {
 
         val appContext = context.applicationContext
         val loaded = withContext(Dispatchers.IO) {
-            loadApkIcon(appContext, Uri.parse(fileUriString), fileUriString)
+            loadApkIcon(appContext, fileUriString.toUri(), fileUriString)
         }
         if (loaded != null) {
             cache.put(key, loaded)

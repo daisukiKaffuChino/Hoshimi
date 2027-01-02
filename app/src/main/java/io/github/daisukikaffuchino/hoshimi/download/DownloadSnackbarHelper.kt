@@ -5,6 +5,7 @@ import android.view.View
 import com.google.android.material.snackbar.Snackbar
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.shell.ShellWebPromptBar
+import androidx.core.view.isVisible
 
 /**
  * Displays download-started and download-completed notices with a direct action
@@ -59,7 +60,7 @@ object DownloadSnackbarHelper {
         val snackbar = Snackbar.make(rootView, message, Snackbar.LENGTH_LONG)
             .setAction(R.string.download_snackbar_view) { openDownloads() }
         val bottomBar = activity.findViewById<View>(R.id.bottomBar)
-        if (bottomBar != null && bottomBar.visibility == View.VISIBLE) {
+        if (bottomBar != null && bottomBar.isVisible) {
             snackbar.setAnchorView(bottomBar)
         }
         snackbar.show()

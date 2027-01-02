@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.util.AttributeSet
 import android.view.ViewGroup
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -197,8 +198,15 @@ class HoshimiWebView @JvmOverloads constructor(
         clearPrivacyScript()
         runCatching { stopLoading() }
         runCatching { webChromeClient = null }
-        runCatching { webViewClient = WebViewClient() }
+        runCatching { webViewClient = NoOpSafeWebViewClient }
         (parent as? ViewGroup)?.removeView(this)
         runCatching { destroy() }
     }
+}
+
+internal object NoOpSafeWebViewClient : WebViewClient() {
+    override fun onRenderProcessGone(
+        view: WebView?,
+        detail: RenderProcessGoneDetail?
+    ): Boolean = true
 }

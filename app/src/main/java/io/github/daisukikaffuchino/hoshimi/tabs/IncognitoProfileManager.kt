@@ -1,9 +1,10 @@
 package io.github.daisukikaffuchino.hoshimi.tabs
 
-import android.content.Context
 import android.annotation.SuppressLint
+import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebView
+import androidx.core.content.edit
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -28,7 +29,7 @@ class SharedPrefsIncognitoDirtyFlagStore(context: Context) : IncognitoDirtyFlagS
 
     @SuppressLint("ApplySharedPref")
     override fun setDirty(dirty: Boolean) {
-        prefs.edit().putBoolean(KEY_DIRTY, dirty).commit()
+        prefs.edit(commit = true) { putBoolean(KEY_DIRTY, dirty) }
     }
 
     companion object {

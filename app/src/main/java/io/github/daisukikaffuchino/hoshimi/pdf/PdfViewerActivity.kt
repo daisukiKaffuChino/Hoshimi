@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.pdf
 
+import java.util.Locale
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
@@ -38,6 +40,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import io.github.daisukikaffuchino.hoshimi.ui.applySystemBarInsets
 import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
+import androidx.core.graphics.createBitmap
+import androidx.core.net.toUri
 
 /**
  * Built-in zero-.so PDF reader powered by Android's native [PdfRenderer].
@@ -124,7 +128,7 @@ class PdfViewerActivity : FragmentActivity() {
 
     private fun resolveSafePdfUri(isInternal: Boolean): Uri? {
         val rawUri = intent.data ?: if (isInternal) {
-            intent.getStringExtra(EXTRA_URI)?.let { runCatching { Uri.parse(it) }.getOrNull() }
+            intent.getStringExtra(EXTRA_URI)?.let { runCatching { it.toUri() }.getOrNull() }
         } else {
             null
         } ?: return null
@@ -186,11 +190,18 @@ class PdfViewerActivity : FragmentActivity() {
         if (next == zoomScale) return
         zoomScale = next
         pageCache.evictAll()
-        adapter.notifyDataSetChanged()
+        if (adapter.itemCount > 0) {
+            adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
     }
 
     private fun updatePageLabel(currentOneBased: Int) {
-        binding.pdfPageJumpButton.text = "${currentOneBased.coerceIn(1, pageCount.coerceAtLeast(1))} / $pageCount"
+        binding.pdfPageJumpButton.text = String.format(
+            Locale.getDefault(),
+            "%d / %d",
+            currentOneBased.coerceIn(1, pageCount.coerceAtLeast(1)),
+            pageCount
+        )
     }
 
     private fun showPageJumpDialog() {
@@ -234,7 +245,7 @@ class PdfViewerActivity : FragmentActivity() {
                         width = (width * scale).toInt().coerceAtLeast(360)
                         height = (height * scale).toInt().coerceAtLeast(360)
                     }
-                    val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                    val bmp = createBitmap(width, height, Bitmap.Config.ARGB_8888)
                     val pageBg = ContextCompat.getColor(this@PdfViewerActivity, R.color.hoshimi_pdf_page_bg)
                     bmp.eraseColor(pageBg)
                     page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)

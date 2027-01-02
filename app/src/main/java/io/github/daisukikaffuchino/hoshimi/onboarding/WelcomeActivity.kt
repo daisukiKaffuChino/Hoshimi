@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.onboarding
 
+import androidx.activity.addCallback
+
 import android.Manifest
 import android.animation.ArgbEvaluator
 import android.animation.ValueAnimator
@@ -27,7 +29,6 @@ import android.widget.GridLayout
 import android.widget.ImageView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
@@ -56,6 +57,7 @@ import io.github.daisukikaffuchino.hoshimi.ui.enableEdgeToEdgeAndSyncBars
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.core.view.isVisible
 
 /**
  * Editorial 3-step first-launch welcome flow in Hoshimi's Washi & traditional ink aesthetic:
@@ -327,9 +329,8 @@ class WelcomeActivity : FragmentActivity() {
 
         val roleManager = getSystemService(RoleManager::class.java)
         val browserRoleAvailable = roleManager != null && roleManager.isRoleAvailable(RoleManager.ROLE_BROWSER)
-        val defaultVis = if (browserRoleAvailable) View.VISIBLE else View.GONE
-        permsBinding.welcomeDefaultBrowserDivider.visibility = defaultVis
-        permsBinding.welcomeDefaultBrowserRow.visibility = defaultVis
+        permsBinding.welcomeDefaultBrowserDivider.isVisible = browserRoleAvailable
+        permsBinding.welcomeDefaultBrowserRow.isVisible = browserRoleAvailable
         permsBinding.welcomeDefaultBrowserRow.setOnClickListener {
             if (!isDefaultBrowserHeld()) {
                 requestDefaultBrowserRole()
@@ -405,8 +406,7 @@ class WelcomeActivity : FragmentActivity() {
             if (defaultHeld) accent else ContextCompat.getColor(this, R.color.md_theme_onSurfaceVariant)
         )
 
-        permsBinding.welcomeNotifRequiredBadge.visibility =
-            if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) View.VISIBLE else View.GONE
+        permsBinding.welcomeNotifRequiredBadge.isVisible = !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
         permsBinding.welcomeNotifRequiredBadge.setTextColor(accent)
 
         bindPermissionRowTrailing(
@@ -454,10 +454,10 @@ class WelcomeActivity : FragmentActivity() {
         checkIcon.imageTintList = ColorStateList.valueOf(accent)
 
         if (granted) {
-            actionLabel.visibility = View.GONE
+            actionLabel.isVisible = false
             val newlyGranted = wasGranted == false
-            if (checkIcon.visibility != View.VISIBLE) {
-                checkIcon.visibility = View.VISIBLE
+            if (!checkIcon.isVisible) {
+                checkIcon.isVisible = true
                 if (animateCheck && newlyGranted && !MotionTokens.isReducedMotionEnabled(this)) {
                     checkIcon.scaleX = 0.65f
                     checkIcon.scaleY = 0.65f
@@ -477,8 +477,8 @@ class WelcomeActivity : FragmentActivity() {
             }
         } else {
             checkIcon.animate().cancel()
-            checkIcon.visibility = View.GONE
-            actionLabel.visibility = View.VISIBLE
+            checkIcon.isVisible = false
+            actionLabel.isVisible = true
             actionLabel.text = actionText
             actionLabel.setTextColor(accent)
             actionLabel.background = GradientDrawable().apply {
@@ -540,18 +540,13 @@ class WelcomeActivity : FragmentActivity() {
     }
 
     private fun setupBackDispatcher() {
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (currentPage > PAGE_INTRO) {
-                        binding.welcomePager.setCurrentItem(currentPage - 1, true)
-                    } else {
-                        finishAffinity()
-                    }
-                }
+        onBackPressedDispatcher.addCallback(this) {
+            if (currentPage > PAGE_INTRO) {
+                binding.welcomePager.setCurrentItem(currentPage - 1, true)
+            } else {
+                finishAffinity()
             }
-        )
+        }
     }
 
     private fun updateNavigationChrome(position: Int) {
@@ -658,7 +653,7 @@ class WelcomeActivity : FragmentActivity() {
             } else {
                 null
             }
-            cell.checkIcon.visibility = if (selected) View.VISIBLE else View.GONE
+            cell.checkIcon.isVisible = selected
             if (selected) {
                 val dotBg = cell.color.specimenBandForNightMode(isNight)
                 cell.checkIcon.imageTintList = ColorStateList.valueOf(
@@ -690,8 +685,11 @@ class WelcomeActivity : FragmentActivity() {
         val target = Intent(this, ShellActivity::class.java).apply {
             if (forward != null && forward.action != Intent.ACTION_MAIN) {
                 action = forward.action
-                data = forward.data
-                type = forward.type
+                when {
+                    forward.data != null && forward.type != null -> setDataAndType(forward.data, forward.type)
+                    forward.data != null -> data = forward.data
+                    forward.type != null -> type = forward.type
+                }
                 forward.extras?.let { putExtras(it) }
                 val grantFlags = forward.flags and (
                     Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PREFIX_URI_PERMISSION

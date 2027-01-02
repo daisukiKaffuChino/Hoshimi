@@ -1,5 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.pdf
 
+import android.annotation.SuppressLint
 import java.io.File
 
 /**
@@ -27,6 +28,8 @@ object PdfUriSecurityPolicy {
     /**
      * Evaluates an already-canonicalized path (or kernel `readlink("/proc/self/fd/N")` target).
      */
+    // Denylist intentionally matches literal Android private-storage mount prefixes.
+    @SuppressLint("SdCardPath")
     fun isBlockedCanonicalPath(
         canonicalTargetPath: String,
         protectedDirPaths: Collection<String>,

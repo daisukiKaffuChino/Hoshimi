@@ -3,10 +3,10 @@ package io.github.daisukikaffuchino.hoshimi.download
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import androidx.core.net.toUri
 
 data class ExternalDownloaderApp(
     val packageName: String,
@@ -39,9 +39,9 @@ class ExternalDownloaderDispatcher @Inject constructor(
         val intent = Intent(Intent.ACTION_VIEW).apply {
             setPackage(targetPackage)
             if (!mimeType.isNullOrBlank()) {
-                setDataAndType(Uri.parse(url), mimeType)
+                setDataAndType(url.toUri(), mimeType)
             } else {
-                data = Uri.parse(url)
+                data = url.toUri()
             }
             if (!fileName.isNullOrBlank()) {
                 putExtra(Intent.EXTRA_TITLE, fileName)

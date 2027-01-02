@@ -1,6 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.onboarding
 
 import android.content.Context
+import androidx.core.content.edit
 
 /**
  * Synchronous SharedPreferences gate checked before ShellActivity inflates its layout,
@@ -16,15 +17,15 @@ object OnboardingStore {
 
     fun markCompleted(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_COMPLETED, true)
-            .commit()
+            .edit {
+                putBoolean(KEY_COMPLETED, true)
+            }
     }
 
     fun reset(context: Context) {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_COMPLETED, false)
-            .commit()
+            .edit {
+                putBoolean(KEY_COMPLETED, false)
+            }
     }
 }

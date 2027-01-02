@@ -1,7 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.library
 
 import android.content.Context
-import android.net.Uri
 import android.view.LayoutInflater
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -18,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.UUID
+import androidx.core.net.toUri
 
 /**
  * Unified bookmark create/edit dialog shared by [BookmarksFragment] and `ShellActivity`.
@@ -141,7 +141,7 @@ object BookmarkEditorDialog {
                     val resolvedUrl = resolveUrl(rawUrl)
                     val rawTitle = editorBinding.bookmarkTitleInput.text?.toString()?.trim().orEmpty()
                     val finalTitle = rawTitle.ifBlank {
-                        runCatching { Uri.parse(resolvedUrl).host }.getOrNull()
+                        runCatching { resolvedUrl.toUri().host }.getOrNull()
                             ?.takeIf { it.isNotBlank() }
                             ?: resolvedUrl
                     }

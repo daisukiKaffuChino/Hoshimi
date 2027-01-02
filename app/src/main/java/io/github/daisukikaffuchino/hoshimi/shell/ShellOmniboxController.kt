@@ -3,13 +3,11 @@ package io.github.daisukikaffuchino.hoshimi.shell
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.res.ColorStateList
-import android.net.Uri
 import android.net.http.SslCertificate
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
 import android.view.Gravity
-import android.view.View
 import android.webkit.CookieManager
 import android.widget.ImageButton
 import android.widget.ImageView
@@ -57,6 +55,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.core.net.toUri
+import androidx.core.view.isVisible
 
 /**
  * Owns the address bar display/editing modes, omnibox suggestion dropdown, and page-info panel
@@ -211,16 +211,16 @@ class ShellOmniboxController(
 
     fun focusAddressBarAndShowIme() {
         val isIncognito = isIncognitoChromeActiveProvider()
-        binding.topBar.visibility = View.VISIBLE
+        binding.topBar.isVisible = true
         binding.topBar.setBackgroundColor(
             ContextCompat.getColor(
                 activity,
                 if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainerLow
             )
         )
-        binding.addressPill.visibility = View.VISIBLE
-        binding.homeTopBar.visibility = View.GONE
-        binding.topBarDivider.visibility = View.VISIBLE
+        binding.addressPill.isVisible = true
+        binding.homeTopBar.isVisible = false
+        binding.topBarDivider.isVisible = true
         binding.addressInput.requestFocus()
         binding.addressInput.selectAll()
         binding.addressInput.post {
@@ -231,15 +231,15 @@ class ShellOmniboxController(
 
     fun updateTopBarMode(url: String) {
         if (isFullscreenOrPipProvider()) {
-            binding.topBar.visibility = View.GONE
-            binding.topBarDivider.visibility = View.GONE
+            binding.topBar.isVisible = false
+            binding.topBarDivider.isVisible = false
             return
         }
         val isIncognito = isIncognitoChromeActiveProvider()
         val isHomeIdle = InternalPageRoutes.isHomeUrl(url) &&
             !binding.addressInput.hasFocus() &&
             !isFindBarOpenProvider()
-        binding.topBar.visibility = View.VISIBLE
+        binding.topBar.isVisible = true
         if (isHomeIdle) {
             binding.topBar.setBackgroundColor(
                 ContextCompat.getColor(
@@ -247,14 +247,14 @@ class ShellOmniboxController(
                     if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surface
                 )
             )
-            binding.addressPill.visibility = View.GONE
-            binding.homeTopBar.visibility = if (isIncognito) View.VISIBLE else View.GONE
-            binding.homeIncognitoButton.visibility = if (isIncognito) View.VISIBLE else View.GONE
+            binding.addressPill.isVisible = false
+            binding.homeTopBar.isVisible = isIncognito
+            binding.homeIncognitoButton.isVisible = isIncognito
             binding.homeIncognitoButton.imageTintList = ColorStateList.valueOf(
                 ContextCompat.getColor(activity, R.color.hoshimi_incognito_fg)
             )
-            binding.topBarDivider.visibility = View.GONE
-            binding.loadProgressBar.visibility = View.GONE
+            binding.topBarDivider.isVisible = false
+            binding.loadProgressBar.isVisible = false
         } else {
             binding.topBar.setBackgroundColor(
                 ContextCompat.getColor(
@@ -262,10 +262,10 @@ class ShellOmniboxController(
                     if (isIncognito) R.color.hoshimi_incognito_bg else R.color.md_theme_surfaceContainerLow
                 )
             )
-            binding.addressPill.visibility = View.VISIBLE
-            binding.homeTopBar.visibility = View.GONE
-            binding.homeIncognitoButton.visibility = View.GONE
-            binding.topBarDivider.visibility = View.VISIBLE
+            binding.addressPill.isVisible = true
+            binding.homeTopBar.isVisible = false
+            binding.homeIncognitoButton.isVisible = false
+            binding.topBarDivider.isVisible = true
         }
     }
 
@@ -297,8 +297,7 @@ class ShellOmniboxController(
         val isHttps = !isEditing && !isInternal && url.startsWith("https://", ignoreCase = true)
         val isHttp = !isEditing && !isInternal && url.startsWith("http://", ignoreCase = true)
 
-        binding.addressIncognitoIndicator.visibility =
-            if (isIncognito && !isEditing) View.VISIBLE else View.GONE
+        binding.addressIncognitoIndicator.isVisible = isIncognito && !isEditing
         binding.addressIncognitoIndicator.imageTintList = ColorStateList.valueOf(
             ContextCompat.getColor(activity, R.color.hoshimi_incognito_accent)
         )
@@ -344,15 +343,15 @@ class ShellOmniboxController(
 
         if (isEditing) {
             val hasText = !binding.addressInput.text.isNullOrEmpty()
-            binding.addressReadModeButton.visibility = View.GONE
-            binding.addressClearButton.visibility = if (hasText) View.VISIBLE else View.GONE
-            binding.addressGoButton.visibility = View.VISIBLE
-            binding.addressActionButton.visibility = View.GONE
+            binding.addressReadModeButton.isVisible = false
+            binding.addressClearButton.isVisible = hasText
+            binding.addressGoButton.isVisible = true
+            binding.addressActionButton.isVisible = false
         } else {
             val activeTabId = tabManagerProvider().activeTab()?.id
             val readActive = readModeController.isActive(activeTabId)
             val showReadMode = !isInternal && (readActive || readModeController.isReadable(activeTabId, url))
-            binding.addressReadModeButton.visibility = if (showReadMode) View.VISIBLE else View.GONE
+            binding.addressReadModeButton.isVisible = showReadMode
             if (showReadMode) {
                 val readTint = when {
                     readActive && isIncognito -> ContextCompat.getColor(activity, R.color.hoshimi_incognito_link)
@@ -365,9 +364,9 @@ class ShellOmniboxController(
                     if (readActive) R.string.page_info_exit_read_mode else R.string.cd_address_read_mode
                 )
             }
-            binding.addressClearButton.visibility = View.GONE
-            binding.addressGoButton.visibility = View.GONE
-            binding.addressActionButton.visibility = View.VISIBLE
+            binding.addressClearButton.isVisible = false
+            binding.addressGoButton.isVisible = false
+            binding.addressActionButton.isVisible = true
             if (isPageLoadingProvider()) {
                 binding.addressActionButton.setImageResource(R.drawable.ic_sym_close)
                 binding.addressActionButton.contentDescription = activity.getString(R.string.cd_nav_stop)
@@ -468,7 +467,7 @@ class ShellOmniboxController(
     }
 
     fun hidePageInfoPanel() {
-        if (!isPageInfoOpen && binding.pageInfoOverlay.visibility != View.VISIBLE) return
+        if (!isPageInfoOpen && !binding.pageInfoOverlay.isVisible) return
         isPageInfoOpen = false
         MotionTokens.hideTopSheet(binding.pageInfoOverlay, binding.pageInfoCard)
     }
@@ -778,7 +777,7 @@ class ShellOmniboxController(
             .setView(scroll)
             .setNeutralButton(R.string.cookies_clear) { _, _ ->
                 if (rawCookies.isNotEmpty()) {
-                    val host = Uri.parse(url).host.orEmpty()
+                    val host = url.toUri().host.orEmpty()
                     rawCookies.split(";").forEach { pair ->
                         val name = pair.substringBefore('=').trim()
                         if (name.isNotEmpty()) {

@@ -49,6 +49,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:paddingStart="12dp"
+            android:paddingEnd="0dp"
             android:text="@string/ssl_warning_remember_session"
             android:textAppearance="@style/TextAppearance.Hoshimi.BodyMedium"
             android:textColor="@color/md_theme_onSurfaceVariant" />

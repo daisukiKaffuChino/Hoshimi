@@ -1,10 +1,11 @@
 package io.github.daisukikaffuchino.hoshimi.library
 
+import androidx.activity.addCallback
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Bundle
-import androidx.activity.OnBackPressedCallback
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -65,26 +66,21 @@ class LibraryActivity : FragmentActivity() {
     }
 
     private fun setupBackDispatcher() {
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    if (binding.libraryViewPager.currentItem == PAGE_BOOKMARKS) {
-                        val bookmarksFragment = supportFragmentManager.fragments
-                            .filterIsInstance<BookmarksFragment>()
-                            .firstOrNull()
-                        if (bookmarksFragment?.exitSelectionModeIfActive() == true) return
-                        if (bookmarksFragment?.navigateUpFolder() == true) return
-                    } else {
-                        val historyFragment = supportFragmentManager.fragments
-                            .filterIsInstance<HistoryFragment>()
-                            .firstOrNull()
-                        if (historyFragment?.exitSelectionModeIfActive() == true) return
-                    }
-                    finish()
-                }
+        onBackPressedDispatcher.addCallback(this) {
+            if (binding.libraryViewPager.currentItem == PAGE_BOOKMARKS) {
+                val bookmarksFragment = supportFragmentManager.fragments
+                    .filterIsInstance<BookmarksFragment>()
+                    .firstOrNull()
+                if (bookmarksFragment?.exitSelectionModeIfActive() == true) return@addCallback
+                if (bookmarksFragment?.navigateUpFolder() == true) return@addCallback
+            } else {
+                val historyFragment = supportFragmentManager.fragments
+                    .filterIsInstance<HistoryFragment>()
+                    .firstOrNull()
+                if (historyFragment?.exitSelectionModeIfActive() == true) return@addCallback
             }
-        )
+            finish()
+        }
     }
 
     companion object {

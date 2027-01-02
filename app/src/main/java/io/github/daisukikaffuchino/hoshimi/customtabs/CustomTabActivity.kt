@@ -1,5 +1,8 @@
 package io.github.daisukikaffuchino.hoshimi.customtabs
 
+import android.annotation.SuppressLint
+import androidx.activity.addCallback
+
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -8,7 +11,6 @@ import android.graphics.Color
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
-import android.view.View
 import android.view.ViewGroup
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -20,7 +22,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.fragment.app.FragmentActivity
@@ -49,6 +50,8 @@ import io.github.daisukikaffuchino.hoshimi.webview.SslErrorSessionStore
 import io.github.daisukikaffuchino.hoshimi.webview.WebFileChooserHelper
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.core.net.toUri
+import androidx.core.view.isVisible
 
 /**
  * Lightweight Custom Tabs viewer Activity (`FragmentActivity`, zero AppCompat).
@@ -192,15 +195,13 @@ class CustomTabActivity : FragmentActivity() {
     }
 
     private fun setupBackHandler() {
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView?.canGoBack() == true) {
-                    webView?.goBack()
-                } else {
-                    finish()
-                }
+        onBackPressedDispatcher.addCallback(this) {
+            if (webView?.canGoBack() == true) {
+                webView?.goBack()
+            } else {
+                finish()
             }
-        })
+        }
     }
 
     private fun mountWebView() {
@@ -249,9 +250,9 @@ class CustomTabActivity : FragmentActivity() {
                 val resolved = url.orEmpty()
                 if (resolved.isNotBlank()) {
                     currentUrl = resolved
-                    binding.customTabSubtitle.text = Uri.parse(resolved).host ?: resolved
+                    binding.customTabSubtitle.text = resolved.toUri().host ?: resolved
                 }
-                binding.customTabProgress.visibility = View.GONE
+                binding.customTabProgress.isVisible = false
             }
 
             override fun shouldOverrideUrlLoading(
@@ -272,6 +273,8 @@ class CustomTabActivity : FragmentActivity() {
                 return true
             }
 
+            // Proceeds only when the user explicitly enabled ignoreSslErrors or confirmed the host for this session.
+            @SuppressLint("WebViewClientOnReceivedSslError")
             override fun onReceivedSslError(
                 view: WebView?,
                 handler: SslErrorHandler?,
@@ -316,7 +319,7 @@ class CustomTabActivity : FragmentActivity() {
         wv.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView?, newProgress: Int) {
                 binding.customTabProgress.progress = newProgress
-                binding.customTabProgress.visibility = if (newProgress in 1..99) View.VISIBLE else View.GONE
+                binding.customTabProgress.isVisible = newProgress in 1..99
             }
 
             override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -387,7 +390,7 @@ class CustomTabActivity : FragmentActivity() {
     private fun loadUrl(url: String) {
         currentUrl = url
         binding.customTabTitle.text = url
-        binding.customTabSubtitle.text = Uri.parse(url).host ?: url
+        binding.customTabSubtitle.text = url.toUri().host ?: url
         webView?.let { wv ->
             syncSettingsToWebView(wv, url, latestSettings)
             wv.loadUrl(url)
@@ -405,7 +408,7 @@ class CustomTabActivity : FragmentActivity() {
 
         fun createIntent(context: Context, url: String, toolbarColor: Int?): Intent =
             Intent(context, CustomTabActivity::class.java).apply {
-                data = Uri.parse(url)
+                data = url.toUri()
                 if (toolbarColor != null) {
                     putExtra(CustomTabsIntent.EXTRA_TOOLBAR_COLOR, toolbarColor)
                     putExtra(EXTRA_TOOLBAR_COLOR_OVERRIDE, toolbarColor)

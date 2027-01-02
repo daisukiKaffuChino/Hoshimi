@@ -21,7 +21,7 @@ import android.widget.LinearLayout
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowInsetsCompat
@@ -57,6 +57,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import androidx.core.view.isInvisible
+import androidx.core.view.isVisible
 
 /**
  * Downloads manager Activity driven strictly by Room `tasks` flow with category filtering,
@@ -154,25 +156,22 @@ class DownloadsActivity : FragmentActivity() {
 
     private fun syncRestoredSearchUi() {
         val restoredQuery = searchQueryFlow.value
-        binding.downloadsSearchContainer.visibility = if (searchBarVisible) View.VISIBLE else View.GONE
+        binding.downloadsSearchContainer.isVisible = searchBarVisible
         if (binding.downloadsSearchInput.text?.toString() != restoredQuery) {
             binding.downloadsSearchInput.setText(restoredQuery)
             binding.downloadsSearchInput.setSelection(restoredQuery.length)
         }
-        binding.downloadsSearchClearButton.visibility =
-            if (restoredQuery.isNotEmpty()) View.VISIBLE else View.GONE
+        binding.downloadsSearchClearButton.isVisible = restoredQuery.isNotEmpty()
     }
 
     private fun setupBackDispatcher() {
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                when {
-                    selectionModeActive -> exitSelectionMode()
-                    searchBarVisible -> setSearchBarVisible(false)
-                    else -> finish()
-                }
+        onBackPressedDispatcher.addCallback(this) {
+            when {
+                selectionModeActive -> exitSelectionMode()
+                searchBarVisible -> setSearchBarVisible(false)
+                else -> finish()
             }
-        })
+        }
     }
 
     private fun setupCategoryChips() {
@@ -271,7 +270,7 @@ class DownloadsActivity : FragmentActivity() {
         }
         binding.downloadsSearchInput.doOnTextChanged { s, _, _, _ ->
             val q = s?.toString().orEmpty()
-            binding.downloadsSearchClearButton.visibility = if (q.isNotEmpty()) View.VISIBLE else View.GONE
+            binding.downloadsSearchClearButton.isVisible = q.isNotEmpty()
             searchQueryFlow.value = q
         }
 
@@ -285,7 +284,7 @@ class DownloadsActivity : FragmentActivity() {
                 selectedIds.addAll(allIds)
             }
             updateSelectionChrome()
-            adapter.notifyDataSetChanged()
+            refreshSelectionVisuals()
         }
         binding.selectionDeleteButton.setOnClickListener {
             val selectedTasks = adapter.currentList
@@ -307,7 +306,7 @@ class DownloadsActivity : FragmentActivity() {
 
     private fun setSearchBarVisible(visible: Boolean, updateIme: Boolean = true) {
         searchBarVisible = visible
-        binding.downloadsSearchContainer.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.downloadsSearchContainer.isVisible = visible
         val insetsController = WindowInsetsControllerCompat(window, binding.downloadsSearchInput)
         if (visible) {
             if (updateIme) {
@@ -620,14 +619,20 @@ class DownloadsActivity : FragmentActivity() {
         if (id in selectedIds) selectedIds.remove(id) else selectedIds.add(id)
         if (selectedIds.isEmpty()) selectionModeActive = false
         updateSelectionChrome()
-        adapter.notifyDataSetChanged()
+        refreshSelectionVisuals()
     }
 
     private fun exitSelectionMode() {
         selectionModeActive = false
         selectedIds.clear()
         updateSelectionChrome()
-        adapter.notifyDataSetChanged()
+        refreshSelectionVisuals()
+    }
+
+    private fun refreshSelectionVisuals() {
+        if (adapter.itemCount > 0) {
+            adapter.notifyItemRangeChanged(0, adapter.itemCount)
+        }
     }
 
     private fun updateSelectionChrome() {
@@ -638,8 +643,8 @@ class DownloadsActivity : FragmentActivity() {
         binding.downloadsCategoryScroll.animate().cancel()
         binding.selectionBar.animate().cancel()
         if (selectionModeActive) {
-            binding.downloadsCategoryScroll.visibility = View.GONE
-            binding.selectionBar.visibility = View.VISIBLE
+            binding.downloadsCategoryScroll.isVisible = false
+            binding.selectionBar.isVisible = true
             if (modeChanged) {
                 binding.selectionBar.alpha = 0f
                 binding.selectionBar.animate().alpha(1f).setDuration(SUB_BAR_FADE_MS).start()
@@ -647,8 +652,8 @@ class DownloadsActivity : FragmentActivity() {
                 binding.selectionBar.alpha = 1f
             }
         } else {
-            binding.selectionBar.visibility = View.GONE
-            binding.downloadsCategoryScroll.visibility = View.VISIBLE
+            binding.selectionBar.isVisible = false
+            binding.downloadsCategoryScroll.isVisible = true
             if (modeChanged) {
                 binding.downloadsCategoryScroll.alpha = 0f
                 binding.downloadsCategoryScroll.animate().alpha(1f).setDuration(SUB_BAR_FADE_MS).start()
@@ -705,14 +710,13 @@ class DownloadsActivity : FragmentActivity() {
                             val token = ++animatorRestoreToken
                             binding.downloadsRecyclerView.itemAnimator = null
                             // Keep INVISIBLE (not GONE) so RecyclerView still runs layout and drains pending removals.
-                            binding.downloadsRecyclerView.visibility = View.INVISIBLE
-                            binding.emptyDownloadsView.visibility = View.VISIBLE
+                            binding.downloadsRecyclerView.isInvisible = true
+                            binding.emptyDownloadsView.isVisible = true
                             val showFiltered = isFiltered && allTasksCount > 0
                             binding.emptyDownloadsTitle.setText(
                                 if (showFiltered) R.string.downloads_empty_filtered else R.string.downloads_empty
                             )
-                            binding.emptyDownloadsSubtitle.visibility =
-                                if (showFiltered) View.GONE else View.VISIBLE
+                            binding.emptyDownloadsSubtitle.isVisible = !showFiltered
                             isShowingEmpty = true
                             hasRenderedInitialList = true
                             adapter.submitList(emptyList()) {
@@ -728,7 +732,7 @@ class DownloadsActivity : FragmentActivity() {
                             scrollToTopPending = false
                             val snapReveal = isShowingEmpty ||
                                 !hasRenderedInitialList ||
-                                binding.downloadsRecyclerView.visibility != View.VISIBLE
+                                !binding.downloadsRecyclerView.isVisible
                             isShowingEmpty = false
                             hasRenderedInitialList = true
                             if (snapReveal) {
@@ -740,8 +744,8 @@ class DownloadsActivity : FragmentActivity() {
                                         if (shouldScrollTop) {
                                             binding.downloadsRecyclerView.scrollToPosition(0)
                                         }
-                                        binding.emptyDownloadsView.visibility = View.GONE
-                                        binding.downloadsRecyclerView.visibility = View.VISIBLE
+                                        binding.emptyDownloadsView.isVisible = false
+                                        binding.downloadsRecyclerView.isVisible = true
                                         binding.downloadsRecyclerView.post {
                                             if (!isFinishing && !isDestroyed && animatorRestoreToken == token) {
                                                 binding.downloadsRecyclerView.itemAnimator = listItemAnimator
@@ -942,7 +946,7 @@ class DownloadsActivity : FragmentActivity() {
                 val muted = ContextCompat.getColor(ctx, R.color.md_theme_onSurfaceVariant)
                 val errorColor = ContextCompat.getColor(ctx, R.color.md_theme_error)
 
-                itemBinding.rowSelectIcon.visibility = if (selectionModeActive) View.VISIBLE else View.GONE
+                itemBinding.rowSelectIcon.isVisible = selectionModeActive
                 itemBinding.rowSelectIcon.setImageResource(
                     if (isSelected) R.drawable.ic_sym_check_circle else R.drawable.ic_sym_radio_button_unchecked
                 )
@@ -965,7 +969,7 @@ class DownloadsActivity : FragmentActivity() {
                     task.state == DownloadState.QUEUED ||
                     task.state == DownloadState.WAITING_NETWORK ||
                     task.state == DownloadState.PAUSED
-                itemBinding.taskProgressBar.visibility = if (showProgress) View.VISIBLE else View.GONE
+                itemBinding.taskProgressBar.isVisible = showProgress
                 if (showProgress) {
                     if (task.totalSize > 0L) {
                         itemBinding.taskProgressBar.isIndeterminate = false

@@ -1,16 +1,17 @@
 package io.github.daisukikaffuchino.hoshimi.ui
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ObjectAnimator
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.view.View
 import android.widget.ProgressBar
 import android.widget.TextView
+import androidx.core.animation.doOnCancel
+import androidx.core.animation.doOnEnd
 import androidx.core.graphics.ColorUtils
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import io.github.daisukikaffuchino.hoshimi.databinding.ViewNipponSpecimenBodyBinding
+import java.util.Locale
+import androidx.core.view.isVisible
 
 /**
  * Shared binder for the Nippon traditional color specimen hero card used by both
@@ -83,14 +84,14 @@ object NipponSpecimenHeroBinder {
         setBarValue(binding.barY, binding.valY, color.y, animateBars && !reducedMotion)
         setBarValue(binding.barK, binding.valK, color.k, animateBars && !reducedMotion)
 
-        binding.heroMiniPreview.visibility = if (showMiniPreview) View.VISIBLE else View.GONE
+        binding.heroMiniPreview.isVisible = showMiniPreview
     }
 
     private fun setBarValue(bar: ProgressBar, valueLabel: TextView, target: Int, animate: Boolean) {
         (bar.tag as? ObjectAnimator)?.cancel()
         bar.tag = null
         val clamped = target.coerceIn(0, 100)
-        valueLabel.text = clamped.toString()
+        valueLabel.text = String.format(Locale.getDefault(), "%d", clamped)
         if (!animate) {
             bar.progress = clamped
             return
@@ -98,15 +99,8 @@ object NipponSpecimenHeroBinder {
         val animator = ObjectAnimator.ofInt(bar, "progress", bar.progress, clamped).apply {
             duration = 260L
             interpolator = barInterpolator
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    if (bar.tag === animation) bar.tag = null
-                }
-
-                override fun onAnimationCancel(animation: Animator) {
-                    if (bar.tag === animation) bar.tag = null
-                }
-            })
+            doOnEnd { animation -> if (bar.tag === animation) bar.tag = null }
+            doOnCancel { animation -> if (bar.tag === animation) bar.tag = null }
         }
         bar.tag = animator
         animator.start()

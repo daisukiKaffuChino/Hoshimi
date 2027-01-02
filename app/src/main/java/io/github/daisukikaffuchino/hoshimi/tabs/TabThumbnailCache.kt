@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.LruCache
 import android.webkit.WebView
+import androidx.core.graphics.createBitmap
 
 /**
  * Memory-only LRU cache for downsampled tab preview thumbnails.
@@ -30,7 +31,7 @@ class TabThumbnailCache(
         val targetH = (h * scale).toInt().coerceIn(1, MAX_HEIGHT_PX)
 
         return runCatching {
-            val bitmap = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+            val bitmap = createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
             val canvas = Canvas(bitmap)
             if (backgroundColor != null) {
                 canvas.drawColor(backgroundColor)

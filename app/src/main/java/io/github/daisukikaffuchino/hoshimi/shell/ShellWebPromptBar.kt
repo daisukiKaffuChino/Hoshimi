@@ -16,6 +16,7 @@ import com.google.android.material.card.MaterialCardView
 import io.github.daisukikaffuchino.hoshimi.R
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import io.github.daisukikaffuchino.hoshimi.ui.ThemeAttrColors
+import androidx.core.view.isVisible
 
 /**
  * Lightweight, non-blocking floating pill bar anchored above the bottom toolbar for transient
@@ -78,13 +79,13 @@ class ShellWebPromptBar(
         if (MotionTokens.isReducedMotionEnabled(activity)) {
             banner.alpha = 1f
             banner.translationY = 0f
-            banner.visibility = View.VISIBLE
+            banner.isVisible = true
         } else {
             val offsetPx = 24f * activity.resources.displayMetrics.density
-            if (banner.visibility != View.VISIBLE) {
+            if (!banner.isVisible) {
                 banner.alpha = 0f
                 banner.translationY = offsetPx
-                banner.visibility = View.VISIBLE
+                banner.isVisible = true
             }
             banner.animate()
                 .alpha(1f)
@@ -115,9 +116,9 @@ class ShellWebPromptBar(
         stickyUntilElapsedMs = 0L
         val dismissGen = ++generation
         banner.animate().cancel()
-        if (banner.visibility != View.VISIBLE) return
+        if (!banner.isVisible) return
         if (immediate || MotionTokens.isReducedMotionEnabled(activity)) {
-            banner.visibility = View.GONE
+            banner.isVisible = false
             banner.alpha = 1f
             banner.translationY = 0f
         } else {
@@ -129,7 +130,7 @@ class ShellWebPromptBar(
                 .setInterpolator(interpolator)
                 .withEndAction {
                     if (generation == dismissGen) {
-                        banner.visibility = View.GONE
+                        banner.isVisible = false
                         banner.alpha = 1f
                         banner.translationY = 0f
                     }

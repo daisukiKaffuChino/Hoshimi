@@ -39,6 +39,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
+import androidx.core.view.isVisible
 
 /**
  * Per-tab network resource log inspector with filtering and quick rule/action menu,
@@ -212,8 +213,13 @@ class NetworkLogFragment : Fragment() {
             }
         }
         adapter.submitList(filtered)
-        currentBinding.networkLogEmptyView.visibility = if (filtered.isEmpty()) View.VISIBLE else View.GONE
-        currentBinding.networkLogSubtitle.text = "${filtered.size} / ${allEntries.size}"
+        currentBinding.networkLogEmptyView.isVisible = filtered.isEmpty()
+        currentBinding.networkLogSubtitle.text = String.format(
+            Locale.getDefault(),
+            "%d / %d",
+            filtered.size,
+            allEntries.size
+        )
     }
 
     private fun showEntryActionsDialog(entry: NetworkLogEntry) {

@@ -3,12 +3,12 @@ package io.github.daisukikaffuchino.hoshimi.ui
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.Uri
 import android.os.Parcelable
 import android.widget.Toast
 import androidx.activity.result.ActivityResultLauncher
 import androidx.annotation.StringRes
 import io.github.daisukikaffuchino.hoshimi.R
+import androidx.core.net.toUri
 
 /**
  * Centralized safe launchers for system Activities, SAF pickers, share sheets, and TTS checks.
@@ -58,7 +58,7 @@ object SafeSystemLaunch {
         url: String,
         chooserTitle: CharSequence
     ): Boolean {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val uri = runCatching { url.toUri() }.getOrNull() ?: return false
         val baseIntent = Intent(Intent.ACTION_VIEW, uri).apply {
             addCategory(Intent.CATEGORY_BROWSABLE)
         }

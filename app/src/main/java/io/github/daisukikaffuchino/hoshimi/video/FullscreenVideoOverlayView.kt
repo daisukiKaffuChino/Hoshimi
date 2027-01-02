@@ -1,5 +1,7 @@
 package io.github.daisukikaffuchino.hoshimi.video
 
+import android.annotation.SuppressLint
+
 import android.app.Activity
 import android.content.Context
 import android.content.pm.ActivityInfo
@@ -30,6 +32,7 @@ import io.github.daisukikaffuchino.hoshimi.data.prefs.BrowserSettingsSnapshot
 import io.github.daisukikaffuchino.hoshimi.ui.MaterialDialogChoices
 import io.github.daisukikaffuchino.hoshimi.ui.MotionTokens
 import kotlin.math.abs
+import androidx.core.view.isVisible
 
 /**
  * Fullscreen HTML5 video overlay hosting:
@@ -38,6 +41,7 @@ import kotlin.math.abs
  * - Center HUD pill and top-center hold-speed indicator
  * - Safe orientation handling respecting Android 16+ large-screen restrictions
  */
+@SuppressLint("ViewConstructor")
 class FullscreenVideoOverlayView(
     private val activity: Activity,
     private val webViewProvider: () -> WebView?,
@@ -102,7 +106,7 @@ class FullscreenVideoOverlayView(
 
     private val pendingSingleTapRunnable = Runnable {
         if (!isReleased && !isInPipMode && !isHoldingSpeed) {
-            setTopBarVisible(topBar.alpha < 0.5f || topBar.visibility != View.VISIBLE)
+            setTopBarVisible(topBar.alpha < 0.5f || !topBar.isVisible)
         }
     }
 
@@ -178,7 +182,7 @@ class FullscreenVideoOverlayView(
             resetAutoHideTimer()
             showOrientationDialog()
         }
-        orientationButton.visibility = if (canChangeOrientation) View.VISIBLE else View.GONE
+        orientationButton.isVisible = canChangeOrientation
         topBar.addView(orientationButton, iconButtonLp(density))
 
         externalPlayerButton = makeToolbarIconButton(
@@ -197,7 +201,7 @@ class FullscreenVideoOverlayView(
             resetAutoHideTimer()
             onPipRequested()
         }
-        pipButton.visibility = if (supportsPip) View.VISIBLE else View.GONE
+        pipButton.isVisible = supportsPip
         topBar.addView(pipButton, iconButtonLp(density))
 
         gesturesButton = makeToolbarIconButton(
@@ -218,7 +222,7 @@ class FullscreenVideoOverlayView(
         hudPill = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            visibility = View.GONE
+            isVisible = false
             background = GradientDrawable().apply {
                 setColor(0xCC111827.toInt())
                 cornerRadius = 12 * density
@@ -256,7 +260,7 @@ class FullscreenVideoOverlayView(
         holdSpeedPill = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            visibility = View.GONE
+            isVisible = false
             background = GradientDrawable().apply {
                 setColor(0xCC111827.toInt())
                 cornerRadius = 20 * density
@@ -330,11 +334,11 @@ class FullscreenVideoOverlayView(
             handler.removeCallbacks(autoHideBarRunnable)
             handler.removeCallbacks(holdTriggerRunnable)
             handler.removeCallbacks(pendingSingleTapRunnable)
-            topBar.visibility = View.GONE
-            hudPill.visibility = View.GONE
-            holdSpeedPill.visibility = View.GONE
+            topBar.isVisible = false
+            hudPill.isVisible = false
+            holdSpeedPill.isVisible = false
         } else {
-            topBar.visibility = View.VISIBLE
+            topBar.isVisible = true
             topBar.alpha = 1f
             resetAutoHideTimer()
         }
@@ -526,17 +530,17 @@ class FullscreenVideoOverlayView(
             R.string.video_hold_speed_playing,
             VideoPlaybackBridge.formatSpeedLabel(holdRate)
         )
-        holdSpeedPill.visibility = View.VISIBLE
+        holdSpeedPill.isVisible = true
     }
 
     private fun endHoldSpeed() {
         isHoldingSpeed = false
-        holdSpeedPill.visibility = View.GONE
+        holdSpeedPill.isVisible = false
         VideoPlaybackBridge.endHoldSpeed(webViewProvider())
     }
 
     private fun isPointInsideTopBar(rawX: Float, rawY: Float): Boolean {
-        if (topBar.visibility != View.VISIBLE || topBar.alpha < 0.2f) return false
+        if (!topBar.isVisible || topBar.alpha < 0.2f) return false
         val loc = IntArray(2)
         topBar.getLocationOnScreen(loc)
         return rawX >= loc[0] && rawX <= loc[0] + topBar.width &&
@@ -547,19 +551,19 @@ class FullscreenVideoOverlayView(
         handler.removeCallbacks(autoHideBarRunnable)
         topBar.animate().cancel()
         if (MotionTokens.isReducedMotionEnabled(context)) {
-            topBar.visibility = if (visible) View.VISIBLE else View.GONE
+            topBar.isVisible = visible
             topBar.alpha = if (visible) 1f else 0f
             if (visible) resetAutoHideTimer()
             return
         }
         if (visible) {
             topBar.alpha = 0f
-            topBar.visibility = View.VISIBLE
+            topBar.isVisible = true
             topBar.animate().alpha(1f).setDuration(MotionTokens.DURATION_MICRO).start()
             resetAutoHideTimer()
         } else {
             topBar.animate().alpha(0f).setDuration(MotionTokens.DURATION_MICRO).withEndAction {
-                topBar.visibility = View.GONE
+                topBar.isVisible = false
             }.start()
         }
     }
@@ -579,9 +583,9 @@ class FullscreenVideoOverlayView(
         handler.removeCallbacks(hideHudRunnable)
         hudIcon.setImageResource(iconRes)
         hudText.text = label
-        hudProgress.visibility = if (showBar) View.VISIBLE else View.GONE
+        hudProgress.isVisible = showBar
         hudProgress.progress = progress
-        hudPill.visibility = View.VISIBLE
+        hudPill.isVisible = true
         if (autoHide) scheduleHideHud(850L)
     }
 
@@ -591,7 +595,7 @@ class FullscreenVideoOverlayView(
     }
 
     private fun hideHud() {
-        hudPill.visibility = View.GONE
+        hudPill.isVisible = false
     }
 
     private fun updateSpeedButtonLabel() {

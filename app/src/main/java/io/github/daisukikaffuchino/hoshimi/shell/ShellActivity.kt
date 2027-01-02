@@ -30,7 +30,7 @@ import android.widget.ImageView
 import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -151,7 +151,10 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
+import java.util.Locale
 import javax.inject.Inject
+import androidx.core.net.toUri
+import androidx.core.view.isVisible
 
 /**
  * Primary browser shell Activity.
@@ -689,16 +692,16 @@ class ShellActivity : FragmentActivity(),
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         customFullscreenOverlay?.setInPipMode(isInPictureInPictureMode)
-        binding.bottomBar.visibility = if (!isInPictureInPictureMode && !isImeVisible) View.VISIBLE else View.GONE
-        binding.bottomBarDivider.visibility = if (!isInPictureInPictureMode && !isImeVisible) View.VISIBLE else View.GONE
+        binding.bottomBar.isVisible = !isInPictureInPictureMode && !isImeVisible
+        binding.bottomBarDivider.isVisible = !isInPictureInPictureMode && !isImeVisible
         if (isInPictureInPictureMode) {
-            binding.topBar.visibility = View.GONE
-            binding.topBarDivider.visibility = View.GONE
-            binding.loadProgressBar.visibility = View.GONE
-            binding.crashBanner.visibility = View.GONE
-            binding.sessionRecoveryBanner.visibility = View.GONE
-            binding.readAloudBar.visibility = View.GONE
-            binding.readAloudTopDivider.visibility = View.GONE
+            binding.topBar.isVisible = false
+            binding.topBarDivider.isVisible = false
+            binding.loadProgressBar.isVisible = false
+            binding.crashBanner.isVisible = false
+            binding.sessionRecoveryBanner.isVisible = false
+            binding.readAloudBar.isVisible = false
+            binding.readAloudTopDivider.isVisible = false
             if (::webPromptCoordinator.isInitialized) webPromptCoordinator.dismissFloatingPrompt()
             adMarkingController.exit()
             closeFindBar()
@@ -712,6 +715,7 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
+    @SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val code = event.keyCode
         if ((code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) &&
@@ -822,7 +826,7 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun isPointInsideView(view: View, rawX: Float, rawY: Float): Boolean {
-        if (view.visibility != View.VISIBLE) return false
+        if (!view.isVisible) return false
         val loc = IntArray(2)
         view.getLocationOnScreen(loc)
         val left = loc[0].toFloat()
@@ -906,8 +910,8 @@ class ShellActivity : FragmentActivity(),
             )
 
             val showBottomChrome = customFullscreenView == null && !isInPictureInPictureMode && !imeShown
-            binding.bottomBar.visibility = if (showBottomChrome) View.VISIBLE else View.GONE
-            binding.bottomBarDivider.visibility = if (showBottomChrome) View.VISIBLE else View.GONE
+            binding.bottomBar.isVisible = showBottomChrome
+            binding.bottomBarDivider.isVisible = showBottomChrome
             val bottomNavInset = if (isBrowserFullscreen) 0 else systemBars.bottom
             binding.bottomBar.setPadding(
                 binding.bottomBar.paddingLeft,
@@ -1267,7 +1271,7 @@ class ShellActivity : FragmentActivity(),
 
         binding.addressClearButton.setOnClickListener {
             binding.addressInput.setText("")
-            binding.addressClearButton.visibility = View.GONE
+            binding.addressClearButton.isVisible = false
             omniboxController.refreshOmniboxSuggestions("")
         }
         binding.addressGoButton.setOnClickListener {
@@ -1579,8 +1583,8 @@ class ShellActivity : FragmentActivity(),
 
     private fun renderReadAloudBar(state: ReadAloudUiState) {
         val visible = state.active && !isInPictureInPictureMode && customFullscreenView == null
-        binding.readAloudTopDivider.visibility = if (visible) View.VISIBLE else View.GONE
-        binding.readAloudBar.visibility = if (visible) View.VISIBLE else View.GONE
+        binding.readAloudTopDivider.isVisible = visible
+        binding.readAloudBar.isVisible = visible
         if (!visible) return
         binding.readAloudTitle.text = state.title.ifBlank { getString(R.string.app_name) }
         val statusLabel = getString(
@@ -1588,7 +1592,7 @@ class ShellActivity : FragmentActivity(),
         )
         val total = state.totalSegments.coerceAtLeast(1)
         val pos = (state.currentIndex + 1).coerceIn(1, total)
-        binding.readAloudProgress.text = "$statusLabel $pos/$total"
+        binding.readAloudProgress.text = String.format(Locale.getDefault(), "%s %d/%d", statusLabel, pos, total)
         binding.readAloudPlayPauseButton.setImageResource(
             if (state.isPlaying) R.drawable.ic_sym_pause else R.drawable.ic_sym_play_arrow
         )
@@ -1609,7 +1613,7 @@ class ShellActivity : FragmentActivity(),
         binding.sessionRecoveryRestoreButton.setOnClickListener {
             val toRestore = pendingCrashRecoveryTabs
             pendingCrashRecoveryTabs = emptyList()
-            binding.sessionRecoveryBanner.visibility = View.GONE
+            binding.sessionRecoveryBanner.isVisible = false
             if (toRestore.isNotEmpty()) {
                 tabManager.restorePersistedTabs(toRestore)
                 syncActiveTabChrome()
@@ -1617,7 +1621,7 @@ class ShellActivity : FragmentActivity(),
         }
         binding.sessionRecoveryDismissButton.setOnClickListener {
             pendingCrashRecoveryTabs = emptyList()
-            binding.sessionRecoveryBanner.visibility = View.GONE
+            binding.sessionRecoveryBanner.isVisible = false
             lifecycleScope.launch(Dispatchers.IO) {
                 tabDao.clearAll()
                 tabStateStorage.pruneOrphanPersistentStates(
@@ -1655,7 +1659,7 @@ class ShellActivity : FragmentActivity(),
             val wv = tabManager.activeWebView() ?: return@doAfterTextChanged
             wv.setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
                 val current = if (numberOfMatches > 0) activeMatchOrdinal + 1 else 0
-                binding.findMatchesLabel.text = "$current/$numberOfMatches"
+                binding.findMatchesLabel.text = String.format(Locale.getDefault(), "%d/%d", current, numberOfMatches)
             }
             if (query.isEmpty()) {
                 wv.clearMatches()
@@ -1745,22 +1749,17 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun setupBackDispatcher() {
-        onBackPressedDispatcher.addCallback(
-            this,
-            object : OnBackPressedCallback(true) {
-                override fun handleOnBackPressed() {
-                    val activeTabId = tabManager.activeTab()?.id
-                    val activeWebView = tabManager.activeWebView()
-                    if (readModeController.isActive(activeTabId)) {
-                        readModeController.tryExitFromBack(activeTabId, activeWebView) {
-                            handleRemainingBackPressed(this)
-                        }
-                        return
-                    }
-                    handleRemainingBackPressed(this)
+        onBackPressedDispatcher.addCallback(this) {
+            val activeTabId = tabManager.activeTab()?.id
+            val activeWebView = tabManager.activeWebView()
+            if (readModeController.isActive(activeTabId)) {
+                readModeController.tryExitFromBack(activeTabId, activeWebView) {
+                    handleRemainingBackPressed()
                 }
+                return@addCallback
             }
-        )
+            handleRemainingBackPressed()
+        }
     }
 
     private fun handleToolbarBackPressed() {
@@ -1793,7 +1792,7 @@ class ShellActivity : FragmentActivity(),
         }
     }
 
-    private fun handleRemainingBackPressed(callback: OnBackPressedCallback) {
+    private fun handleRemainingBackPressed() {
         when {
             customFullscreenView != null -> exitFullscreenIfActive()
             adMarkingController.isOpen -> adMarkingController.exit()
@@ -1957,7 +1956,7 @@ class ShellActivity : FragmentActivity(),
                         hasCollectedInitialSettings = true
                         val overlayAlpha = snapshot.webOverlayAlpha.coerceIn(0, 70)
                         binding.webDimOverlay.alpha = overlayAlpha / 100f
-                        binding.webDimOverlay.visibility = if (overlayAlpha > 0) View.VISIBLE else View.GONE
+                        binding.webDimOverlay.isVisible = overlayAlpha > 0
                         renderSniffQuickButton()
                         if (customFullscreenOverlay == null) {
                             applyConfiguredScreenOrientation(snapshot.screenOrientationMode)
@@ -2114,16 +2113,16 @@ class ShellActivity : FragmentActivity(),
         val count = if (tabId != null) mediaSniffer.countForTab(tabId) else 0
         if (globalSettings.autoShowSniffButton && count > 0 && !isInPictureInPictureMode) {
             binding.sniffQuickButton.text = getString(R.string.sniff_quick_button_label, count)
-            binding.sniffQuickButton.visibility = View.VISIBLE
+            binding.sniffQuickButton.isVisible = true
         } else {
-            binding.sniffQuickButton.visibility = View.GONE
+            binding.sniffQuickButton.isVisible = false
         }
     }
 
     private fun showSessionRecoveryBanner(savedTabs: List<TabEntity>) {
         pendingCrashRecoveryTabs = savedTabs
         binding.sessionRecoveryText.text = getString(R.string.session_recovery_message, savedTabs.size)
-        binding.sessionRecoveryBanner.visibility = View.VISIBLE
+        binding.sessionRecoveryBanner.isVisible = true
     }
 
     private fun renderTabState(state: TabManagerUiState) {
@@ -2132,7 +2131,7 @@ class ShellActivity : FragmentActivity(),
         }
         lastRenderedActiveTabId = state.activeTabId
         val count = state.tabs.size.coerceAtLeast(1)
-        binding.tabCountButton.text = count.toString()
+        binding.tabCountButton.text = String.format(Locale.getDefault(), "%d", count)
         val isIncognito = state.isActiveIncognito
         isIncognitoChromeActive = isIncognito
         isIncognitoMultiProfileSupported = state.incognitoMultiProfileSupported
@@ -2532,7 +2531,7 @@ class ShellActivity : FragmentActivity(),
 
     private fun showMainMenuPage(animate: Boolean = false) {
         isToolboxPageOpen = false
-        if (animate && binding.menuToolboxPage.visibility == View.VISIBLE) {
+        if (animate && binding.menuToolboxPage.isVisible) {
             MotionTokens.switchMenuPage(
                 container = binding.menuPageContainer,
                 fromPage = binding.menuToolboxPage,
@@ -2545,8 +2544,8 @@ class ShellActivity : FragmentActivity(),
                 mainPage = binding.menuMainPage,
                 toolboxPage = binding.menuToolboxPage
             )
-            binding.menuToolboxPage.visibility = View.GONE
-            binding.menuMainPage.visibility = View.VISIBLE
+            binding.menuToolboxPage.isVisible = false
+            binding.menuMainPage.isVisible = true
         }
     }
 
@@ -2664,7 +2663,7 @@ class ShellActivity : FragmentActivity(),
             )
         }
 
-        if (animate && binding.menuMainPage.visibility == View.VISIBLE) {
+        if (animate && binding.menuMainPage.isVisible) {
             MotionTokens.switchMenuPage(
                 container = binding.menuPageContainer,
                 fromPage = binding.menuMainPage,
@@ -2677,8 +2676,8 @@ class ShellActivity : FragmentActivity(),
                 mainPage = binding.menuMainPage,
                 toolboxPage = binding.menuToolboxPage
             )
-            binding.menuMainPage.visibility = View.GONE
-            binding.menuToolboxPage.visibility = View.VISIBLE
+            binding.menuMainPage.isVisible = false
+            binding.menuToolboxPage.isVisible = true
         }
     }
 
@@ -2695,7 +2694,7 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun hideMenuOverlay() {
-        if (!isMenuOpen && binding.menuOverlay.visibility != View.VISIBLE) return
+        if (!isMenuOpen && !binding.menuOverlay.isVisible) return
         isMenuOpen = false
         isToolboxPageOpen = false
         MotionTokens.resetMenuPageContainer(
@@ -2801,7 +2800,7 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun hideTabSwitcher() {
-        if (!isTabSwitcherOpen && binding.tabSwitcherOverlay.visibility != View.VISIBLE) return
+        if (!isTabSwitcherOpen && !binding.tabSwitcherOverlay.isVisible) return
         isTabSwitcherOpen = false
         MotionTokens.hideSheet(binding.tabSwitcherOverlay, binding.tabSwitcherSheet)
     }
@@ -2823,7 +2822,7 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun closeFindBar() {
-        if (!isFindBarOpen && binding.findBar.visibility != View.VISIBLE) return
+        if (!isFindBarOpen && !binding.findBar.isVisible) return
         isFindBarOpen = false
         MotionTokens.hideBar(binding.findBar)
         binding.findQueryInput.setText("")
@@ -2900,7 +2899,7 @@ class ShellActivity : FragmentActivity(),
     }
 
     private fun hideCrashBanner() {
-        binding.crashBanner.visibility = View.GONE
+        binding.crashBanner.isVisible = false
     }
 
     private fun supportsPictureInPicture(): Boolean =
@@ -3059,7 +3058,7 @@ class ShellActivity : FragmentActivity(),
         omniboxController.hidePageInfoPanel()
         isPageLoading = !InternalPageRoutes.isHomeUrl(url)
         val showProgress = isPageLoading && !isInPictureInPictureMode && customFullscreenView == null
-        binding.loadProgressBar.visibility = if (showProgress) View.VISIBLE else View.GONE
+        binding.loadProgressBar.isVisible = showProgress
         renderSniffQuickButton()
         omniboxController.updateAddressText(url)
         updateNavButtons()
@@ -3098,7 +3097,7 @@ class ShellActivity : FragmentActivity(),
         }
         if (!tabManager.isActiveWebView(view)) return
         isPageLoading = false
-        binding.loadProgressBar.visibility = View.GONE
+        binding.loadProgressBar.isVisible = false
         omniboxController.updateAddressText(url)
         omniboxController.updateAddressBarIcons(url)
         updateNavButtons()
@@ -3147,7 +3146,7 @@ class ShellActivity : FragmentActivity(),
     ) {
         if (!tabManager.isActiveWebView(view)) return
         isPageLoading = false
-        binding.loadProgressBar.visibility = View.GONE
+        binding.loadProgressBar.isVisible = false
         updateNavButtons()
 
         if (WebPageErrorPolicy.shouldShowCustomErrorPage(url, errorCode, description)) {
@@ -3296,7 +3295,7 @@ class ShellActivity : FragmentActivity(),
         val wasActive = tabManager.isActiveWebView(view)
         if (wasActive) {
             isPageLoading = false
-            binding.loadProgressBar.visibility = View.GONE
+            binding.loadProgressBar.isVisible = false
             exitFullscreenIfActive()
         }
 
@@ -3322,7 +3321,7 @@ class ShellActivity : FragmentActivity(),
                         append(result.failedUrl)
                     }
                 }
-                binding.crashBanner.visibility = View.VISIBLE
+                binding.crashBanner.isVisible = true
             }
         }
         updateNavButtons()
@@ -3335,7 +3334,7 @@ class ShellActivity : FragmentActivity(),
         binding.loadProgressBar.setProgressCompat(progress, !MotionTokens.isReducedMotionEnabled(this))
         if (progress >= 100) {
             isPageLoading = false
-            binding.loadProgressBar.visibility = View.GONE
+            binding.loadProgressBar.isVisible = false
             omniboxController.updateAddressBarIcons(currentPageUrl())
             updateNavButtons()
         } else if (isPageLoading &&
@@ -3343,7 +3342,7 @@ class ShellActivity : FragmentActivity(),
             customFullscreenView == null &&
             !InternalPageRoutes.isHomeUrl(currentPageUrl())
         ) {
-            binding.loadProgressBar.visibility = View.VISIBLE
+            binding.loadProgressBar.isVisible = true
         }
     }
 
@@ -3427,15 +3426,15 @@ class ShellActivity : FragmentActivity(),
         )
         overlay.attachCustomView(view)
         binding.fullscreenContainer.postDelayed({ overlay.refreshVideoInfoAndOrientation() }, 450L)
-        binding.fullscreenContainer.visibility = View.VISIBLE
+        binding.fullscreenContainer.isVisible = true
         binding.fullscreenContainer.post {
             if (!isDestroyed && !isFinishing && customFullscreenView != null) {
                 updatePictureInPictureParams(autoEnter = true)
             }
         }
-        binding.browserContent.visibility = View.GONE
-        binding.readAloudBar.visibility = View.GONE
-        binding.readAloudTopDivider.visibility = View.GONE
+        binding.browserContent.isVisible = false
+        binding.readAloudBar.isVisible = false
+        binding.readAloudTopDivider.isVisible = false
 
         val insetsController = WindowCompat.getInsetsController(window, window.decorView)
         insetsController.systemBarsBehavior =
@@ -3466,8 +3465,8 @@ class ShellActivity : FragmentActivity(),
             overlay.removeView(activeView)
         }
         binding.fullscreenContainer.removeAllViews()
-        binding.fullscreenContainer.visibility = View.GONE
-        binding.browserContent.visibility = View.VISIBLE
+        binding.fullscreenContainer.isVisible = false
+        binding.browserContent.isVisible = true
         customFullscreenOverlay = null
         customFullscreenView = null
         updatePictureInPictureParams(autoEnter = false)
@@ -3502,7 +3501,7 @@ class ShellActivity : FragmentActivity(),
             VideoPlaybackBridge.pauseActiveVideo(wv)
             exitFullscreenIfActive()
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(Uri.parse(resolvedUrl), VideoPlaybackBridge.inferVideoMimeType(resolvedUrl))
+                setDataAndType(resolvedUrl.toUri(), VideoPlaybackBridge.inferVideoMimeType(resolvedUrl))
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             val launched = runCatching {

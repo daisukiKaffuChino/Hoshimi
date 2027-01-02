@@ -1,7 +1,6 @@
 package io.github.daisukikaffuchino.hoshimi.ui
 
 import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Bitmap
@@ -14,8 +13,11 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.AccelerateInterpolator
 import android.widget.ImageView
+import androidx.core.animation.doOnCancel
+import androidx.core.animation.doOnEnd
 import androidx.interpolator.view.animation.FastOutSlowInInterpolator
 import io.github.daisukikaffuchino.hoshimi.R
+import androidx.core.view.isVisible
 
 /**
  * Unified Material 3 motion timing & reduced-motion helpers.
@@ -42,19 +44,19 @@ object MotionTokens {
     }
 
     fun showSheet(overlay: View, sheet: View) {
-        if (overlay.visibility == View.VISIBLE && overlay.alpha == 1f) return
+        if (overlay.isVisible && overlay.alpha == 1f) return
         overlay.animate().withEndAction(null).cancel()
         sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
             overlay.alpha = 1f
-            overlay.visibility = View.VISIBLE
+            overlay.isVisible = true
             sheet.translationY = 0f
             return
         }
 
         overlay.alpha = 0f
-        overlay.visibility = View.VISIBLE
+        overlay.isVisible = true
         overlay.animate()
             .alpha(1f)
             .setDuration(DURATION_ENTER)
@@ -71,12 +73,12 @@ object MotionTokens {
     }
 
     fun hideSheet(overlay: View, sheet: View) {
-        if (overlay.visibility != View.VISIBLE) return
+        if (!overlay.isVisible) return
         overlay.animate().withEndAction(null).cancel()
         sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
-            overlay.visibility = View.GONE
+            overlay.isVisible = false
             overlay.alpha = 1f
             sheet.translationY = 0f
             return
@@ -94,7 +96,7 @@ object MotionTokens {
             .setDuration(DURATION_EXIT)
             .setInterpolator(exitInterpolator)
             .withEndAction {
-                overlay.visibility = View.GONE
+                overlay.isVisible = false
                 overlay.alpha = 1f
                 sheet.translationY = 0f
             }
@@ -102,19 +104,19 @@ object MotionTokens {
     }
 
     fun showTopSheet(overlay: View, sheet: View) {
-        if (overlay.visibility == View.VISIBLE && overlay.alpha == 1f) return
+        if (overlay.isVisible && overlay.alpha == 1f) return
         overlay.animate().withEndAction(null).cancel()
         sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
             overlay.alpha = 1f
-            overlay.visibility = View.VISIBLE
+            overlay.isVisible = true
             sheet.translationY = 0f
             return
         }
 
         overlay.alpha = 0f
-        overlay.visibility = View.VISIBLE
+        overlay.isVisible = true
         overlay.animate()
             .alpha(1f)
             .setDuration(DURATION_ENTER)
@@ -131,12 +133,12 @@ object MotionTokens {
     }
 
     fun hideTopSheet(overlay: View, sheet: View) {
-        if (overlay.visibility != View.VISIBLE) return
+        if (!overlay.isVisible) return
         overlay.animate().withEndAction(null).cancel()
         sheet.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(overlay.context)) {
-            overlay.visibility = View.GONE
+            overlay.isVisible = false
             overlay.alpha = 1f
             sheet.translationY = 0f
             return
@@ -154,7 +156,7 @@ object MotionTokens {
             .setDuration(DURATION_EXIT)
             .setInterpolator(exitInterpolator)
             .withEndAction {
-                overlay.visibility = View.GONE
+                overlay.isVisible = false
                 overlay.alpha = 1f
                 sheet.translationY = 0f
             }
@@ -162,15 +164,15 @@ object MotionTokens {
     }
 
     fun showBar(bar: View) {
-        if (bar.visibility == View.VISIBLE && bar.alpha == 1f) return
+        if (bar.isVisible && bar.alpha == 1f) return
         bar.animate().withEndAction(null).cancel()
         if (isReducedMotionEnabled(bar.context)) {
             bar.alpha = 1f
-            bar.visibility = View.VISIBLE
+            bar.isVisible = true
             return
         }
         bar.alpha = 0f
-        bar.visibility = View.VISIBLE
+        bar.isVisible = true
         bar.animate()
             .alpha(1f)
             .setDuration(DURATION_MICRO)
@@ -179,10 +181,10 @@ object MotionTokens {
     }
 
     fun hideBar(bar: View) {
-        if (bar.visibility != View.VISIBLE) return
+        if (!bar.isVisible) return
         bar.animate().withEndAction(null).cancel()
         if (isReducedMotionEnabled(bar.context)) {
-            bar.visibility = View.GONE
+            bar.isVisible = false
             bar.alpha = 1f
             return
         }
@@ -191,7 +193,7 @@ object MotionTokens {
             .setDuration(DURATION_MICRO)
             .setInterpolator(exitInterpolator)
             .withEndAction {
-                bar.visibility = View.GONE
+                bar.isVisible = false
                 bar.alpha = 1f
             }
             .start()
@@ -212,10 +214,10 @@ object MotionTokens {
         toPage.animate().withEndAction(null).cancel()
 
         if (isReducedMotionEnabled(container.context) || container.width <= 0) {
-            fromPage.visibility = View.GONE
+            fromPage.isVisible = false
             fromPage.alpha = 1f
             fromPage.translationX = 0f
-            toPage.visibility = View.VISIBLE
+            toPage.isVisible = true
             toPage.alpha = 1f
             toPage.translationX = 0f
             container.layoutParams = container.layoutParams.apply {
@@ -238,23 +240,18 @@ object MotionTokens {
                 lp.height = anim.animatedValue as Int
                 container.layoutParams = lp
             }
-            addListener(object : AnimatorListenerAdapter() {
-                private var canceled = false
-                override fun onAnimationCancel(animation: Animator) {
-                    canceled = true
+            var canceled = false
+            doOnCancel { canceled = true }
+            doOnEnd { animation ->
+                if (!canceled) {
+                    val lp = container.layoutParams
+                    lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
+                    container.layoutParams = lp
                 }
-
-                override fun onAnimationEnd(animation: Animator) {
-                    if (!canceled) {
-                        val lp = container.layoutParams
-                        lp.height = ViewGroup.LayoutParams.WRAP_CONTENT
-                        container.layoutParams = lp
-                    }
-                    if (container.getTag(R.id.menuPageContainer) === animation) {
-                        container.setTag(R.id.menuPageContainer, null)
-                    }
+                if (container.getTag(R.id.menuPageContainer) === animation) {
+                    container.setTag(R.id.menuPageContainer, null)
                 }
-            })
+            }
         }
         container.setTag(R.id.menuPageContainer, heightAnimator)
         heightAnimator.start()
@@ -269,7 +266,7 @@ object MotionTokens {
             .setDuration(130L)
             .setInterpolator(exitInterpolator)
             .withEndAction {
-                fromPage.visibility = View.GONE
+                fromPage.isVisible = false
                 fromPage.alpha = 1f
                 fromPage.translationX = 0f
             }
@@ -277,7 +274,7 @@ object MotionTokens {
 
         toPage.alpha = 0f
         toPage.translationX = inShift
-        toPage.visibility = View.VISIBLE
+        toPage.isVisible = true
         toPage.animate()
             .alpha(1f)
             .translationX(0f)
@@ -354,14 +351,14 @@ object MotionTokens {
         outgoingSnapshotView.setImageBitmap(snapshotBitmap)
         outgoingSnapshotView.alpha = 1f
         outgoingSnapshotView.translationX = 0f
-        outgoingSnapshotView.visibility = View.VISIBLE
+        outgoingSnapshotView.isVisible = true
         outgoingSnapshotView.animate()
             .alpha(0f)
             .translationX(outShift)
             .setDuration(150L)
             .setInterpolator(enterInterpolator)
             .withEndAction {
-                outgoingSnapshotView.visibility = View.GONE
+                outgoingSnapshotView.isVisible = false
                 outgoingSnapshotView.setImageDrawable(null)
                 outgoingSnapshotView.alpha = 1f
                 outgoingSnapshotView.translationX = 0f
@@ -399,7 +396,7 @@ object MotionTokens {
         incomingPage.translationX = 0f
         titleView.alpha = 1f
         titleView.translationX = 0f
-        outgoingSnapshotView.visibility = View.GONE
+        outgoingSnapshotView.isVisible = false
         outgoingSnapshotView.setImageDrawable(null)
         outgoingSnapshotView.alpha = 1f
         outgoingSnapshotView.translationX = 0f
